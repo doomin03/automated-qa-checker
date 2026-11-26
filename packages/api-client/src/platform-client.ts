@@ -2,7 +2,7 @@ import { Configuration, PlatformApi, WorkflowApi, SuiteApi, SchedulerApi, ApiErr
 import { responseOperations } from './generated/contract-schema.js';
 import { apiOrigin, ApiFailure, TransportFailure } from './health-client.js';
 import { validateModel, ContractFailure } from './schema-validation.js';
-import type { DraftInput, RunInput, ArtifactInput } from './generated/index.js';
+import type { DraftInput, RunInput, ArtifactInput, BaselineCandidateInput, BaselineApprovalInput } from './generated/index.js';
 export type RequestOptions = { signal?: AbortSignal };
 export type Pagination = { limit?: number; cursor?: string };
 export type ClientOptions = { timeoutMs?: number; fetch?: typeof fetch; session?: boolean; csrfToken?: string };
@@ -90,6 +90,9 @@ export class PlatformClient {
   updateWork(projectId: string, runId: string, workInput: WorkInput, options: RequestOptions = {}) { return this.call(() => this.workflow.updateRunWork({ projectId, runId, workInput }, options)); }
   compare(projectId: string, runId: string, options: RequestOptions = {}) { return this.call(() => this.workflow.getRunComparison({ projectId, runId }, options)); }
   selectBaseline(projectId: string, runId: string, baselineRunId: string, options: RequestOptions = {}) { return this.call(() => this.workflow.selectRunBaseline({ projectId, runId, baselineInput: { baselineRunId } }, options)); }
+  designHistory(projectId: string, baselineKey: string, options: RequestOptions = {}) { return this.call(() => this.workflow.getDesignBaselineHistory({projectId, baselineKey}, options)); }
+  submitDesign(projectId: string, baselineKey: string, baselineCandidateInput: BaselineCandidateInput, options: RequestOptions = {}) { return this.call(() => this.workflow.submitDesignBaselineCandidate({projectId, baselineKey, baselineCandidateInput}, options)); }
+  approveDesign(projectId: string, baselineKey: string, candidateId: string, baselineApprovalInput: BaselineApprovalInput, idempotencyKey: string, options: RequestOptions = {}) { return this.call(() => this.workflow.approveDesignBaselineCandidate({projectId, baselineKey, candidateId, baselineApprovalInput, idempotencyKey}, options)); }
   notifications(projectId: string, runId: string, options: RequestOptions = {}) { return this.call(() => this.workflow.listRunNotifications({ projectId, runId }, options)); }
   enqueueNotification(projectId: string, runId: string, options: RequestOptions = {}) { return this.call(() => this.workflow.enqueueRunNotification({ projectId, runId }, options)); }
   createSuiteDraft(projectId: string, suiteDraftInput: SuiteDraftInput, options: RequestOptions = {}) { return this.call(() => this.suiteApi.createSuiteDraft({ projectId, suiteDraftInput }, options)); }

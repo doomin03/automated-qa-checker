@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 166 32" role="img" aria-label="QA Checker">
+  <!-- 로고 전체(픽셀 Q + 글자). 글자는 Pretendard 기준이며 없으면 시스템 글꼴로 보인다. -->
+  <style>.k { fill: #1C1B19; } .w { fill: #5F5D57; } @media (prefers-color-scheme: dark) { .k { fill: #ECEBE7; } .w { fill: #A9A69F; } }</style>
+  <rect class="k" x="2" y="2" width="8" height="8" rx="2.2"/><rect class="k" x="11.5" y="2" width="8" height="8" rx="2.2"/><rect class="k" x="21" y="2" width="8" height="8" rx="2.2"/>
+  <rect class="k" x="2" y="11.5" width="8" height="8" rx="2.2"/><rect class="k" x="21" y="11.5" width="8" height="8" rx="2.2"/>
+  <rect class="k" x="2" y="21" width="8" height="8" rx="2.2"/><rect class="k" x="11.5" y="21" width="8" height="8" rx="2.2"/>
+  <rect x="22.5" y="22.5" width="8" height="8" rx="2.2" fill="#3DAE6E"/>
+  <text x="42" y="22" font-family="Pretendard Variable, Pretendard, Malgun Gothic, Segoe UI, sans-serif" font-size="17" letter-spacing="-0.4">
+    <tspan class="k" font-weight="800">QA</tspan><tspan class="w" dx="5" font-weight="500">Checker</tspan>
+  </text>
+</svg>

@@ -4,6 +4,8 @@
 - [통합 기획 목업 사용·검증](../design/mockups/product-planning/README.md)
 
 - [제품 기획과 로드맵](planning/roadmap.md)
+- [Git·목업·Figma에서 화면 상태별 QA를 만드는 개선 방향](planning/source-to-qa-storyboard.md)
+- [2026-11-26 QA 구현 결과와 실기기·Windows 인수 현황](planning/qa-improvement-status-2026-11-26.md)
 - [실제 저장소 조사](architecture/repository-audit.md)
 - [시스템 설계와 저장소 경계](architecture/system-design.md)
 - [개발 환경과 실행 가능한 명령](development.md)

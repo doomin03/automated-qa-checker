@@ -19,6 +19,16 @@ import {
     ApiErrorResponseToJSON,
 } from '../models/ApiErrorResponse.js';
 import {
+    type BaselineApprovalInput,
+    BaselineApprovalInputFromJSON,
+    BaselineApprovalInputToJSON,
+} from '../models/BaselineApprovalInput.js';
+import {
+    type BaselineCandidateInput,
+    BaselineCandidateInputFromJSON,
+    BaselineCandidateInputToJSON,
+} from '../models/BaselineCandidateInput.js';
+import {
     type BaselineInput,
     BaselineInputFromJSON,
     BaselineInputToJSON,
@@ -28,6 +38,21 @@ import {
     ComparisonResponseFromJSON,
     ComparisonResponseToJSON,
 } from '../models/ComparisonResponse.js';
+import {
+    type DesignBaselineHistory,
+    DesignBaselineHistoryFromJSON,
+    DesignBaselineHistoryToJSON,
+} from '../models/DesignBaselineHistory.js';
+import {
+    type DesignCandidateResponse,
+    DesignCandidateResponseFromJSON,
+    DesignCandidateResponseToJSON,
+} from '../models/DesignCandidateResponse.js';
+import {
+    type DesignVersionResponse,
+    DesignVersionResponseFromJSON,
+    DesignVersionResponseToJSON,
+} from '../models/DesignVersionResponse.js';
 import {
     type NotificationPage,
     NotificationPageFromJSON,
@@ -49,6 +74,29 @@ import {
     WorkResponseToJSON,
 } from '../models/WorkResponse.js';
 
+export interface ApproveDesignBaselineCandidateRequest {
+    /**
+     * 
+     */
+    projectId: string;
+    /**
+     * 
+     */
+    baselineKey: string;
+    /**
+     * 
+     */
+    candidateId: string;
+    /**
+     * 
+     */
+    idempotencyKey: string;
+    /**
+     * 
+     */
+    baselineApprovalInput: BaselineApprovalInput;
+}
+
 export interface EnqueueRunNotificationRequest {
     /**
      * 
@@ -58,6 +106,17 @@ export interface EnqueueRunNotificationRequest {
      * 
      */
     runId: string;
+}
+
+export interface GetDesignBaselineHistoryRequest {
+    /**
+     * 
+     */
+    projectId: string;
+    /**
+     * 
+     */
+    baselineKey: string;
 }
 
 export interface GetRunComparisonRequest {
@@ -108,6 +167,21 @@ export interface SelectRunBaselineRequest {
     baselineInput: BaselineInput;
 }
 
+export interface SubmitDesignBaselineCandidateRequest {
+    /**
+     * 
+     */
+    projectId: string;
+    /**
+     * 
+     */
+    baselineKey: string;
+    /**
+     * 
+     */
+    baselineCandidateInput: BaselineCandidateInput;
+}
+
 export interface UpdateRunWorkRequest {
     /**
      * 
@@ -127,6 +201,96 @@ export interface UpdateRunWorkRequest {
  * 
  */
 export class WorkflowApi extends runtime.BaseAPI {
+
+    /**
+     * Creates request options for approveDesignBaselineCandidate without sending the request
+     */
+    async approveDesignBaselineCandidateRequestOpts(requestParameters: ApproveDesignBaselineCandidateRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling approveDesignBaselineCandidate().'
+            );
+        }
+
+        if (requestParameters['baselineKey'] == null) {
+            throw new runtime.RequiredError(
+                'baselineKey',
+                'Required parameter "baselineKey" was null or undefined when calling approveDesignBaselineCandidate().'
+            );
+        }
+
+        if (requestParameters['candidateId'] == null) {
+            throw new runtime.RequiredError(
+                'candidateId',
+                'Required parameter "candidateId" was null or undefined when calling approveDesignBaselineCandidate().'
+            );
+        }
+
+        if (requestParameters['idempotencyKey'] == null) {
+            throw new runtime.RequiredError(
+                'idempotencyKey',
+                'Required parameter "idempotencyKey" was null or undefined when calling approveDesignBaselineCandidate().'
+            );
+        }
+
+        if (requestParameters['baselineApprovalInput'] == null) {
+            throw new runtime.RequiredError(
+                'baselineApprovalInput',
+                'Required parameter "baselineApprovalInput" was null or undefined when calling approveDesignBaselineCandidate().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (requestParameters['idempotencyKey'] != null) {
+            headerParameters['idempotency-key'] = String(requestParameters['idempotencyKey']);
+        }
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("localBearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/projects/{projectId}/design-baselines/{baselineKey}/candidates/{candidateId}/approval`;
+        urlPath = urlPath.replace('{projectId}', encodeURIComponent(String(requestParameters['projectId'])));
+        urlPath = urlPath.replace('{baselineKey}', encodeURIComponent(String(requestParameters['baselineKey'])));
+        urlPath = urlPath.replace('{candidateId}', encodeURIComponent(String(requestParameters['candidateId'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: BaselineApprovalInputToJSON(requestParameters['baselineApprovalInput']),
+        };
+    }
+
+    /**
+     * 
+     */
+    async approveDesignBaselineCandidateRaw(requestParameters: ApproveDesignBaselineCandidateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DesignVersionResponse>> {
+        const requestOptions = await this.approveDesignBaselineCandidateRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => DesignVersionResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * 
+     */
+    async approveDesignBaselineCandidate(requestParameters: ApproveDesignBaselineCandidateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DesignVersionResponse> {
+        const response = await this.approveDesignBaselineCandidateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * Creates request options for enqueueRunNotification without sending the request
@@ -186,6 +350,67 @@ export class WorkflowApi extends runtime.BaseAPI {
      */
     async enqueueRunNotification(requestParameters: EnqueueRunNotificationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<NotificationResponse> {
         const response = await this.enqueueRunNotificationRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for getDesignBaselineHistory without sending the request
+     */
+    async getDesignBaselineHistoryRequestOpts(requestParameters: GetDesignBaselineHistoryRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling getDesignBaselineHistory().'
+            );
+        }
+
+        if (requestParameters['baselineKey'] == null) {
+            throw new runtime.RequiredError(
+                'baselineKey',
+                'Required parameter "baselineKey" was null or undefined when calling getDesignBaselineHistory().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("localBearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/projects/{projectId}/design-baselines/{baselineKey}`;
+        urlPath = urlPath.replace('{projectId}', encodeURIComponent(String(requestParameters['projectId'])));
+        urlPath = urlPath.replace('{baselineKey}', encodeURIComponent(String(requestParameters['baselineKey'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * 
+     */
+    async getDesignBaselineHistoryRaw(requestParameters: GetDesignBaselineHistoryRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DesignBaselineHistory>> {
+        const requestOptions = await this.getDesignBaselineHistoryRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => DesignBaselineHistoryFromJSON(jsonValue));
+    }
+
+    /**
+     * 
+     */
+    async getDesignBaselineHistory(requestParameters: GetDesignBaselineHistoryRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DesignBaselineHistory> {
+        const response = await this.getDesignBaselineHistoryRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -440,6 +665,77 @@ export class WorkflowApi extends runtime.BaseAPI {
      */
     async selectRunBaseline(requestParameters: SelectRunBaselineRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ComparisonResponse> {
         const response = await this.selectRunBaselineRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for submitDesignBaselineCandidate without sending the request
+     */
+    async submitDesignBaselineCandidateRequestOpts(requestParameters: SubmitDesignBaselineCandidateRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['projectId'] == null) {
+            throw new runtime.RequiredError(
+                'projectId',
+                'Required parameter "projectId" was null or undefined when calling submitDesignBaselineCandidate().'
+            );
+        }
+
+        if (requestParameters['baselineKey'] == null) {
+            throw new runtime.RequiredError(
+                'baselineKey',
+                'Required parameter "baselineKey" was null or undefined when calling submitDesignBaselineCandidate().'
+            );
+        }
+
+        if (requestParameters['baselineCandidateInput'] == null) {
+            throw new runtime.RequiredError(
+                'baselineCandidateInput',
+                'Required parameter "baselineCandidateInput" was null or undefined when calling submitDesignBaselineCandidate().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("localBearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/api/v1/projects/{projectId}/design-baselines/{baselineKey}/candidates`;
+        urlPath = urlPath.replace('{projectId}', encodeURIComponent(String(requestParameters['projectId'])));
+        urlPath = urlPath.replace('{baselineKey}', encodeURIComponent(String(requestParameters['baselineKey'])));
+
+        return {
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: BaselineCandidateInputToJSON(requestParameters['baselineCandidateInput']),
+        };
+    }
+
+    /**
+     * 
+     */
+    async submitDesignBaselineCandidateRaw(requestParameters: SubmitDesignBaselineCandidateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<DesignCandidateResponse>> {
+        const requestOptions = await this.submitDesignBaselineCandidateRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => DesignCandidateResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * 
+     */
+    async submitDesignBaselineCandidate(requestParameters: SubmitDesignBaselineCandidateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<DesignCandidateResponse> {
+        const response = await this.submitDesignBaselineCandidateRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

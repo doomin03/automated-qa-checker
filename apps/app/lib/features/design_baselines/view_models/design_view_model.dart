@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/reference_input.dart';
 import '../repositories/reference_repository.dart';
+import '../services/reference_crop.dart';
 import '../../run_review/models/engine_execution.dart';
 import '../../run_review/repositories/engine_repository.dart';
 
@@ -11,6 +12,8 @@ class DesignViewModel extends ChangeNotifier {
   DesignViewModel(this._references, this._engine);
   final ReferenceRepository _references;
   final EngineRepository _engine;
+  Future<ReferencePreview> preview(String root, String path) =>
+      _references.preview(root, path);
   bool busy = false, _disposed = false;
   String? error, summary;
   Future<String?> attach(
@@ -38,6 +41,26 @@ class DesignViewModel extends ChangeNotifier {
       b['target']['profile'] = reference['profile'];
       b['references'] = [...existing, reference];
       final nodes = b['flow']['nodes'] as List;
+      if (input.screenId.isNotEmpty && input.stateId.isNotEmpty) {
+        final metadata = b['flow']['metadata'] ??= <String, dynamic>{};
+        final presentation = metadata['presentation'] ??= <String, dynamic>{};
+        final catalog = presentation['designBaselines'] ??= <String, dynamic>{};
+        if (catalog is! Map || catalog.containsKey(input.id)) {
+          throw const FormatException('이미 사용 중인 기준 버전입니다.');
+        }
+        catalog[input.id] = {
+          'screenId': input.screenId,
+          'stateId': input.stateId,
+          'kind': input.sourceKind,
+          'source': input.sourceLabel,
+          'version': input.id,
+          'originalPath': input.pngPath,
+          if (input.pngPath.isNotEmpty)
+            'sourceSha256':
+                input.region?.sourceHash ?? reference['images'][0]['sha256'],
+          if (input.region != null) 'regionId': input.region!.id,
+        };
+      }
       final ends = nodes.where((n) => n['type'] == 'end').toList();
       if (ends.length != 1) {
         throw const FormatException(
@@ -75,6 +98,8 @@ class DesignViewModel extends ChangeNotifier {
       }
       nodes.addAll(additions);
       final xml = await _engine.exportXml(settings, jsonEncode(b));
+      if (_disposed) return null;
+      await _engine.validate(settings, xml);
       if (_disposed) return null;
       summary =
           '${input.id} · ${additions.length}개 검사 · 새 XML 초안 (미실행)\n${jsonEncode(reference)}';

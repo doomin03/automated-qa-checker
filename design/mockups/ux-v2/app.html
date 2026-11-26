@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><link rel="icon" href="logo-mark.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QA Checker Desktop</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="parts.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="bp.css"><link rel="stylesheet" href="bp-nodes.css"><link rel="stylesheet" href="work.css">
+</head>
+<body>
+<div class="ribbon">목업 · 예시 데이터이며 실제 실행은 없습니다 · 시연 결과
+  <select id="demo-outcome" aria-label="시연 결과"><option value="fail">FAIL</option><option value="pass">PASS</option><option value="infra">환경 오류</option></select>
+</div>
+<header class="topbar">
+  <a class="brand" href="#home" aria-label="QA Checker 홈" data-logo></a>
+  <button class="switcher" aria-label="프로젝트 바꾸기">커머스 품질 검증</button>
+  <nav class="tabs" aria-label="주 메뉴">
+    <a class="tab" href="#home" data-nav="home"><span data-icon="list"></span>QA 목록</a>
+    <a class="tab" href="#work" data-nav="work"><span data-icon="layers"></span>작업 공간</a>
+    <a class="tab" href="#runs" data-nav="runs"><span data-icon="clock"></span>실행 기록</a>
+    <a class="tab" href="#board" data-nav="board"><span data-icon="board"></span>스토리보드</a>
+  </nav>
+  <span class="spacer"></span>
+  <span class="conn">서버 연결됨</span>
+  <button id="theme" class="btn quiet" aria-label="밝게·어둡게 전환"></button>
+</header>
+<main id="main"></main>
+<script src="common.js"></script><script src="app.js"></script><script src="app-story.js"></script><script src="app-xml.js"></script><script src="app-work.js"></script><script src="app-details.js"></script><script src="app-story-graph.js"></script><script src="app-graph.js"></script><script src="app-preview.js"></script><script src="app-runs.js"></script><script src="app-history.js"></script><script src="app-board.js"></script><script src="app-board-view.js"></script><script src="app-board-qa.js"></script>
+</body>
+</html>

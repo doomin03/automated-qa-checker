@@ -126,6 +126,9 @@ void main() {
     });
     await tester.pumpAndSettle();
     await fill('design-id', 'ui-baseline-v1');
+    await fill('design-screenId', 'entryForm');
+    await fill('design-stateId', 'ready');
+    await fill('design-sourceLabel', 'Local form fixture v1');
     await fill('design-png', 'baseline.png');
     await fill('design-rules', 'measurements.json');
     await fill('design-width', '320');

@@ -5,6 +5,8 @@ import '../view_models/project_home_view_model.dart';
 import '../view_models/desktop_workspace_view_model.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import 'adaptive_workbench.dart';
+import 'storyboard_dialog.dart';
+import '../view_models/storyboard_authoring.dart';
 
 class ProjectHome extends StatelessWidget {
   const ProjectHome({
@@ -177,6 +179,19 @@ class ProjectHome extends StatelessWidget {
                                 ),
                               ),
                               if (home.section == 'projects') ...[
+                                if (ws.project != null)
+                                  OutlinedButton(
+                                    onPressed: locked
+                                        ? null
+                                        : () => showDialog<void>(
+                                            context: context,
+                                            barrierDismissible: false,
+                                            builder: (_) => StoryboardDialog(
+                                              StoryboardAuthoring(desktop),
+                                            ),
+                                          ),
+                                    child: const Text('스토리보드'),
+                                  ),
                                 if (ws.project != null)
                                   TextButton(
                                     onPressed: locked

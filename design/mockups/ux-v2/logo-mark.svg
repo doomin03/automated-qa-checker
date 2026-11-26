@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="QA Checker">
+  <!-- 로고 마크 「픽셀 Q」: 3×3 칸의 Q, 오른쪽 아래 초록 칸이 꼬리이자 「통과」. 파비콘·문서용(어두운 화면에서는 밝은 칸). -->
+  <style>.k { fill: #1C1B19; } @media (prefers-color-scheme: dark) { .k { fill: #ECEBE7; } }</style>
+  <rect class="k" x="2" y="2" width="8" height="8" rx="2.2"/><rect class="k" x="11.5" y="2" width="8" height="8" rx="2.2"/><rect class="k" x="21" y="2" width="8" height="8" rx="2.2"/>
+  <rect class="k" x="2" y="11.5" width="8" height="8" rx="2.2"/><rect class="k" x="21" y="11.5" width="8" height="8" rx="2.2"/>
+  <rect class="k" x="2" y="21" width="8" height="8" rx="2.2"/><rect class="k" x="11.5" y="21" width="8" height="8" rx="2.2"/>
+  <rect x="22.5" y="22.5" width="8" height="8" rx="2.2" fill="#3DAE6E"/>
+</svg>

@@ -25,10 +25,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/engine-runtime.json
-    - assets/engine-contract.json
-    - assets/desktop-installation.json
-    - assets/desktop-portable-runtime.json
-    - assets/desktop-engine-runtime.json
-    - assets/desktop-engine-contract.json
-    - assets/desktop-authoring-contract.json
+    # Installation and portable receipts are added here by the release scripts.
+    - assets/

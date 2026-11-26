@@ -1,6 +1,7 @@
 import React,{useState,useEffect,useRef} from 'react';
 import {PlatformClient,OrganizationClient} from '../../shared/api/index.js';
 import {readBlueprint,readEvents,blueprintHash} from '../../entities/blueprint/index.js';
+import {DesignEvidence} from './DesignEvidence.jsx';
 import {RunWork} from './RunWork.jsx';
 import {SuiteExecutions} from './SuiteExecutions.jsx';
 
@@ -33,7 +34,22 @@ export function SharedScenarios({sourceXml,onRemote}){
   }catch(e){if(!stopped){setError(`${e.message} · 진행 재연결로 이어받을 수 있습니다.`);setWatching(false);}}finally{inflight=false;}};
   poll();const timer=setInterval(poll,1000);return()=>{stopped=true;clearInterval(timer);};
  },[watching,remote?.id]);
- async function loadEvidence(){const api=client.current,epoch=watch.current,images=[];let total=0;for(const a of remote.artifacts){if(!a.uploaded)continue;const item=await api.downloadArtifact(api.project,remote.id,a.artifactId);const bytes=Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0));total+=bytes.length;if(bytes.length!==a.size||bytes.length>10*1024*1024||total>64*1024*1024||await hash(bytes)!==a.sha256)throw new Error('증거 bytes/size/hash 불일치');if(a.mimeType==='image/png')images.push({name:a.name,src:`data:image/png;base64,${item.base64}`});}if(epoch===watch.current)setEvidence(images);}
+ async function loadEvidence(){
+   const api=client.current,epoch=watch.current,items=[];let total=0;
+   for(const a of remote.artifacts){
+     if(!a.uploaded)continue;
+     const item=await api.downloadArtifact(api.project,remote.id,a.artifactId);
+     const bytes=Uint8Array.from(atob(item.base64),c=>c.charCodeAt(0));total+=bytes.length;
+     if(bytes.length!==a.size||bytes.length>10*1024*1024||total>64*1024*1024||await hash(bytes)!==a.sha256)throw new Error('Evidence size or hash mismatch');
+     if(a.mimeType==='image/png')items.push({name:a.name,src:`data:image/png;base64,${item.base64}`});
+     if(a.mimeType==='application/json'){
+       const report=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+       if(report.schemaVersion!=='qa.checkReport/v1'||!Array.isArray(report.artifactRefs))throw new Error('Invalid check report');
+       items.push({name:a.name,artifactId:a.artifactId,report});
+     }
+   }
+   if(epoch===watch.current)setEvidence(items);
+ }
  return <section aria-label="공용 시나리오 서버"><h2>공용 XML Registry · 진행 공유</h2>
   <label>공유 서버 주소<input aria-label="공유 서버 주소" value={origin} onChange={e=>setOrigin(e.target.value)}/></label>
   <button disabled={busy} onClick={()=>action(async()=>{const api=new OrganizationClient(origin);try{window.location.assign(api.loginUrl('web'));}finally{api.close();}})}>조직 로그인</button>
@@ -49,7 +65,7 @@ export function SharedScenarios({sourceXml,onRemote}){
    <h3>공용 고정 버전</h3><ul>{versions.map(v=><li key={v.id}><button disabled={busy} onClick={()=>action(()=>chooseVersion(v.id))}>{v.packageId} · {v.version}</button></li>)}</ul>
    {selected&&<><pre>{diff}</pre><pre>{selected.xml}</pre><button onClick={download}>고정 XML 다운로드</button><button disabled={busy} onClick={()=>action(async()=>{await client.current.pin(client.current.project,selected.id,selected.sha256);setMessage('이 버전을 고정했습니다. Desktop에서 수신 후 명시 실행하세요.');})}>변경 확인 후 버전 고정</button></>}
    <h3>Desktop 실행 진행</h3><button disabled={busy} onClick={()=>action(()=>list('runs'))}>실행 목록 새로 고침</button><ul>{runs.map(r=><li key={r.id}><button disabled={busy} onClick={()=>action(()=>chooseRun(r.id))}>{r.engineRunId} · {r.reportedOutcome||'진행 중'}</button></li>)}</ul>
-   {remote&&<><p data-testid="shared-run-status">외부 outcome: {remote.reportedOutcome||'미종료'} · evidence: {remote.evidenceStatus} · 업무: {remote.workStatus}</p><button onClick={()=>setWatching(v=>!v)}>{watching?'진행 수신 중지':'진행 재연결'}</button><button disabled={busy} onClick={()=>action(loadEvidence)}>검증된 증거 이미지 보기</button>{evidence.map(e=><figure key={e.name}><figcaption>{e.name}</figcaption><img style={{maxWidth:'100%'}} src={e.src} alt={e.name}/></figure>)}<RunWork key={remote.id} api={client.current} runId={remote.id} onUpdated={()=>action(async()=>setRemote(await client.current.run(client.current.project,remote.id)))}/></>}
+   {remote&&<><p data-testid="shared-run-status">외부 outcome: {remote.reportedOutcome||'미종료'} · evidence: {remote.evidenceStatus} · 업무: {remote.workStatus}</p><button onClick={()=>setWatching(v=>!v)}>{watching?'진행 수신 중지':'진행 재연결'}</button><button disabled={busy} onClick={()=>action(loadEvidence)}>검증된 증거 이미지 보기</button>{evidence.filter(e=>e.report).map(e=><DesignEvidence key={remote.id+e.artifactId} api={client.current} runId={remote.id} entry={e} images={new Map(evidence.filter(i=>i.src).map(i=>[i.name,i]))} verified={remote.evidenceStatus==='verified'}/>)}{evidence.filter(e=>e.src&&!evidence.some(r=>r.report?.artifactRefs.some(ref=>ref.path===e.name))).map(e=><figure key={e.name}><figcaption>{e.name}</figcaption><img style={{maxWidth:'100%'}} src={e.src} alt={e.name}/></figure>)}<RunWork key={remote.id} api={client.current} runId={remote.id} onUpdated={()=>action(async()=>setRemote(await client.current.run(client.current.project,remote.id)))}/></>}
    <h3>감사 기록</h3><button disabled={busy} onClick={()=>action(()=>list('audit'))}>감사 새로 고침</button><pre>{JSON.stringify(audit,null,2)}</pre>
    <SuiteExecutions key={connection.current} api={client.current} onRun={id=>action(()=>chooseRun(id))}/>
    {Object.entries(cursors).filter(([,c])=>c).map(([kind])=><button key={kind} disabled={busy} onClick={()=>action(()=>list(kind,true))}>{kind} 더 보기</button>)}

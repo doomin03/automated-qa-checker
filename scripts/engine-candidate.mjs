@@ -14,7 +14,8 @@ export async function preflightCandidate(input, root = repository) {
   assert(isAbsolute(artifact ?? '') && isAbsolute(verificationPath ?? ''), 'Absolute archive and verification paths required');
   assert(/^0\.1\.0-alpha\.[1-9][0-9]*$/.test(version ?? ''), 'Explicit expected version required');
   assert(shaPattern.test(sha256 ?? '') && shaPattern.test(bundleSha256 ?? ''), 'Explicit SHA-256 values required');
-  assert.equal(contractVersion, '0.3.0-draft.2', 'Unsupported expected contract');
+  const expectedContract = version === '0.1.0-alpha.11' ? '0.3.0-draft.3' : '0.3.0-draft.2';
+  assert.equal(contractVersion, expectedContract, 'Unsupported expected contract');
   const verificationBytes = await readFile(verificationPath);
   const verification = JSON.parse(verificationBytes);
   assert.equal(verification.status, 'passed', 'Candidate verification must have passed');

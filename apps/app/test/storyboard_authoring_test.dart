@@ -1,0 +1,178 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:automated_qa_desktop/app/providers/app_providers.dart';
+import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
+import 'package:automated_qa_desktop/app/workbench/view_models/storyboard_authoring.dart';
+import 'package:automated_qa_desktop/features/ai_authoring/services/ai_cli_service.dart';
+import 'package:automated_qa_desktop/features/ai_authoring/models/ai_request.dart';
+import 'package:automated_qa_desktop/features/project_workspace/models/storyboard.dart';
+import 'package:automated_qa_desktop/features/project_workspace/models/workspace.dart';
+import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
+
+import 'desktop_workspace_test.dart'
+    show FakeAuthor, WorkspaceEngine, FakeDefaults;
+
+List<StorySource> sources(String role) => [
+  StorySource('plan', 'docs/confirm.md', 'Empty fields disable submit'),
+  StorySource(role, 'design/frame', 'Show inline error'),
+];
+List<Map<String, dynamic>> rows(String role) => [
+  for (final pair in [
+    ('Login', 'empty'),
+    ('Login', 'filled'),
+    ('Settings', 'open'),
+  ])
+    {
+      'screen': pair.$1,
+      'state': pair.$2,
+      'transition': 'Tap submit',
+      'options': [
+        {'expected': 'Disabled', 'role': 'plan', 'quote': 'disable submit'},
+        {'expected': 'Error', 'role': role, 'quote': 'inline error'},
+      ],
+    },
+];
+
+class StoryAi extends FakeAuthor implements StructuredAiCliService {
+  @override
+  Future<Map<String, dynamic>> generateObject(
+    AiSettings settings,
+    Directory sessions,
+    String prompt,
+    Map<String, dynamic> schema,
+  ) async {
+    final role = jsonDecode(prompt)['sources'][1]['role'] as String;
+    return {'states': rows(role)};
+  }
+
+  int fail = 0;
+  @override
+  Future<AiAnswer> generate(
+    AiSettings settings,
+    Directory sessions,
+    String prompt,
+    void Function(String) progress,
+  ) async {
+    requests++;
+    payload = jsonDecode(prompt);
+    if (requests == fail) throw StateError('interrupted');
+    return const AiAnswer('fixture', '<fixture/>', 'fixture');
+  }
+}
+
+void main() {
+  test('selected source versions, quotes, conflict choices, scopes and legacy persistence', () {
+    for (final role in ['mockup', 'figma']) {
+      final board = Storyboard.parse(sources(role), rows(role));
+      expect(board.states.first.choice, isNull);
+      expect(board.scoped(StoryScope.state, board.states.first), hasLength(1));
+      expect(board.scoped(StoryScope.screen, board.states.first), hasLength(2));
+      expect(
+        board.scoped(StoryScope.project, board.states.first),
+        hasLength(3),
+      );
+      final decided = board.review(board.states.first.key, 1);
+      final copy = Storyboard.read(jsonDecode(jsonEncode(decided.toJson())));
+      expect(copy.states.first.options[copy.states.first.choice!].role, role);
+      expect(
+        copy.review(copy.states.first.key, null).states.first.choice,
+        isNull,
+      );
+      final invalid = rows(role);
+      invalid.first['options'][0]['quote'] = 'Missing';
+      expect(
+        () => Storyboard.parse(sources(role), invalid),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => StorySource('figma', 'url', 'https://figma.com/design/example'),
+      throwsFormatException,
+    );
+    final legacy = QaProject(id: 'p', name: 'old').toJson();
+    expect(QaProject.fromJson(legacy).toJson(), legacy);
+  });
+  testWidgets(
+    'generation uses selected evidence, saves atomically, rejects stale work, and survives reopening',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('qa-storyboard-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = WorkspaceFileService(directory: dir),
+          ai = StoryAi(),
+          engine = WorkspaceEngine();
+      engine.blueprint = {
+        'target': {
+          'platform': 'web',
+          'launchTargets': {'open': 'https://qa.test'},
+        },
+        'flow': {
+          'nodes': [
+            {
+              'type': 'action',
+              'action': 'launch',
+              'params': {'target': 'open'},
+            },
+            {'type': 'assertion', 'action': 'assertVisible'},
+          ],
+        },
+      };
+      late DesktopWorkspaceViewModel desktop;
+      await tester.pumpWidget(
+        AppProviders(
+          aiService: ai,
+          engineService: engine,
+          desktopDefaultsService: FakeDefaults(),
+          workspaceFileService: file,
+          child: Builder(
+            builder: (context) {
+              desktop = context.read<DesktopWorkspaceViewModel>();
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        final ws = desktop.workspace;
+        await ws.initialize();
+        expect(await ws.createProject('Project'), isTrue);
+        desktop.contract = {'schema': {}, 'example': {}};
+        final vm = StoryboardAuthoring(desktop);
+        await vm.draft(sources('figma'), () => true);
+        await vm.review(vm.board!.states[0], 1, () => true);
+        await vm.review(vm.board!.states[1], 0, () => true);
+        Future<int> generate() => vm.generate(
+          StoryScope.project,
+          vm.board!.states.first,
+          'web',
+          'functional',
+          'https://qa.test',
+          () => true,
+        );
+        ai.fail = 2;
+        await expectLater(generate(), throwsStateError);
+        expect((await file.read()).projects.single.documents, isEmpty);
+        expect(await generate(), 2);
+        expect(await generate(), 0);
+        final stored = (await file.read()).projects.single;
+        expect(stored.storyboard!.states.first.choice, 1);
+        final evidence = jsonDecode(stored.documents.first.storyEvidence!);
+        expect(evidence['expected'], 'Error');
+        expect(evidence['role'], 'figma');
+        expect(evidence['version'], sources('figma')[1].version);
+        expect(ai.payload!['acceptedEvidence']['expected'], 'Disabled');
+        await expectLater(
+          vm.review(vm.board!.states.first, 0, () => false),
+          throwsStateError,
+        );
+        expect(
+          (await file.read()).projects.single.storyboard!.states.first.choice,
+          1,
+        );
+      });
+    },
+  );
+}

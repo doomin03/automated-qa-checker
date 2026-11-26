@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import '../models/reference_input.dart';
+import 'reference_crop.dart';
 
 /// Reads explicit local resources; execution schema and image comparison belong to Engine.
 class ReferenceFileService {
+  Future<ReferencePreview> preview(String root, String path) async =>
+      ReferencePreview.png(await _read(root, path, 10 * 1024 * 1024));
   Future<List<int>> _read(String root, String relative, int limit) async {
     if (!Directory(root).isAbsolute ||
         relative.isEmpty ||
@@ -21,8 +24,14 @@ class ReferenceFileService {
     final resolvedRoot = await Directory(root).resolveSymbolicLinks();
     final file = File('$resolvedRoot/$relative');
     final resolvedFile = await file.resolveSymbolicLinks();
-    if (!resolvedFile.toLowerCase().startsWith(
-      '${resolvedRoot.toLowerCase()}${Platform.pathSeparator}',
+    String normalized(String path) =>
+        Platform.isWindows ? path.toLowerCase() : path;
+    if (!normalized(resolvedFile).startsWith(
+      normalized(
+        resolvedRoot.endsWith(Platform.pathSeparator)
+            ? resolvedRoot
+            : '$resolvedRoot${Platform.pathSeparator}',
+      ),
     )) {
       throw const FormatException('기준 파일이 폴더 밖을 가리킵니다.');
     }
@@ -48,17 +57,38 @@ class ReferenceFileService {
     }
     final images = <Map<String, dynamic>>[];
     if (input.pngPath.isNotEmpty) {
-      final bytes = await _read(input.root, input.pngPath, 10 * 1024 * 1024);
-      const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-      if (bytes.length < 8 ||
-          List.generate(8, (i) => bytes[i] == signature[i]).contains(false)) {
-        throw const FormatException('PNG 서명이 아닙니다.');
+      final original = await preview(input.root, input.pngPath);
+      final region = input.region;
+      var path = input.pngPath, hash = original.hash;
+      Object bounds = 'viewport';
+      if (region != null) {
+        final native = ['android', 'ios'].contains(profile['platform']);
+        final dpr = native ? 1 : profile['dpr'],
+            viewport = native
+                ? {'width': profile['widthPx'], 'height': profile['heightPx']}
+                : profile['viewport'];
+        if (!RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{0,127}$').hasMatch(region.id) ||
+            dpr is! num ||
+            dpr <= 0 ||
+            !dpr.isFinite ||
+            viewport is! Map ||
+            viewport['width'] is! int ||
+            viewport['height'] is! int ||
+            (viewport['width'] * dpr).round() != original.width ||
+            (viewport['height'] * dpr).round() != original.height) {
+          throw const FormatException('영역 이름과 원본 PNG의 viewport·DPR 조건을 확인하세요.');
+        }
+        final crop = await original.crop(input.root, region);
+        path = crop.path;
+        hash = crop.hash;
+        bounds = region.toCss(dpr.toDouble());
       }
       images.add({
-        'id': 'baseline',
-        'path': input.pngPath,
-        'sha256': sha256.convert(bytes).toString(),
-        'region': 'viewport',
+        'id': region?.id ?? 'baseline',
+        'path': path,
+        'sha256': hash,
+        'region': bounds,
+        if (input.stability != null) 'stability': input.stability,
         'threshold': {
           'channelTolerance': input.channelTolerance,
           'maxDiffRatio': input.maxDiffRatio,

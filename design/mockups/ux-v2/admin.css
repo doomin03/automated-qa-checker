@@ -1,0 +1,49 @@
+/* 관리 앱 레이아웃: 왼쪽 메뉴 + 내용. 표가 주인공이고 카드 격자는 쓰지 않는다. */
+.admin { display: grid; grid-template-columns: 216px 1fr; min-height: calc(100vh - 76px); }
+.side { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-4) var(--sp-3); background: var(--surface-panel); border-right: 1px solid var(--border); }
+.side a { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 var(--sp-3); border-radius: var(--radius); color: var(--text-secondary); text-decoration: none; }
+.side a:hover { background: var(--surface-hover); color: var(--text-primary); }
+.side a[aria-current="page"] { background: var(--surface-sunken); color: var(--text-primary); font-weight: 600; }
+.side a[aria-current="page"] .ico { color: var(--accent); }
+.side .count { margin-left: auto; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--surface-sunken); font-size: 11px; text-align: center; line-height: 18px; color: var(--text-secondary); }
+.side-group { margin: var(--sp-4) var(--sp-3) var(--sp-1); font-size: var(--fs-12); color: var(--text-tertiary); }
+.page { max-width: 1440px; width: 100%; padding: var(--sp-6); display: grid; gap: var(--sp-4); align-content: start; }
+.page-head { display: flex; align-items: flex-end; gap: var(--sp-3); }
+.page-head .spacer { flex: 1; }
+.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); }
+.stat { display: grid; gap: 2px; padding: var(--sp-4) var(--sp-6); border: 0; border-right: 1px solid var(--border); background: none; text-align: left; cursor: pointer; text-decoration: none; color: inherit; }
+.stat:last-child { border-right: 0; }
+.stat:hover { background: var(--surface-hover); }
+.stat dt { font-size: var(--fs-12); color: var(--text-secondary); }
+.stat dd { margin: 0; font-size: var(--fs-24); font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat .note { font-size: var(--fs-12); color: var(--text-secondary); }
+.stat[data-s="fail"] dd { color: var(--fail); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); align-items: start; }
+.todo { list-style: none; margin: 0; padding: 0; }
+.todo li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+.todo li:last-child { border-bottom: 0; }
+.todo li > span:nth-child(2) { flex: 1; }
+.split { display: grid; grid-template-columns: 340px 1fr; min-height: 520px; }
+.split > .list { border-right: 1px solid var(--border); }
+.list-item { display: grid; gap: 2px; width: 100%; padding: var(--sp-3) var(--sp-4); border: 0; border-bottom: 1px solid var(--border); background: none; text-align: left; cursor: pointer; }
+.list-item:hover { background: var(--surface-hover); }
+.list-item[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.detail { padding: var(--sp-6); display: grid; gap: var(--sp-4); align-content: start; }
+.diff { margin: 0; padding: var(--sp-3) 0; border-radius: var(--radius); background: var(--surface-sunken); font: 13px/1.7 var(--font-mono); overflow: auto; }
+.diff span { display: block; padding: 0 var(--sp-4); white-space: pre; }
+.diff .add { background: var(--pass-soft); color: var(--pass); }
+.diff .del { background: var(--fail-soft); color: var(--fail); text-decoration: line-through; }
+.actions { display: flex; gap: var(--sp-2); align-items: center; }
+.agent-dot { display: inline-flex; align-items: center; gap: 6px; }
+.agent-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pass); }
+.agent-dot[data-s="busy"]::before { background: var(--accent); }
+.agent-dot[data-s="off"]::before { background: transparent; border: 1.5px solid var(--unrun); }
+.matrix td, .matrix th { text-align: center; }
+.matrix td:first-child, .matrix th:first-child { text-align: left; }
+@media (max-width: 1100px) { .two, .split { grid-template-columns: 1fr; } .stats-row { grid-template-columns: repeat(2, 1fr); } }
+/* 왼쪽 메뉴 접기: 아이콘만 남긴다. */
+.admin.slim { grid-template-columns: 64px 1fr; }
+.admin.slim .side { padding-inline: 10px; }
+.admin.slim .side a { justify-content: center; padding: 0; font-size: 0; gap: 0; }
+.admin.slim .side a .ico { font-size: 14px; }
+.admin.slim .side .count, .admin.slim .side-group { display: none; }
