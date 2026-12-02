@@ -39,6 +39,7 @@ class FakeDefaults extends DesktopDefaultsService {
 
 class FakeAuthor implements AiCliService {
   Completer<AiAnswer>? pending;
+  Completer<void>? started;
   Map<String, dynamic>? payload;
   int requests = 0, disposals = 0;
   @override
@@ -52,6 +53,7 @@ class FakeAuthor implements AiCliService {
   ) {
     requests++;
     payload = jsonDecode(prompt) as Map<String, dynamic>;
+    started?.complete();
     return pending!.future;
   }
 
@@ -205,18 +207,24 @@ void main() {
       await waitFor(() => !blocks.busy);
       blocks.setEnabled(false);
       await tester.pumpAndSettle();
-      ai.pending = Completer<AiAnswer>();
+      const valid = AiAnswer('candidate', '<candidate />', 'fixture');
+      Future<void> generate(AiAnswer answer, {void Function()? whilePending}) async {
+        await tester.runAsync(() async {
+          ai.pending = Completer<AiAnswer>();
+          ai.started = Completer<void>();
+          final request = vm.generate();
+          await ai.started!.future.timeout(const Duration(seconds: 5));
+          whilePending?.call();
+          ai.pending!.complete(answer);
+          await request;
+        });
+      }
       vm.ai.editRequest('add screenshot');
-      final first = vm.generate();
-      await tester.pump();
-      await tester.pump();
       final original = vm.work.source;
-      vm.work.editor.edit('$original ');
-      vm.work.editor.edit(original);
-      ai.pending!.complete(
-        const AiAnswer('candidate', '<candidate />', 'fixture'),
-      );
-      await first;
+      await generate(valid, whilePending: () {
+        vm.work.editor.edit('$original ');
+        vm.work.editor.edit(original);
+      });
       await tester.pumpAndSettle();
       expect(vm.ai.status, 'stale');
       expect(vm.applyProposal(), isFalse);
@@ -224,29 +232,19 @@ void main() {
       for (final scope in AiScope.values) {
         vm.selectNode('start');
         vm.ai.setScope(scope);
-        ai.pending = Completer<AiAnswer>();
-        final request = vm.generate();
-        await tester.pump();
-        await tester.pump();
-        ai.pending!.complete(
-          const AiAnswer('candidate', '<candidate />', 'fixture'),
-        );
-        await request;
+        await generate(valid);
         await tester.pumpAndSettle();
         expect(vm.ai.status, 'review');
         expect(ai.payload!['scope'], scope.name);
         expect(ai.payload!['selectedNodeId'], 'start');
         expect(ai.payload!['originalXml'], isNotEmpty);
+        expect(ai.payload!['projectGuideFiles'], contains('QA-XML.md'));
+        expect(ai.payload!['projectGuideFiles'], contains('PROJECT.md'));
         vm.ai.dismiss();
         expect(vm.work.source, original);
         expect(engine.runs, 0);
       }
-      ai.pending = Completer<AiAnswer>();
-      final invalid = vm.generate();
-      await tester.pump();
-      await tester.pump();
-      ai.pending!.complete(const AiAnswer('invalid', '<invalid />', 'fixture'));
-      await invalid;
+      await generate(const AiAnswer('invalid', '<invalid />', 'fixture'));
       expect(vm.ai.status, 'failed');
       expect(vm.ai.proposal, isNull);
       for (final mutate in <void Function()>[
@@ -256,26 +254,11 @@ void main() {
       ]) {
         vm.ai.setScope(AiScope.whole);
         vm.selectNode('start');
-        ai.pending = Completer<AiAnswer>();
-        final stale = vm.generate();
-        await tester.pump();
-        await tester.pump();
-        mutate();
-        ai.pending!.complete(
-          const AiAnswer('candidate', '<candidate />', 'fixture'),
-        );
-        await stale;
+        await generate(valid, whilePending: mutate);
         expect(vm.ai.status, 'stale');
         expect(vm.applyProposal(), isFalse);
       }
-      ai.pending = Completer<AiAnswer>();
-      final second = vm.generate();
-      await tester.pump();
-      await tester.pump();
-      ai.pending!.complete(
-        const AiAnswer('candidate', '<candidate />', 'fixture'),
-      );
-      await second;
+      await generate(valid);
       await tester.pumpAndSettle();
       expect(vm.ai.status, 'review');
       expect(vm.applyProposal(), isTrue);
@@ -285,7 +268,7 @@ void main() {
       vm.undoAi();
       expect(vm.work.source, '<later />');
       await vm.validate();
-      await vm.execute();
+      await tester.runAsync(vm.execute);
       await tester.pumpAndSettle();
       blocks.compiledHash = vm.resultSnapshot;
       blocks.sourceMap = {

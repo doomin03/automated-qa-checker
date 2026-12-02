@@ -13,6 +13,8 @@ import 'package:automated_qa_desktop/features/organization_login/view_models/org
 import 'package:automated_qa_desktop/app/workbench/views/shared_panel.dart';
 import 'package:automated_qa_desktop/features/shared_scenarios/view_models/shared_view_model.dart';
 
+import 'desktop_runtime.dart';
+
 void main() {
   testWidgets(
     'actual organization OIDC callback and Provider shared connection never execute QA',
@@ -61,9 +63,17 @@ void main() {
       try {
         await tester.runAsync(() async {
           folder = await Directory.systemTemp.createTemp('qa-org-ui-');
-          server = await Process.start('node', [
-            '$root/tests/auth-fixture.mjs',
-          ], workingDirectory: root);
+          server = await Process.start(
+            'node',
+            ['$root/tests/auth-fixture.mjs'],
+            workingDirectory: root,
+            environment: {
+              'QA_ENGINE_CLI':
+                  '${desktopPackageRoot(root)}/packages/cli/aqa.mjs',
+              'QA_ENGINE_MANIFEST':
+                  '$root/apps/app/assets/desktop-engine-runtime.json',
+            },
+          );
           server!.stderr
               .transform(const Utf8Decoder(allowMalformed: true))
               .listen((text) {
@@ -72,7 +82,12 @@ void main() {
           final line = await server!.stdout
               .transform(utf8.decoder)
               .transform(const LineSplitter())
-              .first
+              .firstWhere(
+                (line) => line.isNotEmpty,
+                orElse: () => throw StateError(
+                  'OIDC fixture exited before readiness: $serverErrors',
+                ),
+              )
               .timeout(
                 const Duration(seconds: 30),
                 onTimeout: () => throw StateError(

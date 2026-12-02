@@ -4,8 +4,67 @@ import '../services/workspace_file_service.dart';
 class WorkspaceRepository {
   WorkspaceRepository(this.service);
   final WorkspaceFileService service;
-  Future<Workspace> load() => service.read();
-  Future<Workspace> save(Workspace value, {bool Function()? canCommit}) =>
-      service.write(value, canCommit: canCommit);
+  Future<Workspace> load() async {
+    final value = await service.read();
+    await service.folders.loadLocations(value.projects);
+    return value;
+  }
+
+  String get defaultParent => service.folders.defaultParent.absolute.path;
+  String? projectPath(String id) => service.folders.location(id);
+  String? sourcePath(String projectId, QaDocument qa) {
+    final root = projectPath(projectId);
+    return root == null ? null : service.folders.sourcePath(root, qa);
+  }
+
+  Future<Map<String, String>> guides(String projectId) =>
+      service.folders.guides(projectId);
+  Future<Workspace> save(
+    Workspace value, {
+    bool Function()? canCommit,
+    String? projectId,
+    String? qaId,
+    String? parent,
+  }) => service.write(
+    value,
+    canCommit: canCommit,
+    prepareFiles: projectId == null
+        ? null
+        : (next) async {
+            final project = next.projects.firstWhere((p) => p.id == projectId);
+            if (parent != null) {
+              await service.folders.connect(project, parent);
+            } else if (qaId != null) {
+              final root = projectPath(project.id);
+              if (root != null) {
+                await service.folders.saveSource(
+                  root,
+                  project.documents.firstWhere((q) => q.id == qaId),
+                );
+              }
+            }
+          },
+  );
   String get directory => service.directory.path;
+  Future<String> androidConfig(String serial) =>
+      service.folders.saveAndroidConfig(serial);
+  Future<String> androidEvidence(
+    String projectId,
+    List<int> png,
+    Map<String, Object> observation, {
+    List<int>? diff,
+  }) => service.folders.saveAndroidEvidence(
+    projectId,
+    png,
+    observation,
+    diff: diff,
+  );
+  Future<List<({String id, String name})>> androidGoldens(
+    String projectId,
+    String package,
+  ) => service.folders.androidGoldens(projectId, package);
+  Future<({List<int> png, Map<String, dynamic> data})> androidGolden(
+    String projectId,
+    String id,
+  ) => service.folders.readAndroidGolden(projectId, id);
 }

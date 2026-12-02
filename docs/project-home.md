@@ -1,6 +1,8 @@
 # 프로젝트와 받은 QA 시작 화면
 
-최신 앱은 `artifacts/releases/desktop-project-home-alpha8/Release/automated_qa_desktop.exe`다. 같은 Release 폴더의 DLL/data를 함께 유지한다. 이전 XML 블록 studio Release는 별도 경로에 보존했다. [목업](../design/mockups/xml-block-studio/index.html)은 같은 진입 흐름의 로컬 예시이며 서버/Engine 실행은 하지 않는다.
+[에디터에서 실제 에이전트 터미널로 QA 작성·실행](editor-terminal-qa.md) · [Android Inspector에서 작성한 QA 실행](validation-android-inspector.md) · [실패 결과에서 Jira 등록하기](jira-form-handoff.md)
+
+이 문서는 W2 개발 소스의 화면을 기준으로 한다. 기존 배포판의 설치·실행 방법은 [Portable 안내](portable-desktop-quickstart.md)에 있다. 새 프로젝트는 선택한 앱 폴더의 `AutomatedQA/<이름>-<ID>/docs/`에 두 작성 지침을 만든다. 첫 QA를 저장하면 같은 프로젝트에 `qa/<QA ID>/<원문 SHA-256>/scenario.xml` 또는 `scenario.json`이 생긴다.
 
 ## 화면 흐름
 
@@ -22,8 +24,16 @@
 
 workspace v1 JSON은 그대로다. 수신 출처와 원본 XML은 QA identity별 별도 immutable 파일에 보관한다. 서버 origin/project/version/XML hash/Suite 출처와 로컬 project/QA를 연결하며 토큰은 저장하지 않는다. 원본과 현재 문서의 XML bytes hash가 다르면 `로컬 수정됨`으로 표시한다. 저장이 중단되어 남은 출처 파일은 실제 로컬 QA가 없으면 목록에 노출하지 않는다. 손상 출처 파일을 자동 덮어쓰지 않고 원래 로컬 문서는 계속 열 수 있다.
 
+### 받기 전 파일 확인
+
+저장할 프로젝트를 선택하면 새 QA의 실제 원본 파일 경로와 서버의 내 고정 버전을 확인할 수 있다. 같은 패키지의 기존 사본은 버전·이름·로컬 수정 여부가 표시된다. 같은 이름이나 버전을 다시 받을 때도 별도의 QA ID를 사용한다. 조회 후 서버 연결이나 선택 버전이 바뀌거나 이전에 받은 불변 ID·해시와 충돌하면 다시 선택해야 한다. 현재 편집 중인 내용은 저장하고 수신한다. 완료 안내에서 실제 저장 경로를 복사할 수 있다.
+
 ## 실행과 공유의 범위
 
-Desktop은 alpha.8, 기본 서버/Agent는 alpha.6을 유지한다. 기본 서버에서 받은 XML을 로컬 alpha.8에서 검증·실행할 수 있지만 alpha.8 결과를 기본 alpha.6 서버에 게시하는 것은 별개이며 runtime 불일치로 거부된다. 수신은 결과 자동 게시를 켜지 않는다. 동일 snapshot의 원본 version ID는 출처 연계이며 게시 호환 보증이 아니다. 수정/조합으로 snapshot이 달라지거나 다른 QA를 열면 이전 원본 version을 실행에 붙이지 않는다.
+실패 결과를 Jira에 등록하려면 초안의 **Jira 폼에서 등록**을 연다. [공유 폼 제출과 이슈 키 기록](jira-form-handoff.md)
 
-이번 실제 인수는 격리된 로컬 Nest/SQLite 서버와 Windows 앱을 사용했다. 운영 원격 서버, 실제 조직/Slack 계정, 개인 TC/Suite 배정 inbox를 새로 인수했다는 의미는 아니다. [검증 기록](validation-project-home.md)에서 실제 API·Engine 실행과 목업을 구분한다.
+현재 Desktop과 새 서버·Agent는 [alpha.10 핀](server-runtime-alpha10.md)을 사용한다. 수신과 로컬 실행, 결과 게시는 각각 별도 동작이다. 원본과 실행 스냅샷이 달라지거나 다른 QA를 열면 이전 원본 버전을 연결하지 않는다. 실패 결과의 **Jira 초안**은 확인한 실행 ID·시도·방문 단계를 담는다. 제목·본문을 편집하고 복사해 Jira에 붙여넣을 수 있다.
+
+과거 프로젝트 홈 인수에서는 격리된 로컬 Nest/SQLite 서버와 Windows 앱을 사용했다. 그 당시 버전과 실행 증거는 [과거 검증 기록](validation-project-home.md)에 있다.
+
+기기 화면에서 프로젝트 QA를 만드는 절차와 Android 설정 앱에서 확인한 성공·실패 증거는 [Android Inspector 실행 기록](validation-android-inspector.md)에 있다.

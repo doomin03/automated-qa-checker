@@ -22,6 +22,7 @@ import '../../features/ai_authoring/services/ai_cli_service.dart';
 import '../../features/ai_authoring/repositories/ai_repository.dart';
 import '../../features/ai_authoring/view_models/ai_authoring_view_model.dart';
 import '../../features/run_review/view_models/engine_settings_view_model.dart';
+import '../../features/run_review/services/android_inspector_service.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -85,6 +86,7 @@ class AppProviders extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MultiProvider(
     providers: [
+      Provider(create: (_) => AndroidInspectorService()),
       Provider(create: (_) => portableRuntime ?? PortableRuntimeService()),
       Provider<ScenarioFilePicker>(
         create: (_) => filePicker ?? NativeScenarioFilePicker(),

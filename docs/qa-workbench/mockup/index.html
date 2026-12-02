@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA Studio · 프로젝트 작업실 목업</title>
+<style>
+:root{color-scheme:light;--paper:#f4f3ef;--white:#fff;--text:#172f2b;--muted:#546760;--line:#d5ded6;--deep:#142f2a;--accent:#bff17d;--green:#1c6548;--terra:#9a3d25;--cream:#faf8f2}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--text);font:15px/1.55 "Segoe UI","Malgun Gothic",sans-serif}button,input,select{font:inherit}button,select{cursor:pointer}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #21865c;outline-offset:3px}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,3vw,46px);letter-spacing:-.075em;line-height:1.2}h2{font-size:22px;letter-spacing:-.055em}h3{font-size:16px}.mono,code,.file-type{font-family:Consolas,"Malgun Gothic",monospace}.shell{min-height:100vh;display:grid;grid-template-columns:222px minmax(0,1fr)}aside{background:var(--deep);color:#e9f2e8;padding:27px 19px;display:flex;flex-direction:column}.brand{display:flex;gap:11px;align-items:center;font-size:24px;font-weight:700;letter-spacing:-1px}.logo{display:grid;place-items:center;background:var(--accent);color:var(--deep);width:36px;height:36px;border-radius:10px;font-family:Consolas,monospace;font-size:21px;font-weight:900}.rail-title{margin:55px 10px 12px;color:#b7c9c1;font-size:12px}.nav{display:flex;align-items:center;gap:13px;width:100%;padding:12px;border:0;border-radius:7px;background:transparent;color:#d8e7df;text-align:left}.nav[aria-current=page]{background:#2b4c41;color:#d3ffa1;font-weight:700}.icon{display:inline-grid;place-items:center;width:23px;font:19px/1 Consolas,monospace}.foot{margin-top:auto;padding:22px 9px 0;font-size:12px;color:#bfd1c7}.foot b{display:block;color:#ebf4e8;margin-bottom:3px}.crumb{min-height:62px;display:flex;align-items:center;gap:10px;padding:10px clamp(20px,4vw,64px);border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}.crumb strong{color:var(--text)}.crumb .sample{margin-left:auto}.sample{font-size:12px;border:1px solid #b9c9bc;border-radius:30px;padding:3px 11px;color:#4f6358;white-space:nowrap}.workspace{padding:35px clamp(20px,4vw,64px) 40px;max-width:1550px;margin:auto}.intro{display:flex;justify-content:space-between;align-items:end;gap:18px;margin-bottom:26px}.lead{color:var(--muted);margin-top:10px}.button{border:1px solid #b9cbbb;background:#fff;border-radius:7px;padding:9px 15px;color:var(--text);font-weight:650}.button.primary{background:var(--deep);border-color:var(--deep);color:white}.button:hover{filter:brightness(.95)}.panel{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:22px}.split{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(250px,1fr);gap:18px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:13px}.count{background:#edf2ee;padding:2px 9px;border-radius:6px;color:var(--muted);font-size:13px}.files{list-style:none;padding:0;margin:0}.files li{display:flex;align-items:center;gap:13px;border-top:1px solid #e8ede7;padding:15px 0}.file-type{background:#e5f1e6;color:#286144;padding:5px 7px;border-radius:5px;font-size:12px;font-weight:bold;min-width:44px;text-align:center}.file-type.md{color:#655e42;background:#f1efe3}.files b,.files small{display:block}.files small,.hint{color:var(--muted);font-size:13px}.pathbox{padding:20px 23px;background:#dceddb;border:1px solid #cbddca;border-radius:12px;margin-bottom:18px}.pathbox strong{display:block;font-size:18px;margin-bottom:6px}.pathbox code{font-size:15px;overflow-wrap:anywhere}.side-block{display:flex;flex-direction:column;gap:13px}.side-block .button{align-self:start}.side-block p{color:var(--muted)}.notice{border-left:3px solid #94b76c;padding:9px 13px;background:#f3f7ed;color:#435c46;font-size:13px}.panel+.panel{margin-top:16px}.split>.panel{margin-top:0}.list-lines{margin:4px 0 0;padding-left:21px}.list-lines li{padding:6px 0}.review-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.review-controls label{font-size:13px;color:var(--muted)}select,input{padding:8px 11px;border:1px solid #bccbbf;border-radius:5px;color:var(--text);background:#fff}.verdict{font-size:13px;font-weight:650;background:#fbe9df;color:var(--terra);padding:5px 11px;border-radius:5px}.verdict.ok{background:#e4f1dc;color:var(--green)}.verdict.hold{background:#eceae1;color:#665a34}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin-top:14px}.shot{border-radius:10px;border:1px solid var(--line);background:white;overflow:hidden}.shot header{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line)}.shot header span{color:var(--muted);font-size:12px}.stage{position:relative;min-height:227px;display:grid;place-items:center;background:#e9eee7;background-image:radial-gradient(#c4cec0 .8px,transparent .8px);background-size:9px 9px;padding:16px}.phone{width:150px;height:207px;border-radius:19px;border:3px solid #213c32;background:#fff;box-shadow:0 7px 13px #1c3c2720;padding:12px 11px;position:relative}.phone .notch{display:block;margin:-7px auto 10px;width:34px;height:5px;background:#294335;border-radius:10px}.phone .clock{font:9px Consolas;color:#738377}.phone h3{font-size:16px;margin:12px 0 8px}.phone .rule{border-top:1px solid #dbe3dc;padding-top:6px;font-size:10px}.switch{float:right;display:inline-block;width:23px;height:12px;border-radius:10px;background:#35734e}.switch:after{content:'';display:block;margin:2px 2px 2px auto;width:8px;height:8px;background:white;border-radius:50%}.chip{position:absolute;left:10px;right:10px;bottom:25px;display:block;border-radius:5px;background:#c9eba6;padding:6px;text-align:center;font-size:10px;font-weight:bold}.changed .chip{bottom:15px}.delta .phone{border-color:#9aac9b;background:#f3f6ee;color:#728273}.delta .chip{background:repeating-linear-gradient(135deg,#f5ceba,#f5ceba 3px,#ffebde 3px,#ffebde 6px);border:1px solid #a94624;color:#84371e}.delta .chip:before{content:'';position:absolute;inset:-9px -1px 10px;border:1px dashed #a94624}.shot footer{padding:9px 14px;font-size:12px;color:var(--muted)}.resultbar{display:flex;gap:15px;justify-content:space-between;align-items:center;margin-top:17px}.resultbar p{font-size:14px;color:var(--muted)}.details-note{margin-top:12px;font-size:13px;color:var(--muted)}.neutral-plate{font-size:13px;color:var(--muted);padding:20px;text-align:center}.guide-row{display:flex;gap:16px;padding:16px 0;border-top:1px solid var(--line)}.guide-row b{min-width:108px}.guide-row p{color:var(--muted)}dialog{border:1px solid var(--line);border-radius:13px;padding:24px;max-width:min(500px,92vw);color:var(--text)}dialog::backdrop{background:#142f2a65}dialog label,dialog input{display:block;width:100%;margin:10px 0}.actions{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}[hidden]{display:none!important}
+@media(max-width:1020px){.shell{grid-template-columns:180px minmax(0,1fr)}aside{padding:19px 11px}.workspace{padding:25px 20px}.split{grid-template-columns:1.35fr 1fr}.stage{padding:10px 2px}.cards{gap:8px}}
+@media(max-width:760px){.shell{display:block}aside{display:block;padding:11px 14px}.brand{font-size:18px}.logo{width:28px;height:28px;font-size:15px}.rail-title,.foot{display:none}nav{display:flex;margin-top:10px}.nav{padding:7px;font-size:13px;width:auto;gap:3px}.icon{display:none}.crumb{padding:8px 16px;min-height:40px}.workspace{padding:20px 14px}.intro,.resultbar{align-items:start;flex-direction:column}.split,.cards{grid-template-columns:1fr}.panel{padding:16px}.stage{min-height:150px}.guide-row{display:block}.sample{font-size:11px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside><div class="brand"><span class="logo" aria-hidden="true">Q.</span> QA Studio</div><div class="rail-title">커머스 앱 프로젝트</div>
+<nav aria-label="작업실"><button class="nav" data-view="project"><span class="icon" aria-hidden="true">▤</span>프로젝트 파일</button><button class="nav" data-view="guides"><span class="icon" aria-hidden="true">≡</span>작성 지침</button><button class="nav" data-view="review"><span class="icon" aria-hidden="true">◩</span>골든 결과</button></nav>
+<div class="foot"><b>로컬 작업실</b>Windows · 데스크톱 설계안</div></aside>
+<main><div class="crumb">프로젝트 <span aria-hidden="true">/</span> 커머스 앱 <span aria-hidden="true">/</span> <strong id="breadcrumb"></strong><span class="sample">조작 가능한 목업 · 예시 데이터</span></div>
+<div class="workspace">
+<section id="project" aria-labelledby="project-title"><div class="intro"><div><h1 id="project-title">프로젝트 파일</h1><p class="lead">QA 원본과 작성 지침을 선택한 앱 폴더에서 함께 관리합니다.</p></div><button class="button primary" id="new">＋ 새 QA</button></div>
+<div class="pathbox"><strong>저장 위치</strong><code>C:/Apps/Commerce/AutomatedQA/커머스-8f31…/</code></div>
+<div class="split"><article class="panel"><div class="panel-head"><h2>프로젝트에 저장된 파일</h2><span class="count" id="count">3개</span></div><ul class="files" id="files"><li><span class="file-type">XML</span><div><b>알림 설정 화면 검사</b><small>qa/62ab…/5a13…/scenario.xml</small></div></li><li><span class="file-type md">MD</span><div><b>프로젝트 작성 지침</b><small>docs/PROJECT.md</small></div></li><li><span class="file-type md">MD</span><div><b>QA XML·JSON 작성법</b><small>docs/QA-XML.md</small></div></li></ul></article>
+<article class="panel side-block"><h2>알림 설정 화면 검사</h2><p>홈에서 설정을 열고 제목과 알림 스위치의 시작·종료 상태를 확인합니다.</p><div class="notice">요구사항에서 정한 기대값을 사용합니다. 현재 화면의 값을 새 기대값으로 제안하면 변경 근거를 검토하세요.</div><button class="button" data-view="guides">작성 지침 보기 →</button></article></div></section>
+<section id="guides" hidden aria-labelledby="guides-title"><div class="intro"><div><h1 id="guides-title">작성 지침</h1><p class="lead">AI에 전달할 문서와 원본 파일을 확인합니다.</p></div></div><div class="panel"><div class="panel-head"><h2>이번 QA의 입력</h2><span class="file-type md">MD</span></div>
+<div class="guide-row"><b>프로젝트 규칙</b><p><code>docs/PROJECT.md</code><br>테스트 계정·환경, 앱 시작 상태와 증거 반출 범위를 프로젝트에 기록합니다.</p></div>
+<div class="guide-row"><b>XML·JSON 규칙</b><p><code>docs/QA-XML.md</code><br>공개 계약에 맞는 노드·요소와 요구 기반 기대값을 작성하고 실행 전에 검증합니다.</p></div>
+<div class="guide-row"><b>이번 요구</b><p>알림 스위치의 값을 읽어 둔 뒤 설정 화면 진입 후 다시 비교하세요. 읽기 어려운 경우에는 확인 대기로 남기세요.</p></div>
+<div class="guide-row"><b>작업 사본</b><p>프로젝트의 원문과 세션 편집 파일을 구분합니다. AI 후보의 변경 전후를 검토하고, 적용한 초안을 저장합니다.</p></div></div></section>
+<section id="review" hidden aria-labelledby="review-title"><div class="intro"><div><h1 id="review-title">골든 결과</h1><p class="lead">알림 설정 화면 검사 · 단계 03 · Android 시각 비교 예시</p></div></div>
+<div class="panel"><div class="panel-head review-controls"><div><h2>저장 버튼 위치</h2><p class="hint" id="profiles"></p></div><div><label for="example">비교 사례</label> <select id="example"><option value="change">버튼 위치 변경</option><option value="same">동일한 빌드</option><option value="hold">환경 불일치</option><option value="mask">마스크가 결함을 가림</option></select></div></div>
+<div class="cards" id="shots"></div><div class="resultbar"><div><span id="verdict" class="verdict"></span><p id="explain" style="margin-top:7px"></p></div><button class="button" id="evidence">첨부 미리보기</button></div></div><p class="details-note">승인된 기준과 당시 실행을 함께 조회하는 화면 예시입니다. Android 실기기 측정값은 별도 인수가 필요합니다.</p></section>
+</div></main></div>
+<dialog id="createDialog"><form id="createForm"><h2>새 QA 만들기</h2><label for="qaName">QA 이름</label><input id="qaName" maxlength="64" required autofocus placeholder="예: 배송지 목록 확인"><label for="format">원본 형식</label><select id="format"><option>XML</option><option>JSON</option></select><p class="details-note">목업의 파일 목록에만 추가됩니다.</p><div class="actions"><button type="button" class="button" data-close>취소</button><button class="button primary" type="submit">목록에 추가</button></div></form></dialog>
+<dialog id="evidenceDialog"><h2>첨부 미리보기</h2><p id="evidenceText" class="lead"></p><p class="details-note">예시 파일을 열어 본 상태입니다. 외부 전송은 발생하지 않습니다.</p><div class="actions"><button class="button" data-close>닫기</button></div></dialog>
+<script>
+const views=['project','guides','review'];
+function showView(id){
+  if(!views.includes(id)) id='project';
+  for(const name of views) document.getElementById(name).hidden=name!==id;
+  for(const btn of document.querySelectorAll('nav [data-view]')){
+    if(btn.dataset.view===id){btn.setAttribute('aria-current','page');document.querySelector('#breadcrumb').textContent=btn.lastChild.textContent}
+    else btn.removeAttribute('aria-current');
+  }
+}
+for(const btn of document.querySelectorAll('[data-view]')) btn.addEventListener('click',()=>{location.hash=btn.dataset.view;showView(btn.dataset.view)});
+window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));showView(location.hash.slice(1));
+const states={
+change:['차이 발견 · 검토 대기','같은 프로필에서 저장 버튼이 아래로 이동했습니다.','Android 15 · 1080 × 2400 · ko-KR · 밝게'],
+same:['허용 범위 내','같은 빌드와 같은 프로필의 예시입니다.','Android 15 · 1080 × 2400 · ko-KR · 밝게'],
+hold:['비교 보류','실행 글꼴 배율이 기준과 달라 차이를 계산할 수 없습니다.','기준 글꼴 100% · 실행 글꼴 125%'],
+mask:['허용 범위 내 · 결함 누락','이동한 버튼이 제외 영역에 들어갔습니다. 독립 검토에서는 결함입니다.','Android 15 · 동일 프로필 · 하단 영역 제외']};
+function phone(variant){return '<div class="phone"><i class="notch"></i><span class="clock">09:41</span><h3>알림 설정</h3><div class="rule">푸시 알림 <i class="switch"></i></div><span class="chip">'+(variant==='delta'?'변경 위치':'저장')+'</span></div>'}
+function draw(){
+  const mode=document.querySelector('#example').value, data=states[mode], shots=document.querySelector('#shots');shots.replaceChildren();
+  const roles=['승인 기준','실제 화면','차이 영역'];
+  for(const [i,role] of roles.entries()){
+    const item=document.createElement('article');item.className='shot';
+    const delta=i===2 && mode==='change', shifted=i===1 && ['change','mask'].includes(mode);
+    const variant=delta?'delta changed':shifted?'changed':'';
+    const plate=i===2&&!delta?'<div class="neutral-plate">'+({hold:'프로필 불일치 · 비교 보류',same:'검출된 차이 없음',mask:'제외 영역 · 검출된 차이 없음'}[mode])+'</div>':phone(delta?'delta':'');
+    item.innerHTML='<header><b>'+role+'</b><span>'+['baseline','actual','diff'][i]+'</span></header><div class="stage '+variant+'">'+plate+'</div><footer>'+['승인 기준 v1','검사 실행 024',delta?'실선 · 실제 / 점선 · 기준':'비교 결과'][i]+'</footer>';shots.append(item)
+  }
+  const verdict=document.querySelector('#verdict');verdict.textContent=data[0];verdict.className='verdict '+(mode==='hold'?'hold':['same','mask'].includes(mode)?'ok':'');
+  document.querySelector('#explain').textContent=data[1];document.querySelector('#profiles').textContent=data[2];
+  document.querySelector('#evidence').disabled=mode==='hold';
+}
+document.querySelector('#example').addEventListener('change',draw);draw();
+document.querySelector('#new').onclick=()=>document.querySelector('#createDialog').showModal();
+document.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>btn.closest('dialog').close());
+document.querySelector('#createForm').onsubmit=e=>{
+  e.preventDefault();const field=document.querySelector('#qaName'),name=field.value.trim();if(!name){field.focus();return}
+  const format=document.querySelector('#format').value,row=document.createElement('li');
+  const tag=document.createElement('span');tag.className='file-type';tag.textContent=format;
+  const meta=document.createElement('div'),title=document.createElement('b'),path=document.createElement('small');
+  title.textContent=name;path.textContent='qa/예시-ID/원문해시/scenario.'+format.toLowerCase();
+  meta.append(title,path);row.append(tag,meta);document.querySelector('#files').prepend(row);
+  document.querySelector('#count').textContent=document.querySelector('#files').children.length+'개';field.value='';document.querySelector('#createDialog').close()
+};
+document.querySelector('#evidence').onclick=()=>{const mode=document.querySelector('#example').value;document.querySelector('#evidenceText').textContent='승인 기준 v1 · 실행 024 · '+(mode==='change'?'기준, 실제 화면 및 차이 이미지':'기준 및 실제 화면');document.querySelector('#evidenceDialog').showModal()};
+</script></body></html>

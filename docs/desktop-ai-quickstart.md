@@ -1,5 +1,17 @@
 # 프로젝트·QA·AI 작성 앱 시작
 
+## 2026년 12월 4일 앱 QA
+
+[Android-QA.cmd](../Android-QA.cmd)로 W2 작업실을 열고 프로젝트와 QA를 선택한다. **프로젝트 지침 · QA 요청**에서 요구사항과 기대값을 입력하고 **후보 생성**을 누른다. **변경 미리보기**에서 변경을 검토하고 적용·저장한 후 실제 기기에서 실행한다.
+
+이 PC에서 Codex CLI 0.167.0의 기존 로그인과 제품 엔진 0.1.0-alpha.10을 사용해 공개 예제의 이름 변경을 요청했다. 모델이 반환한 XML을 작업실의 엔진이 검증했고, 변경 목록에는 이름 한 건이 표시됐다. 같은 샘플을 다시 실행하려면 Flutter SDK를 지정한 Checker 루트에서 아래 명령을 사용한다. 이 검사는 모델을 호출하며 한 번의 실행에 약 20초가 걸렸다.
+
+```powershell
+node scripts/flutter.mjs test --no-pub --dart-define=QA_PUBLIC_AI_SMOKE=true test/ai_public_candidate_live_test.dart
+```
+
+## 이전 alpha.8 실행 기록
+
 현재 PC에서는 새 앱의 **Release 전체 폴더**를 사용한다. 최종 경로는 `artifacts/releases/desktop-ai-alpha8/Release/automated_qa_desktop.exe`이며 DLL/data가 함께 필요하다. 이전 `alpha6-mvvm` 폴더와 서버/Agent 환경은 그대로 보존한다. 현재 작업의 실제 검증·hash는 [인수 기록](validation-desktop-ai.md)을 따른다.
 
 ## 내일 로컬 테스트 순서

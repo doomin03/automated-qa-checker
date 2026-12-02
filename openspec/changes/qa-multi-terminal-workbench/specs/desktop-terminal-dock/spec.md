@@ -15,6 +15,10 @@
 - **WHEN** 360px씩 두 pane을 확보할 수 없거나 편집기220px/터미널160px를 동시에 확보할 수 없다
 - **THEN** 단일 세션 탭 또는 bounded 작업 패널을 제공하고 복귀 경로 및 이전 분할/높이 선호를 보존한다
 
+#### Scenario: Edit QA from a terminal on a laptop
+- **WHEN** 일반 글자 크기의 1264×681 Windows 작업실에서 작성자와 검토자 세션을 연다
+- **THEN** 두 셸의 입력과 출력을 Flow 아래에서 볼 수 있고, 검토한 작성자 사본을 프로젝트에 저장하고 같은 버전으로 검증·실행할 수 있다
+
 ### Requirement: Focus and accessible resize
 앱은 키보드/포인터 리사이저와 명확한 focus를 SHALL 제공하며 터미널 입력을 canvas shortcut으로 전달하지 않는다.
 

@@ -1,4 +1,5 @@
 import 'desktop_runtime.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -175,13 +176,26 @@ void main() {
     expect(run.status, 'passed', reason: run.error);
     expect(run.checks.length, 2);
     expect(run.images, isNotEmpty);
-    final title = find.text('검증된 PNG · ${run.images.first.path}');
+    final comparison = run.checks.firstWhere(
+      (check) => check['kind'] == 'image',
+    );
+    final title = find.text('비교 이미지 · ${comparison['nodeId']}');
     await tester.ensureVisible(title);
     await tester.tap(title);
     await tester.pumpAndSettle();
-    final image = find.byKey(Key('evidence-image-${run.images.first.path}'));
-    expect(image, findsOneWidget);
-    expect(tester.widget<Image>(image).image, isA<MemoryImage>());
+    final refs = comparison['artifactRefs'] as List;
+    expect(refs, isNotEmpty);
+    const labels = {'baseline': '기준', 'actual': '실제', 'diff': '차이'};
+    for (final ref in refs) {
+      final path = ref['path'];
+      final label =
+          "${comparison['nodeId']} ${labels[ref['role']]} 이미지 · $path";
+      final image = tester.widget<Image>(
+        find.byWidgetPredicate((w) => w is Image && w.semanticLabel == label),
+      );
+      final verified = run.images.singleWhere((item) => item.path == path);
+      expect((image.image as MemoryImage).bytes, same(verified.bytes));
+    }
     await tester.runAsync(() async {
       await File('$root/artifacts/flutter-design-ui/ui-verification.json')
           .writeAsString(

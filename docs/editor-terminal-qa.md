@@ -1,0 +1,35 @@
+# 에디터 터미널에서 QA 만들고 실행하기
+
+열려 있는 QA의 아래쪽에서 **터미널 열기 → 새 세션(+)**을 선택한다. Codex·PowerShell·명령 프롬프트 등 설치된 프로그램을 선택해 **준비 확인 → 시작**을 누른다. 이 터미널은 같은 Windows 앱 안에서 키 입력과 프로그램 출력을 주고받는다.
+
+![Flow 아래에 열린 실제 PowerShell과 명령 실행 결과](images/editor-terminal.png)
+
+1. QA를 수정할 세션 한 개에 **이 QA의 자동 반영 작성자로 시작**을 선택한다. **직접 문서 / Flow** 모드에서 세션 폴더의 `scenario.xml` 또는 `scenario.json`을 편집한다. 이 폴더에는 프로젝트 작성 지침과 선택한 엔진 계약이 함께 들어 있다.
+2. 같은 QA에 두 번째 세션을 열고 **분할**로 작성자와 검토자의 결과를 함께 본다. 세션마다 프로세스와 작업 사본이 다르다. 폭과 높이가 충분한 창에서는 Flow 편집기와 분할 터미널이 함께 보인다. 작은 창이나 큰 글꼴에서는 앱 내부의 확대 패널에서 작업한다.
+3. 요구사항을 근거로 에이전트가 제시한 기대값·대상·조작을 확인한다. 문서에 반영한 변경은 **저장 → 검증 → 실행**으로 결과를 남긴다. 서버에서 받거나 외부에서 동시에 편집한 사본은 QA·버전을 확인한 뒤 반영한다.
+
+![에디터 안에서 동시에 실행되는 명령 프롬프트 검토 세션과 PowerShell 작성 세션](images/editor-terminal-split.png)
+
+## 12월 3일 Windows 인수 결과
+
+실제 Windows Flutter 러너에서 1264×681 작업실을 열고 PowerShell에 명령을 입력했다. 키보드 Enter 이벤트 뒤 셸이 문자열 조각을 결합해 출력한 `EDITOR_PTY_READY`를 화면 버퍼와 스크린샷에서 확인했다. 두 번째 명령 프롬프트는 서로 다른 PID와 작업 사본을 사용했고, 종료 후에도 작성자 PowerShell은 실행 중이었다.
+
+그 PowerShell에서 로그인된 Codex CLI에 공개 예제의 기대 문구 하나를 바꾸도록 요청했다. 전체 JSON을 검사해 `Welcome qa-user`가 `Ready qa-user`로 바뀐 것만 확인하고 작성 사본에 적용했다. 에디터가 읽은 원문·프로젝트에 저장한 원문이 후보와 같았다. 엔진 0.1.0-alpha.10이 같은 저장 버전으로 다음 결과를 냈다.
+
+| 대상 상태 | 실행 결과 | 실행 ID |
+| --- | --- | --- |
+| 요구 문구를 표시하는 로컬 웹 화면 | 통과 | `run_9950e6f5-f746-41d1-936a-b7f955b21d06` |
+| 표시 문구만 변경한 동일 화면 | 실패 | `run_a6307e57-0c00-41ea-9abe-501d827967ac` |
+
+두 PNG는 네이티브 통합 테스트의 실제 앱 화면이다. 이번 모델 호출은 PowerShell 안의 `codex exec`를 사용했다. Android 앱과 Appium을 사용한 검사 결과는 [Android 인수 기록](validation-android-inspector.md)에서 확인할 수 있다.
+
+## 재현
+
+Windows SDK와 제품 엔진 설치가 완료된 Checker 저장소에서 아래 명령을 실행한다. 모델을 사용하려면 테스트 계정의 Codex CLI 로그인이 필요하다. 마지막 `--dart-define=QA_TERMINAL_LIVE_CODEX=true`를 생략하면 PowerShell로 같은 요구사항을 수정해 검증한다.
+
+```powershell
+$qaRepo = (Get-Location).Path
+node scripts/flutter.mjs test integration_test/editor_terminal_qa_test.dart -d windows --no-pub --reporter expanded "--dart-define=QA_REPO=$qaRepo" --dart-define=QA_TERMINAL_LIVE_CODEX=true
+```
+
+각 실행은 `artifacts/editor-terminal/run-*/` 아래에 스크린샷, 모의 서비스 보고서 및 검증 요약을 기록한다. 엔진이 방문한 웹 대상은 이 테스트가 띄운 로컬 HTTP 서버다.

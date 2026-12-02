@@ -74,3 +74,10 @@ Acceptance SHALL include real local-server API receipt and native Windows execut
 - **WHEN** the change is accepted
 - **THEN** evidence covers separately reviewed/published server QA, native selection/pin/new-local-QA receipt, public Engine validation and PASS with artifacts, and restored provenance
 - **AND** previous releases and Engine pins remain preserved
+
+#### Scenario: Review destination and immutable release identity
+
+- **WHEN** an author reviews a published QA and chooses its local destination
+- **THEN** the Desktop shows the planned source path and identifies destination copies by server, project, package and version, including local changes
+- **AND** a confirmed receive creates a new local identity and reports its path
+- **AND** changing the reviewed source or contradicting a known immutable release prevents import

@@ -9,6 +9,7 @@ import '../../../features/project_workspace/services/desktop_defaults_service.da
 import '../../../features/ai_authoring/view_models/ai_authoring_view_model.dart';
 import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/scenario_editor/repositories/blueprint_catalog.dart';
+import '../../../features/run_review/services/jira_handoff_service.dart';
 import 'workbench_view_model.dart';
 
 class DesktopWorkspaceViewModel extends ChangeNotifier {
@@ -50,6 +51,26 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
 
   Set<String> get runBlockReasons => Set.unmodifiable(_runBlocks);
   String? error, selectedNode, resultOwner, resultSnapshot;
+  ({Map<String, dynamic> result, String projectId, String qaId})? _jiraResult;
+
+  JiraHandoffService? jiraHandoff(Map<String, dynamic> result) {
+    final owner = _jiraResult;
+    final runId = result['runId'], attempt = result['attempt'];
+    if (owner == null ||
+        !identical(owner.result, result) ||
+        runId is! String ||
+        attempt is! int) {
+      return null;
+    }
+    return JiraHandoffService(
+      workspace.repository.directory,
+      owner.projectId,
+      owner.qaId,
+      runId,
+      attempt,
+    );
+  }
+
   int selectionRevision = 0, _identityRevision = 0;
   int _seenDocumentRevision = 0, _seenSettingsRevision = 0;
   String? _undoSource;
@@ -113,6 +134,7 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
   void select(String? projectId, String? qaId) {
     if (busy || _disposed) return;
     workspace.select(projectId, qaId);
+    _useDocumentDevice();
     work.shared.repository.activateDocument(
       qaId == null ? null : '$projectId/$qaId',
     );
@@ -133,9 +155,9 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> createProject(String name) async {
+  Future<void> createProject(String name, {String? parent}) async {
     if (busy) return;
-    if (await workspace.createProject(name)) {
+    if (await workspace.createProject(name, parent: parent)) {
       work.shared.repository.activateDocument(null);
       work.editor.loadWorkspaceDocument('');
       _identityRevision++;
@@ -152,9 +174,14 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     await createQaFromSource(name, source);
   }
 
-  Future<bool> createQaFromSource(String name, String source) async {
+  Future<bool> createQaFromSource(
+    String name,
+    String source, {
+    String? appiumConfig,
+  }) async {
     if (busy || workspace.projectId == null) return false;
-    if (await workspace.createQa(name, source)) {
+    if (await workspace.createQa(name, source, appiumConfig: appiumConfig)) {
+      _useDocumentDevice();
       work.shared.repository.activateDocument(
         '${workspace.projectId}/${workspace.qaId}',
       );
@@ -177,6 +204,14 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     'referenceRoot': work.settings.value.referenceRoot,
     'appiumConfig': work.settings.value.appiumConfig,
   };
+
+  void _useDocumentDevice() {
+    final device = workspace.qa?.appiumConfig;
+    if (device != null) {
+      work.settings.update(work.settings.value.copyWith(appiumConfig:device));
+      work.settings.selectPlatform('android');
+    }
+  }
   Future<bool> save({String? projectName, String? qaName}) async {
     if (busy || _disposed) return false;
     if (work.flow.isDirty) applyFlow();
@@ -219,6 +254,7 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       ),
       source: work.source,
       instructions: workspace.instructions,
+      loadGuides: () => workspace.repository.guides(workspace.projectId!),
       qaPrompt: workspace.prompt,
       selectedNode: selectedNode,
       contract: contract!,
@@ -304,9 +340,14 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
         '${workspace.project!.name} / ${workspace.qa!.name} (${workspace.qaId})';
     resultSnapshot = work.run.plan?['blueprintSnapshotHash'] as String?;
     final projectId = workspace.projectId!, qaId = workspace.qaId!;
+    final previous = work.run.result;
     _changed();
     await work.execute();
     final result = work.run.result;
+    if (!_disposed && result != null && !identical(result, previous)) {
+      _jiraResult = (result: result, projectId: projectId, qaId: qaId);
+      _changed();
+    }
     if (!_disposed && result != null && work.run.reportDirectory != null) {
       await workspace.recordRun(
         projectId,

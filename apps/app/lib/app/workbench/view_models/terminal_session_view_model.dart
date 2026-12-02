@@ -112,6 +112,7 @@ scenario.xml 또는 scenario.json의 정의만 편집하세요. 앱은 유효한
 QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원본 workspace 변경은 요청하지 않습니다.
 한 번에 하나의 형식을 편집하고, 기존 node ID/target/selectors/variables와 요청 밖 내용을 보존하세요.
 공개 계약은 engine-contract.json의 schema/example을 참고하세요.
+세션에 PROJECT.md와 QA-XML.md가 있으면 이 세션을 열 때 복사한 프로젝트 지침과 QA 작성 지침을 함께 읽으세요.
 ''';
   void _desktopChanged() {
     // Selection alone is not a document generation change.
@@ -234,6 +235,8 @@ QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원
       await _watcher?.cancel();
       if (_disposed || ticket != _generation) return;
       final epoch = ticket;
+      final guides = await desktop.workspace.repository.guides(desktop.workspace.projectId!);
+      if (_disposed || epoch != _generation || identity != capturedIdentity) return;
       final created = await documents.createSession(
         desktop.workspace.repository.directory,
         desktop.workspace.projectId!,
@@ -241,6 +244,9 @@ QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원
         desktop.work.source,
         contextText,
       );
+      for (final entry in guides.entries) {
+        await documents.writeAuxiliary(created, entry.key, entry.value);
+      }
       if (_disposed ||
           identity != capturedIdentity ||
           desktop.work.editor.revision != revision ||

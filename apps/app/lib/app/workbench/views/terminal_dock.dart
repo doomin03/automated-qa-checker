@@ -155,7 +155,8 @@ class _TerminalDockState extends State<TerminalDock> {
                 child: LayoutBuilder(
                   builder: (context, c) => TerminalDock._dialog(
                     _handles,
-                    maxHeight: c.maxHeight - workbenchLineHeight(context, 44) - 6,
+                    maxHeight:
+                        c.maxHeight - workbenchLineHeight(context, 44) - 6,
                     onOpenQa: widget.onOpenQa,
                     onDirectDocument: widget.onDirectDocument,
                   ),
@@ -288,7 +289,12 @@ class _TerminalDockState extends State<TerminalDock> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<TerminalWorkbenchViewModel>();
-    final compact = !widget.inDialog && MediaQuery.sizeOf(context).height < 700;
+    final window = MediaQuery.sizeOf(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final compact =
+        !widget.inDialog &&
+        (window.height < 620 ||
+            (window.height < 700 && (window.width < 1000 || largeText)));
     final open = _open && !widget.collapsed && !compact && !_dialogOpen;
     final selected = vm.selected;
     return ColoredBox(
@@ -597,7 +603,7 @@ class _TerminalDockState extends State<TerminalDock> {
                   Tooltip(
                     message: item.session!.path,
                     child: Text(
-                      '${item.displayName} · ${_stateLabel(item.state)} · ${item.session!.path}',
+                      '${item.displayName} · ${item.state == 'synced' && item.canUndo && vm.desktop.dirty ? '초안에 반영됨 · 저장 필요' : _stateLabel(item.state)} · ${item.session!.path}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11),

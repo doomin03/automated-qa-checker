@@ -8,14 +8,17 @@ class QaDocument {
     this.prompt = '',
     this.updatedAt = '',
     this.lastRun,
+    this.appiumConfig,
   });
   final String id, name, source, prompt, updatedAt;
   final LastRun? lastRun;
+  final String? appiumConfig;
   QaDocument copyWith({
     String? name,
     String? source,
     String? prompt,
     LastRun? lastRun,
+    String? appiumConfig,
   }) => QaDocument(
     id: id,
     name: name ?? this.name,
@@ -23,6 +26,7 @@ class QaDocument {
     prompt: prompt ?? this.prompt,
     updatedAt: DateTime.now().toUtc().toIso8601String(),
     lastRun: lastRun ?? this.lastRun,
+    appiumConfig: appiumConfig ?? this.appiumConfig,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -31,15 +35,27 @@ class QaDocument {
     'prompt': prompt,
     'updatedAt': updatedAt,
     if (lastRun != null) 'lastRun': lastRun!.toJson(),
+    'appiumConfig': ?appiumConfig,
   };
   factory QaDocument.fromJson(Map<String, dynamic> j) {
-    keys(j, {'id', 'name', 'source', 'prompt', 'updatedAt', 'lastRun'});
+    keys(j, {
+      'id',
+      'name',
+      'source',
+      'prompt',
+      'updatedAt',
+      'lastRun',
+      'appiumConfig',
+    });
     return QaDocument(
       id: text(j, 'id', 128),
       name: text(j, 'name', 512),
       source: text(j, 'source', 1024 * 1024),
       prompt: text(j, 'prompt', 65536),
       updatedAt: text(j, 'updatedAt', 64),
+      appiumConfig: j.containsKey('appiumConfig')
+          ? text(j, 'appiumConfig', 4096)
+          : null,
       lastRun: j['lastRun'] == null
           ? null
           : LastRun.fromJson(j['lastRun'] as Map<String, dynamic>),

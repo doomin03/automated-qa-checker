@@ -188,6 +188,10 @@ void main() {
         await terminal.start();
         expect(terminal.state, 'synced');
         final file = File('${terminal.session!.path}/scenario.json');
+        final projectGuides = await desktop.workspace.repository.guides(desktop.workspace.projectId!);
+        for (final guide in projectGuides.entries) {
+          expect(await File('${terminal.session!.path}/${guide.key}').readAsString(), guide.value);
+        }
         final first = jsonDecode(desktop.work.source) as Map<String, dynamic>;
         first['name'] = '외부수정';
         await file.writeAsString(jsonEncode(first));

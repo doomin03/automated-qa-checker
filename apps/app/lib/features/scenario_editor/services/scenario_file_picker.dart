@@ -1,5 +1,7 @@
 import 'package:file_selector/file_selector.dart';
 
+Future<String?> chooseProjectParent() => getDirectoryPath();
+
 abstract interface class ScenarioFilePicker {
   Future<String?> choose({bool allowJson = false});
 }

@@ -17,9 +17,12 @@ import '../../../core/widgets/model_text_field.dart';
 import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
 import '../../../features/run_review/views/run_results.dart';
+import '../../../features/run_review/views/jira_draft_dialog.dart';
 import '../../../features/run_review/views/engine_settings_fields.dart';
 import 'run_panel.dart';
 import 'project_home.dart';
+import 'project_folder_dialog.dart';
+import 'workbench_style.dart';
 import '../view_models/project_home_view_model.dart';
 
 class DesktopWorkspaceView extends StatefulWidget {
@@ -227,18 +230,39 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
 
   Future<void> _create(bool project) async {
     if (!await _leave() || !mounted) return;
-    final name = await _input(project ? '새 프로젝트' : '새 QA');
-    if (!mounted || name == null) return;
     final vm = context.read<DesktopWorkspaceViewModel>();
     if (project) {
-      await vm.createProject(name);
+      final result = await showDialog<(String, String)>(
+        context: context,
+        builder: (_) => ProjectFolderDialog(
+          defaultParent: vm.workspace.repository.defaultParent,
+        ),
+      );
+      if (!mounted || result == null) return;
+      await vm.createProject(result.$1, parent: result.$2);
     } else {
+      if (vm.workspace.projectId != null &&
+          vm.workspace.repository.projectPath(vm.workspace.projectId!) ==
+              null &&
+          !await connectProjectFolder(context, vm.workspace)) {
+        return;
+      }
+      if (!mounted) return;
+      final name = await _input('새 QA');
+      if (!mounted || name == null) return;
       await vm.createQa(name);
     }
   }
 
   Future<void> _templateQa() async {
     if (!await _leave() || !mounted) return;
+    final ws = context.read<DesktopWorkspaceViewModel>().workspace;
+    if (ws.projectId != null &&
+        ws.repository.projectPath(ws.projectId!) == null &&
+        !await connectProjectFolder(context, ws)) {
+      return;
+    }
+    if (!mounted) return;
     final created = await showDialog<bool>(
       context: context,
       builder: (_) => const DocumentTemplateDialog(),
@@ -562,16 +586,26 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             children: [
               Container(
                 height: workbenchLineHeight(context),
+                color: WorkbenchStyle.chrome,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    const Text(
-                      'QA',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
+                    const Icon(
+                      Icons.fact_check_outlined,
+                      size: 20,
+                      color: WorkbenchStyle.accent,
                     ),
+                    if (!compact)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 8),
+                        child: Text(
+                          'QA Studio',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
                     const SizedBox(width: 14),
                     PopupMenuButton<String>(
                       tooltip: '파일',
@@ -695,7 +729,10 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     if (ws.qa != null)
                       Expanded(
                         child: Text(
-                          ' / ${ws.qa!.name}',
+                          compact
+                              ? '${ws.project!.name} / ${ws.qa!.name}'
+                              : ' / ${ws.qa!.name}',
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       )
@@ -816,34 +853,33 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 ),
               Container(
                 height: workbenchLineHeight(context, 26),
+                color: WorkbenchStyle.chrome,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    Text(vm.dirty || blocks.dirty ? '저장하지 않은 변경' : '저장됨'),
+                    if (ws.project != null) ...[
+                      Icon(
+                        vm.dirty || blocks.dirty
+                            ? Icons.edit_outlined
+                            : Icons.check_circle_outline,
+                        size: 14,
+                        color: vm.dirty || blocks.dirty
+                            ? WorkbenchStyle.caution
+                            : WorkbenchStyle.accent,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(vm.dirty || blocks.dirty ? '저장하지 않은 변경' : '저장됨'),
+                    ],
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        vm.workspace.qa?.name ?? '프로젝트 선택',
+                        ws.qa?.name ?? ws.project?.name ?? '프로젝트 선택',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 16),
-                    Text(
-                      {
-                            'not_started': '실행 전',
-                            'validating': '검증 중',
-                            'validated': '검증 완료',
-                            'running': '실행 중',
-                            'passed': '통과',
-                            'failed': '실패',
-                            'cancelled': '취소됨',
-                            'cancelling': '취소 요청 중',
-                            'error': '오류',
-                            'completed': '실행 완료',
-                          }[vm.work.run.status] ??
-                          vm.work.run.status,
-                    ),
+                    Flexible(child: WorkbenchRunStatus(vm.work.run.status)),
                   ],
                 ),
               ),
@@ -1324,7 +1360,12 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
           _resultSummary(vm, blocks),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: const Text('진단 상세', style: TextStyle(fontSize: 12)),
+            title: Text(
+              vm.work.run.checks.isEmpty
+                  ? '진단 상세'
+                  : '검사 결과 · 비교 이미지 (${vm.work.run.checks.length}건)',
+              style: const TextStyle(fontSize: 12),
+            ),
             children: [
               if (vm.resultOwner != null)
                 SelectableText(
@@ -1349,23 +1390,6 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
         ?.replaceAll('\\', '/')
         .split('/')
         .last;
-    final label =
-        {
-          'passed': '통과',
-          'failed': '실패',
-          'cancelled': '취소됨',
-          'cancel_requested': '취소 요청 중',
-          'blocked': '차단됨',
-          'infra_error': '실행 환경 오류',
-          'running': '실행 중',
-          'starting': '실행 준비 중',
-          'validated': '검증 완료',
-          'validating': '검증 중',
-          'not_started': '실행 전',
-          'validation_error': '검증 오류',
-          'validation_stale': '다시 검증 필요',
-        }[run.status] ??
-        (run.running ? '실행 중' : '실행 전');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1373,8 +1397,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
           spacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              label,
+            WorkbenchRunStatus(
+              run.status,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             const SizedBox(width: 16),
@@ -1419,6 +1443,23 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                   ),
                 ),
                 child: Text('PNG ${run.images.length}개'),
+              ),
+            if (run.result?['outcome'] == 'failed' &&
+                run.result?['runId'] is String)
+              TextButton.icon(
+                icon: const Icon(Icons.note_add_outlined),
+                label: const Text('Jira 초안'),
+                onPressed: () {
+                  final result = run.result;
+                  if (result == null || result['outcome'] != 'failed') return;
+                  final draft = JiraDraftDialog(
+                    result: result,
+                    handoff: vm.jiraHandoff(result),
+                    events: run.events,
+                    checks: run.checks,
+                  );
+                  showDialog<void>(context: context, builder: (_) => draft);
+                },
               ),
             if (run.reportDirectory != null)
               TextButton(

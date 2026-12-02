@@ -37,6 +37,6 @@ git diff --check -- design/mockups docs/planning/multi-terminal-workbench.md doc
 
 저장소 전체 `git diff --check`는 기존 미커밋 생성 파일 `packages/api-client/src/generated/apis/PlatformApi.ts`, `SuiteApi.ts`의 trailing whitespace 때문에 exit 1이다. 관리자의 제품 파일 SHA 비교로 이번 작업에서 해당 파일 byte가 바뀌지 않았음을 확인했으며, 기존 변경을 보존하기 위해 수정하지 않았다. 범위 지정 PASS를 전체 dirty tree의 PASS로 해석하지 않는다.
 
-저장소 `pnpm run verify`는 기존 `.local/toolbin`을 해당 프로세스 PATH에만 추가해 실행하여 **최종 exit 0**으로 완료했다. foundation/lint/boundaries/types/packages, OpenSpec 24개 strict, build, 실제 browser UI/routes가 통과했다. 초기 foundation은 문서 링크의 query string을 경로로 취급해 실패했다. 검토 진입을 portal hash 링크로 정정했으며 [초회 로그](../artifacts/multi-terminal-planning/repository-verify-initial.log)와 [최종 로그](../artifacts/multi-terminal-planning/repository-verify-final.log)를 구분한다. 마감 문서 이후 foundation/변경 strict/위 범위 diff를 추가 확인했다.
+저장소 `pnpm run verify`는 기존 `.local/toolbin`을 해당 프로세스 PATH에만 추가해 실행하여 **최종 exit 0**으로 완료했다. foundation/lint/boundaries/types/packages, OpenSpec 24개 strict, build, 실제 browser UI/routes가 통과했다. 초기 foundation은 문서 링크의 query string을 경로로 취급해 실패했다. 검토 진입을 portal hash 링크로 정정했으며 초회 로그 (`../artifacts/multi-terminal-planning/repository-verify-initial.log`)와 최종 로그 (`../artifacts/multi-terminal-planning/repository-verify-final.log`)를 구분한다. 마감 문서 이후 foundation/변경 strict/위 범위 diff를 추가 확인했다.
 
 새로고침은 실제 터미널 프로세스 복원이 아니다. 목업 세션은 페이지 수명에 한정되고 문서 저장은 기존 브라우저 예시 저장 경로를 사용한다. Engine 검증 예시는 고정 fixture에만 적용하며 사용자가 입력한 임의 XML의 실행 가능성을 판정하지 않는다.

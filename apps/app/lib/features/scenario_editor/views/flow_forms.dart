@@ -132,7 +132,130 @@ class _NodeFormState extends State<NodeForm> {
     final type = n['type'] as String;
     final actions = widget.editor.actionsFor(type);
     final params = widget.editor.paramsFor(type, _action);
-    final dialog = AlertDialog(
+    final theme = Theme.of(context);
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 10,
+      children: [
+        if (actions.isNotEmpty)
+          DropdownButtonFormField<String>(
+            initialValue: actions.contains(_action) ? _action : null,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '수행할 동작'),
+            items: actions
+                .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                .toList(),
+            onChanged: (v) => setState(() => _action = v),
+          ),
+        if (_action != null && !actions.contains(_action))
+          Text('미지원 action: $_action'),
+        for (final e in params.entries)
+          TextField(
+            key: Key('node-param-${e.key}'),
+            controller: field('param.${e.key}', n['params']?[e.key]),
+            decoration: InputDecoration(
+              labelText: switch (e.key) {
+                'expected' => '기대값 · expected',
+                'selector' => '대상 요소 · selector',
+                'target' => '실행 대상 · target',
+                _ => e.key,
+              },
+              helperMaxLines: 3,
+              helperText: e.key == 'selector'
+                  ? '등록된 요소  ${(widget.editor.blueprint?['selectors']['selectors'] as Map?)?.keys.join(', ') ?? ''}'
+                  : e.key == 'target'
+                  ? '등록된 실행 대상  ${(widget.editor.blueprint?['target']['launchTargets'] as Map?)?.keys.join(', ') ?? ''}'
+                  : e.key == 'expected'
+                  ? '요구사항에서 확인한 기대값을 입력하세요.'
+                  : e.value['type']?.toString(),
+            ),
+          ),
+        if (type == 'branch') ...[
+          TextField(
+            controller: field('variable', n['condition']?['variable']),
+            decoration: InputDecoration(
+              labelText: '분기 변수',
+              helperText:
+                  '등록 변수: ${(widget.editor.blueprint?['flow']['variables'] as Map?)?.keys.join(', ') ?? ''}',
+            ),
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _operator,
+            decoration: const InputDecoration(labelText: '비교 방식'),
+            items: [
+              'equals',
+              'notEquals',
+            ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            onChanged: (v) => setState(() => _operator = v!),
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _valueType,
+            decoration: const InputDecoration(labelText: '비교값 타입'),
+            items: [
+              'string',
+              'number',
+              'boolean',
+              'null',
+            ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            onChanged: (v) => setState(() => _valueType = v!),
+          ),
+          TextField(
+            controller: field('conditionValue', n['condition']?['value']),
+            decoration: const InputDecoration(labelText: '비교값'),
+          ),
+        ],
+        const Divider(),
+        Semantics(
+          header: true,
+          child: Text('시간 제한 및 재시도', style: theme.textTheme.titleSmall),
+        ),
+        TextField(
+          controller: field('timeout', n['timeoutMs']),
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: '제한 시간 (선택)',
+            suffixText: 'ms',
+          ),
+        ),
+        TextField(
+          controller: field('retry', n['retry']?['maxRetries']),
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: '최대 재시도 (선택)',
+            suffixText: '회',
+          ),
+        ),
+        CheckboxListTile(
+          value: _sideEffects,
+          onChanged: (v) => setState(() => _sideEffects = v!),
+          title: const Text('부수효과 액션의 재시도 허용'),
+        ),
+        if (_error != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _error!,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+      ],
+    );
+    if (widget.onSaved != null) {
+      return ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Semantics(
+            header: true,
+            child: Text('속성 · ${n['id']}', style: theme.textTheme.titleMedium),
+          ),
+          const SizedBox(height: 16),
+          fields,
+          const SizedBox(height: 16),
+          FilledButton(onPressed: save, child: const Text('속성 적용')),
+        ],
+      );
+    }
+    return AlertDialog(
       title: Text('노드 ${n['id']} · $type'),
       content: SizedBox(
         width: 600,
@@ -140,81 +263,7 @@ class _NodeFormState extends State<NodeForm> {
           520,
           math.max(120, MediaQuery.sizeOf(context).height - 190),
         ),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('ID는 연결 보존을 위해 고정됩니다. 최종 의미 검증은 엔진이 수행합니다.'),
-              if (actions.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  initialValue: actions.contains(_action) ? _action : null,
-                  decoration: const InputDecoration(labelText: 'action'),
-                  items: actions
-                      .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                      .toList(),
-                  onChanged: (v) => setState(() => _action = v),
-                ),
-              if (_action != null && !actions.contains(_action))
-                Text('미지원 action: $_action'),
-              for (final e in params.entries)
-                TextField(
-                  key: Key('node-param-${e.key}'),
-                  controller: field('param.${e.key}', n['params']?[e.key]),
-                  decoration: InputDecoration(
-                    labelText: e.key,
-                    helperText: e.key == 'selector'
-                        ? '등록된 selector: ${(widget.editor.blueprint?['selectors']['selectors'] as Map?)?.keys.join(', ') ?? ''}'
-                        : e.key == 'target'
-                        ? '등록된 target: ${(widget.editor.blueprint?['target']['launchTargets'] as Map?)?.keys.join(', ') ?? ''}: ${e.value['type']}'
-                        : e.value['type']?.toString(),
-                  ),
-                ),
-              if (type == 'branch') ...[
-                TextField(
-                  controller: field('variable', n['condition']?['variable']),
-                  decoration: InputDecoration(
-                    labelText: '분기 변수',
-                    helperText:
-                        '등록 변수: ${(widget.editor.blueprint?['flow']['variables'] as Map?)?.keys.join(', ') ?? ''}',
-                  ),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: _operator,
-                  items: ['equals', 'notEquals']
-                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                      .toList(),
-                  onChanged: (v) => setState(() => _operator = v!),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: _valueType,
-                  decoration: const InputDecoration(labelText: '비교값 타입'),
-                  items: ['string', 'number', 'boolean', 'null']
-                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                      .toList(),
-                  onChanged: (v) => setState(() => _valueType = v!),
-                ),
-                TextField(
-                  controller: field('conditionValue', n['condition']?['value']),
-                  decoration: const InputDecoration(labelText: '비교값'),
-                ),
-              ],
-              TextField(
-                controller: field('timeout', n['timeoutMs']),
-                decoration: const InputDecoration(labelText: 'timeoutMs (선택)'),
-              ),
-              TextField(
-                controller: field('retry', n['retry']?['maxRetries']),
-                decoration: const InputDecoration(labelText: 'maxRetries (선택)'),
-              ),
-              CheckboxListTile(
-                value: _sideEffects,
-                onChanged: (v) => setState(() => _sideEffects = v!),
-                title: const Text('부수효과 액션의 재시도 허용'),
-              ),
-              if (_error != null) Text(_error!),
-            ],
-          ),
-        ),
+        child: SingleChildScrollView(child: fields),
       ),
       actions: [
         TextButton(
@@ -222,20 +271,6 @@ class _NodeFormState extends State<NodeForm> {
           child: const Text('취소'),
         ),
         FilledButton(onPressed: save, child: const Text('노드 적용')),
-      ],
-    );
-    if (widget.onSaved == null) return dialog;
-    return ListView(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Text('속성 · ${n['id']}'),
-        ),
-        ((dialog.content! as SizedBox).child! as SingleChildScrollView).child!,
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: FilledButton(onPressed: save, child: const Text('속성 적용')),
-        ),
       ],
     );
   }

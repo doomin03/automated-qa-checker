@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
+import {runtimePaths} from '../apps/server/scripts/server-runtime.mjs';
 const require=createRequire(new URL('../apps/server/package.json',import.meta.url));
 require('reflect-metadata');
 const {generateKeyPair,exportJWK,SignJWT}=await import(pathToFileURL(require.resolve('jose')).href);
@@ -29,7 +30,10 @@ export async function startAuthFixture(webOrigin='http://127.0.0.1:4318'){
  const app=await NestFactory.create(AppModule,{logger:false});configureApp(app,()=>{},[webOrigin],true);
  const root=resolve(new URL('..',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1')),dataDir=await mkdtemp(join(tmpdir(),'qa-auth-ui-'));
  const platform=app.get(PlatformService);
- await platform.start({mode:'oidc-test',dataDir,engineCli:resolve(root,'.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),engineManifest:resolve(root,'apps/app/assets/engine-runtime.json'),identities:{users:[{id:'organization-user',token:randomBytes(32).toString('base64url'),active:true}],projects:[{id:'organization-project',name:'Organization project'}],memberships:[{userId:'organization-user',projectId:'organization-project',role:'qa_manager'}]}});
+ const runtime = process.env.QA_ENGINE_CLI || process.env.QA_ENGINE_MANIFEST
+   ? runtimePaths()
+   : {engineCli:resolve(root,'.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),engineManifest:resolve(root,'apps/app/assets/engine-runtime.json')};
+ await platform.start({mode:'oidc-test',dataDir,...runtime,identities:{users:[{id:'organization-user',token:randomBytes(32).toString('base64url'),active:true}],projects:[{id:'organization-project',name:'Organization project'}],memberships:[{userId:'organization-user',projectId:'organization-project',role:'qa_manager'}]}});
  await app.listen(0,'127.0.0.1');const origin=await app.getUrl(),auth=app.get(AuthService);
  auth.start(authConfig({NODE_ENV:'test',QA_AUTH_MODE:'oidc-test',QA_OIDC_TEST_ISSUER:issuer,QA_OIDC_CLIENT_ID:'fixture-client',QA_OIDC_CLIENT_SECRET:'local-test-secret',QA_OIDC_CALLBACK_URL:`${origin}/api/v1/auth/callback`,QA_OIDC_WEB_ORIGIN:webOrigin,QA_OIDC_ALLOWED_WORKSPACES:'TDEMO',QA_OIDC_BINDINGS_JSON:JSON.stringify([{subject:'UDEMO',workspace:'TDEMO',userId:'organization-user'}])}));platform.registerIdentityResolver(auth.resolveIdentity.bind(auth));
  return {origin,close:async()=>{await app.close();await new Promise(r=>provider.close(r));}};

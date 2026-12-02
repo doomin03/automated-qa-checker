@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'workbench/views/scenario_editor_view.dart';
 import 'workbench/views/desktop_workspace_view.dart';
+import 'workbench/views/workbench_style.dart';
 
 class QaApp extends StatelessWidget {
   const QaApp({this.legacyEditor = false, super.key});
@@ -14,19 +15,84 @@ class QaApp extends StatelessWidget {
         ? ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true)
         : ThemeData(
             colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xff8ea8bd),
+              seedColor: WorkbenchStyle.accent,
               brightness: Brightness.dark,
+              surface: WorkbenchStyle.panel,
+              primary: WorkbenchStyle.accent,
             ),
             useMaterial3: false,
             fontFamily: 'Segoe UI',
             fontFamilyFallback: const ['Malgun Gothic'],
-            textTheme: const TextTheme(bodyMedium:TextStyle(fontSize:13),bodySmall:TextStyle(fontSize:12),titleMedium:TextStyle(fontSize:14)),
-            textButtonTheme: TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:const Color(0xffe0e0e0),minimumSize:const Size(36,28),padding:const EdgeInsets.symmetric(horizontal:10),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(2)),textStyle:const TextStyle(fontSize:12))),
-            outlinedButtonTheme: OutlinedButtonThemeData(style:OutlinedButton.styleFrom(foregroundColor:const Color(0xffe0e0e0),minimumSize:const Size(36,28),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(2)),textStyle:const TextStyle(fontSize:12))),
-            filledButtonTheme: FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:const Color(0xff8ea8bd),foregroundColor:const Color(0xff151515),minimumSize:const Size(36,28),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(2)),textStyle:const TextStyle(fontSize:12))),
-            inputDecorationTheme: const InputDecorationTheme(isDense:true,contentPadding:EdgeInsets.symmetric(horizontal:8,vertical:8),border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(2)))),
+            textTheme: const TextTheme(
+              bodyMedium: TextStyle(fontSize: 13, color: WorkbenchStyle.ink),
+              bodySmall: TextStyle(fontSize: 12, color: WorkbenchStyle.muted),
+              titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                foregroundColor: WorkbenchStyle.ink,
+                minimumSize: const Size(36, 30),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: WorkbenchStyle.radius,
+                ),
+              ),
+            ),
+            outlinedButtonTheme: OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: WorkbenchStyle.ink,
+                minimumSize: const Size(36, 30),
+                side: const BorderSide(color: WorkbenchStyle.border),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: WorkbenchStyle.radius,
+                ),
+              ),
+            ),
+            filledButtonTheme: FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                backgroundColor: WorkbenchStyle.accent,
+                foregroundColor: WorkbenchStyle.chrome,
+                minimumSize: const Size(36, 32),
+                textStyle: const TextStyle(
+                  fontFamily: 'Segoe UI',
+                  fontFamilyFallback: ['Malgun Gothic'],
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: WorkbenchStyle.radius,
+                ),
+              ),
+            ),
+            inputDecorationTheme: const InputDecorationTheme(
+              isDense: true,
+              filled: true,
+              fillColor: WorkbenchStyle.canvas,
+              hintStyle: TextStyle(color: WorkbenchStyle.muted),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(borderRadius: WorkbenchStyle.radius),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: WorkbenchStyle.radius,
+                borderSide: BorderSide(color: WorkbenchStyle.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: WorkbenchStyle.radius,
+                borderSide: BorderSide(color: WorkbenchStyle.accent, width: 2),
+              ),
+            ),
+            dividerColor: WorkbenchStyle.border,
+            cardColor: WorkbenchStyle.panel,
+            dialogTheme: const DialogThemeData(
+              backgroundColor: WorkbenchStyle.panel,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(14)),
+              ),
+            ),
             visualDensity: VisualDensity.compact,
-            scaffoldBackgroundColor: const Color(0xff292929),
+            scaffoldBackgroundColor: WorkbenchStyle.canvas,
           ),
     home: legacyEditor
         ? const ScenarioEditorView()

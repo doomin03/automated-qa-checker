@@ -54,6 +54,33 @@ Desktop은 실행별 단계·검사 결과, baseline/actual/diff 참조와 expec
 - **WHEN** 사용자가 차이를 검토하거나 기준 파일을 바꾼다
 - **THEN** 검토만으로 기준을 덮어쓰거나 과거 판정을 바꾸지 않는다. 새 기준은 명시적으로 새 버전/hash로 선택하며 과거 실행은 당시 snapshot을 유지한다.
 
+#### Scenario: Review the images belonging to one check
+- **WHEN** 사용자가 이미지 검사 결과의 비교 증거를 연다
+- **THEN** 해당 보고서가 참조한 검증된 PNG를 기준·실제·차이 역할 및 파일명과 함께 볼 수 있다. 좁은 창에서는 세로로 읽을 수 있고, 역할별 근거가 없으면 누락 상태를 읽을 수 있다. 검사와 무관한 일반 캡처는 별도로 열 수 있다.
+
+### Requirement: Local failure handoff
+Desktop SHALL 확정된 실행 실패의 근거로 로컬 Jira 초안을 준비하고 담당자가 문구를 확인하고 수정할 수 있게 한다.
+
+#### Scenario: Review a local Jira issue draft
+- **WHEN** 담당자가 최종 실패로 확인된 실행 결과에서 Jira 초안을 연다
+- **THEN** 당시 실행 ID, 시도 및 같은 실행의 방문 단계로 편집 가능한 제목과 본문을 준비한다. 사용자가 복사를 눌렀을 때만 클립보드에 쓰며 PNG·원문·자유 형식 로그를 자동 첨부하지 않는다.
+
+#### Scenario: Submit in the project's Jira form
+- **WHEN** 작성자가 실패 실행에서 팀이 공유한 Jira Cloud 폼 주소를 확인하고 열기를 누른다
+- **THEN** 앱은 선택한 폼만 Windows 기본 브라우저로 열고 제출 여부를 확인 대기로 기록한다. 검토한 제목과 본문은 각각 복사할 수 있고, Jira에서 확인한 키를 해당 프로젝트·QA·실행·시도에 기록한다.
+
+#### Scenario: Reopen a handed-off run
+- **WHEN** 작성자가 동일한 실행의 초안을 다시 연다
+- **THEN** 기존 확인 대기 또는 기록한 이슈 키를 표시한다. 추가 제출이나 브라우저 열기는 사용자의 조작이 필요하다.
+
+#### Scenario: Submit a reviewed issue to a personal Jira Cloud site
+- **WHEN** 개인 PC에 대상 Jira Cloud 사이트를 지정하고 담당자가 프로젝트·유형·이메일·개인 토큰과 검토한 문구를 확인한 뒤 생성을 누른다
+- **THEN** Desktop SHALL 지정한 HTTPS 테넌트로 프로젝트·유형·제목·ADF 본문만 전송하고, Jira가 반환한 프로젝트 일치 이슈 키를 해당 시도에 귀속한다. 계정 정보와 제출 본문은 영수증에 저장하지 않는다.
+
+#### Scenario: Reconcile an uncertain API response
+- **WHEN** 발송 후 앱이 중단되거나 Jira의 유효한 생성 또는 명시적 거절 응답을 받지 못한다
+- **THEN** Desktop SHALL 영속 대기 기록을 유지하고 자동·반복 전송을 차단한다. 담당자가 같은 Jira 프로젝트의 이슈 키를 확인해 연결할 수 있다.
+
 ### Requirement: Separate desktop acceptance
 이 기능의 Desktop 인수는 실제 Flutter 사용자 입력→검증→실행→결과 흐름과 Windows build 증거를 SHALL 요구한다. 독립 CLI 데모는 엔진 증거로 별도 기록한다.
 

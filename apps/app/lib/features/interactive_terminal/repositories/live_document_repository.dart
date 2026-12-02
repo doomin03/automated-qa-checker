@@ -209,6 +209,7 @@ name: qa-authoring
 description: Edit this QA session scenario.xml or scenario.json using the pinned public Engine contract.
 ---
 Read QA-CONTEXT.md, engine-contract.json and example.json in the session root.
+If PROJECT.md and QA-XML.md exist, read these local snapshots of the selected project's guides.
 If authoring-contract.json is present, it supplies public templates/compose schemas and catalog.
 Edit only the requested QA definition; preserve unrelated nodes, references and secrets.
 Do not run tests or modify the original workspace. The user explicitly runs QA in the app.
@@ -228,6 +229,8 @@ Do not change authentication, global CLI configuration or files outside this ses
   ) async {
     if (![
       'QA-CONTEXT.md',
+      'PROJECT.md',
+      'QA-XML.md',
       'engine-contract.json',
       'example.json',
       'authoring-environment.json',

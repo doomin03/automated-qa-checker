@@ -9,6 +9,17 @@ import '../../../features/organization_login/view_models/organization_view_model
 import '../../../features/xml_blocks/repositories/xml_block_repository.dart';
 import 'desktop_workspace_view_model.dart';
 
+typedef ReceiptSource = ({
+  int connection,
+  String origin,
+  String project,
+  String package,
+  String version,
+  String id,
+  String hash,
+  String snapshot,
+});
+
 class ProjectHomeViewModel extends ChangeNotifier {
   ProjectHomeViewModel(
     this.desktop,
@@ -53,6 +64,42 @@ class ProjectHomeViewModel extends ChangeNotifier {
             r.versionId == shared.preview?['id'],
       )
       .toList();
+  ReceiptSource? get receiptSource {
+    final v = shared.preview;
+    if (v == null) return null;
+    return (
+      connection: shared.repository.connectionGeneration,
+      origin: shared.repository.origin,
+      project: shared.repository.project,
+      package: v['packageId'] as String,
+      version: v['version'] as String,
+      id: v['id'] as String,
+      hash: v['sha256'] as String,
+      snapshot: v['blueprintSnapshotHash'] as String,
+    );
+  }
+
+  Iterable<QaReceipt> packageCopies(ReceiptSource s, String destination) =>
+      received.values.where(
+        (r) =>
+            r.projectId == destination &&
+            r.origin == s.origin &&
+            r.serverProjectId == s.project &&
+            r.version['packageId'] == s.package,
+      );
+
+  bool receiptConflict(ReceiptSource s) => received.values.any((r) {
+    if (r.origin != s.origin || r.serverProjectId != s.project) return false;
+    final sameRelease =
+        r.version['packageId'] == s.package &&
+        r.version['version'] == s.version;
+    if (r.versionId != s.id && !sameRelease) return false;
+    return r.versionId != s.id ||
+        !sameRelease ||
+        r.hash != s.hash ||
+        r.version['blueprintSnapshotHash'] != s.snapshot;
+  });
+
   void _changed() {
     if (!_disposed) notifyListeners();
   }
@@ -210,10 +257,33 @@ class ProjectHomeViewModel extends ChangeNotifier {
     await auth.logout();
   }
 
-  Future<bool> receive(String projectId, String name) async {
+  Future<bool> receive(
+    String projectId,
+    String name, {
+    ReceiptSource? reviewed,
+    String? localId,
+  }) async {
     if (!canReceive || desktop.busy) return false;
     final preview = shared.preview;
-    if (preview == null) return false;
+    final source = receiptSource;
+    if (preview == null || source == null) return false;
+    String? issue;
+    if (desktop.dirty) {
+      issue = '현재 작업의 변경 내용을 저장한 다음 QA를 받으세요.';
+    } else if (reviewed != null && source != reviewed) {
+      issue = '검토한 서버 또는 QA 버전이 바뀌었습니다. 다시 선택하세요.';
+    } else if (receiptConflict(source)) {
+      issue = '기존 수신 기록과 게시 버전의 ID 또는 해시가 충돌합니다.';
+    } else if (name.trim().isEmpty ||
+        name.trim().length > 512 ||
+        !desktop.workspace.workspace.projects.any((p) => p.id == projectId)) {
+      issue = '받을 프로젝트와 QA 이름(1~512자)을 확인하세요.';
+    }
+    if (issue != null) {
+      error = issue;
+      _changed();
+      return false;
+    }
     final version = Map<String, dynamic>.from(
       jsonDecode(jsonEncode(preview)) as Map,
     );
@@ -240,7 +310,8 @@ class ProjectHomeViewModel extends ChangeNotifier {
         connection == shared.repository.connectionGeneration &&
         shared.repository.origin == address &&
         shared.repository.project == remoteProject &&
-        shared.preview?['id'] == version['id'] &&
+        receiptSource == source &&
+        !desktop.dirty &&
         desktop.workspace.selectionRevision == selection;
     working = true;
     error = null;
@@ -252,6 +323,7 @@ class ProjectHomeViewModel extends ChangeNotifier {
         projectId,
         name,
         version['xml'] as String,
+        localId: localId,
         isCurrent: current,
         prepare: (qaId) async {
           final r = QaReceipt(
@@ -278,8 +350,12 @@ class ProjectHomeViewModel extends ChangeNotifier {
         return false;
       }
       desktop.select(projectId, desktop.workspace.qaId);
+      final qa = desktop.workspace.qa!;
+      final path = desktop.workspace.repository.sourcePath(projectId, qa);
       await refreshReceipts();
-      message = '새 로컬 QA로 가져왔습니다. 검증 후 실행하세요.';
+      message = path == null
+          ? '${qa.name} · ${source.version} 수신 완료'
+          : '${qa.name} · ${source.version} 수신 완료\n$path';
       return true;
     } catch (failure) {
       if (current()) {

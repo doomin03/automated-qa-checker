@@ -28,6 +28,10 @@
 
 ## Workflow follow-up
 
+- [x] 2026-12-02. 실패 실행의 Jira 로컬 초안에 같은 실행·시도의 단계와 검사 수치를 넣고 검토 후 복사한다. `apps/app/test/jira_draft_test.dart`에서 편집본 복사와 다른 시도·자유 형식 로그 제외를 검증했다. 서버 발행은 별도 서비스 작업이다.
+- [x] 2026-12-03. 사용자 입력 Jira Cloud 공유 폼을 기본 브라우저로 인계하고 사용자 확인 키를 실행별로 기록한다. 같은 테스트 파일 3건에서 실제 임시 저장소의 재진입·키 충돌·사본 분리, 폼 UI와 기존 복사를 확인했다. 고객 Jira 폼 제출은 사용자 사이트 인수 항목이다.
+- [x] 2026-12-03. 개인 설치에서 고정한 테넌트의 Jira REST v3 이슈 생성과 수신 불명 복구를 연결했다. 로컬 HTTP 수신기의 인증·ADF·키 응답, 동시 제출·재시작·거절·예상 밖 응답, 위젯의 명시적 제출을 검사한다. 고객 계정 권한 및 실제 사이트 등록은 고객 환경 인수 대상이다.
+
 - 관리 승인된 apply를 진행하며 공개 Engine artifact를 받은 후 신규 실행을 활성화한다. 모든 실제 인수 이후에만 기준 spec 반영/archive를 검토한다.
 
 2026-10-31 alpha.5 인수 근거: docs/validation.md 및 artifacts/flutter-design/verification.json, flutter-design-ui/ui-verification.json, flutter-authoring/verification.json, flutter-shared/verification.json, flutter-shared-ui/verification.json, shared-web-verification.json. 전체 서버 OIDC/Agent/Suite/예약 인수와 구분한다.

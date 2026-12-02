@@ -163,7 +163,9 @@ class SharedRepository {
     }
     final remote = await preview(version['id']);
     _same(generation, api);
-    if (remote['sha256'] != version['sha256'] ||
+    if (remote['packageId'] != version['packageId'] ||
+        remote['version'] != version['version'] ||
+        remote['sha256'] != version['sha256'] ||
         remote['blueprintSnapshotHash'] != version['blueprintSnapshotHash']) {
       throw const FormatException('수신 버전의 서버 정본이 다릅니다.');
     }

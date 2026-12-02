@@ -80,48 +80,75 @@ class WorkspaceViewModel extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> createProject(String name) => _operation(() async {
-    if (name.trim().isEmpty) throw const FormatException('프로젝트 이름을 입력하세요.');
-    final p = QaProject(id: _id(), name: name.trim());
-    final value = await repository.save(
-      _workspace.copyWith(projects: [..._workspace.projects, p]),
-    );
-    if (_disposed) return;
-    _workspace = value;
-    projectId = p.id;
-    qaId = null;
-    instructions = '';
-    prompt = '';
-    selectionRevision++;
-    promptRevision++;
-  });
-  Future<bool> createQa(String name, String source) => _operation(() async {
-    final p = project;
-    if (p == null || name.trim().isEmpty) {
-      throw const FormatException('프로젝트와 QA 이름이 필요합니다.');
-    }
-    final q = QaDocument(id: _id(), name: name.trim(), source: source);
-    final value = await repository.save(
-      _workspace.copyWith(
-        projects: _workspace.projects
-            .map(
-              (v) =>
-                  v.id == p.id ? v.copyWith(documents: [...v.documents, q]) : v,
-            )
-            .toList(),
-      ),
-    );
-    if (_disposed) return;
-    _workspace = value;
-    qaId = q.id;
-    prompt = '';
-    selectionRevision++;
-    promptRevision++;
-  });
+  Future<bool> createProject(String name, {String? parent}) =>
+      _operation(() async {
+        if (name.trim().isEmpty) throw const FormatException('프로젝트 이름을 입력하세요.');
+        final p = QaProject(id: _id(), name: name.trim());
+        final value = await repository.save(
+          _workspace.copyWith(projects: [..._workspace.projects, p]),
+          projectId: p.id,
+          parent: parent ?? repository.defaultParent,
+        );
+        if (_disposed) return;
+        _workspace = value;
+        projectId = p.id;
+        qaId = null;
+        instructions = '';
+        prompt = '';
+        selectionRevision++;
+        promptRevision++;
+      });
+  Future<bool> connectFolder(String parent, {String? destination}) =>
+      _operation(() async {
+        final p = _workspace.projects
+            .where((p) => p.id == (destination ?? projectId))
+            .firstOrNull;
+        if (p == null || repository.projectPath(p.id) != null) {
+          throw const FormatException('연결할 기존 프로젝트를 선택하세요.');
+        }
+        _workspace = await repository.save(
+          _workspace,
+          projectId: p.id,
+          parent: parent,
+        );
+      });
+  Future<bool> createQa(String name, String source, {String? appiumConfig}) =>
+      _operation(() async {
+        final p = project;
+        if (p == null || name.trim().isEmpty) {
+          throw const FormatException('프로젝트와 QA 이름이 필요합니다.');
+        }
+        final q = QaDocument(id: _id(), name: name.trim(), source: source,appiumConfig:appiumConfig);
+        final value = await repository.save(
+          _workspace.copyWith(
+            settings: appiumConfig == null
+                ? null
+                : {..._workspace.settings, 'appiumConfig': appiumConfig},
+            projects: _workspace.projects
+                .map(
+                  (v) => v.id == p.id
+                      ? v.copyWith(documents: [...v.documents, q])
+                      : v,
+                )
+                .toList(),
+          ),
+          projectId: p.id,
+          qaId: q.id,
+        );
+        if (_disposed) return;
+        _workspace = value;
+        qaId = q.id;
+        prompt = '';
+        selectionRevision++;
+        promptRevision++;
+      });
+  String newReceiptId() => _id();
+
   Future<bool> receiveQa(
     String destination,
     String name,
     String source, {
+    String? localId,
     required Future<void> Function(String qaId) prepare,
     required bool Function() isCurrent,
   }) => _operation(() async {
@@ -129,8 +156,13 @@ class WorkspaceViewModel extends ChangeNotifier {
     if (p == null || name.trim().isEmpty || !isCurrent()) {
       throw const FormatException('수신할 프로젝트와 QA 이름을 다시 선택하세요.');
     }
+    if (localId != null &&
+        (!RegExp(r'^[0-9a-f]{32}$').hasMatch(localId) ||
+            p.documents.any((q) => q.id == localId))) {
+      throw const FormatException('받을 QA ID가 이미 있거나 올바르지 않습니다.');
+    }
     final q = QaDocument(
-      id: _id(),
+      id: localId ?? _id(),
       name: name.trim(),
       source: source,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
@@ -150,6 +182,8 @@ class WorkspaceViewModel extends ChangeNotifier {
             .toList(),
       ),
       canCommit: isCurrent,
+      projectId: destination,
+      qaId: q.id,
     );
     if (_disposed) return;
     _workspace = value;
@@ -181,6 +215,7 @@ class WorkspaceViewModel extends ChangeNotifier {
                                 name: qaName,
                                 source: source,
                                 prompt: prompt,
+                                appiumConfig: d.appiumConfig==null ? null : settings?['appiumConfig'],
                               )
                             : d,
                       )
@@ -191,6 +226,8 @@ class WorkspaceViewModel extends ChangeNotifier {
         .toList();
     final value = await repository.save(
       _workspace.copyWith(projects: projects, settings: settings),
+      projectId: p?.id,
+      qaId: q?.id,
     );
     if (!_disposed) _workspace = value;
   });

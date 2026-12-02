@@ -153,6 +153,7 @@ class AiAuthoringViewModel extends ChangeNotifier {
     required Directory sessions,
     required String source,
     required String instructions,
+    Future<Map<String, String>> Function()? loadGuides,
     required String qaPrompt,
     required String? selectedNode,
     required Map<String, dynamic> contract,
@@ -183,11 +184,17 @@ class AiAuthoringViewModel extends ChangeNotifier {
           )) {
         throw const AiFailure('현재 검증된 문서에서 블록을 선택하세요.');
       }
+      final guides = await loadGuides?.call();
+      if (!current()) {
+        if (!_disposed && ticket == generation) status = 'stale';
+        return;
+      }
       final payload = {
         'task': 'Return summary and ONE complete qa.blueprint/v1 XML document only. Do not execute QA, commands, tools or edit files. Preserve unrelated nodes, edges, target, selectors, variables and metadata. Respect graph edges, not array order. No markdown fences. All changes are a proposal for human review.',
         'scope': scope.name,
         'selectedNodeId': selectedNode,
         'projectInstructions': instructions,
+        if (guides != null && guides.isNotEmpty) 'projectGuideFiles': guides,
         'qaPrompt': qaPrompt,
         'request': request,
         'originalXml': xml,

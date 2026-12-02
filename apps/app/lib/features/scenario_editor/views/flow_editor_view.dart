@@ -158,272 +158,357 @@ class _FlowEditorViewState extends State<FlowEditorView> {
           }
         }
       }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (run.plan != null)
-            SwitchListTile(
-              title: const Text('실행 snapshot 보기 (읽기 전용)'),
-              value: _showRun,
-              onChanged: (v) => setState(() {
-                _showRun = v;
-                _drag.clear();
-                _dragOrigins.clear();
-              }),
-            ),
-          if (run.events.isNotEmpty && !matches)
-            const Text(
-              '편집 Flow가 실행 snapshot과 다릅니다. 실행 snapshot 보기에서 진행을 확인하세요.',
-            ),
-          if (!_showRun)
-            Wrap(
-              spacing: 6,
-              children: [
-                TextButton(
-                  onPressed: vm.nodeTypes.isEmpty ? null : () => vm.create(),
-                  child: const Text('공개 예제로 새 Flow'),
-                ),
-                TextButton(
-                  onPressed: widget.loadSource,
-                  child: const Text('JSON 초안 불러오기'),
-                ),
-                TextButton(
-                  onPressed: widget.canLoadPlan ? widget.loadPlan : null,
-                  child: const Text('검증 계획에서 불러오기'),
-                ),
-                TextButton(
-                  onPressed: b == null ? null : widget.applyFlow,
-                  child: const Text('Flow를 원문에 적용'),
-                ),
-                IconButton(
-                  tooltip: '되돌리기',
-                  onPressed: vm.canUndo ? vm.undo : null,
-                  icon: const Icon(Icons.undo),
-                ),
-                IconButton(
-                  tooltip: '다시 실행',
-                  onPressed: vm.canRedo ? vm.redo : null,
-                  icon: const Icon(Icons.redo),
-                ),
-              ],
-            ),
-          if (_error != null || vm.error != null)
-            Text(
-              _error ?? vm.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          if (b != null) ...[
-            if (!_showRun)
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final type in vm.nodeTypes)
-                    OutlinedButton(
-                      onPressed: () {
-                        vm.addNode(type);
-                        if (vm.nodes.isNotEmpty) _nodeForm(vm, vm.nodes.last);
-                      },
-                      child: Text('+ $type'),
-                    ),
-                  TextButton(
-                    onPressed: () => _targetForm(vm, b),
-                    child: const Text('대상·선택자·TC 설정'),
-                  ),
-                  if (selected != null)
-                    TextButton(
-                      onPressed: () => _nodeForm(vm, selected),
-                      child: const Text('노드 설정'),
-                    ),
-                  if (selected != null)
-                    TextButton(
-                      onPressed: () => _settings(
-                        '고급 노드 JSON',
-                        selected,
-                        (n) => vm.updateNode(_selected!, n),
-                      ),
-                      child: const Text('고급 JSON'),
-                    ),
-                  if (selected != null)
-                    TextButton(
-                      onPressed: () => vm.removeNode(_selected!),
-                      child: const Text('노드 삭제'),
-                    ),
-                ],
-              ),
-            Text('공개 지원 액션: ${vm.actions.join(', ')}'),
-            if (!_showRun)
-              Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  DropdownButton<String>(
-                    hint: const Text('from'),
-                    value: ids.contains(_from) ? _from : null,
-                    items: ids
-                        .map(
-                          (id) => DropdownMenuItem(value: id, child: Text(id)),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _from = v),
-                  ),
-                  DropdownButton<String>(
-                    hint: const Text('to'),
-                    value: ids.contains(_to) ? _to : null,
-                    items: ids
-                        .map(
-                          (id) => DropdownMenuItem(value: id, child: Text(id)),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _to = v),
-                  ),
-                  DropdownButton<String>(
-                    value: _label,
-                    items: ['', 'true', 'false']
-                        .map(
-                          (label) => DropdownMenuItem(
-                            value: label,
-                            child: Text(label.isEmpty ? '일반 연결' : label),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _label = v!),
-                  ),
-                  TextButton(
-                    onPressed: ids.contains(_from) && ids.contains(_to)
-                        ? () => vm.connect(_from!, _to!, _label)
-                        : null,
-                    child: const Text('연결 추가'),
-                  ),
-                ],
-              ),
-            Expanded(
+      final colors = Theme.of(context).colorScheme;
+      return LayoutBuilder(
+        builder: (context, space) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: space.maxHeight * .55),
               child: SingleChildScrollView(
-                physics: _drag.isNotEmpty
-                    ? const NeverScrollableScrollPhysics()
-                    : null,
-                scrollDirection: Axis.horizontal,
+                primary: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (run.plan != null)
+                      SwitchListTile(
+                        title: const Text('실행 snapshot 보기 (읽기 전용)'),
+                        value: _showRun,
+                        onChanged: (v) => setState(() {
+                          _showRun = v;
+                          _drag.clear();
+                          _dragOrigins.clear();
+                        }),
+                      ),
+                    if (run.events.isNotEmpty && !matches)
+                      const Text(
+                        '편집 Flow가 실행 snapshot과 다릅니다. 실행 snapshot 보기에서 진행을 확인하세요.',
+                      ),
+                    if (!_showRun)
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          TextButton(
+                            onPressed: vm.nodeTypes.isEmpty
+                                ? null
+                                : () => vm.create(),
+                            child: const Text('공개 예제로 새 Flow'),
+                          ),
+                          TextButton(
+                            onPressed: widget.loadSource,
+                            child: const Text('JSON 초안 불러오기'),
+                          ),
+                          TextButton(
+                            onPressed: widget.canLoadPlan
+                                ? widget.loadPlan
+                                : null,
+                            child: const Text('검증 계획에서 불러오기'),
+                          ),
+                          TextButton(
+                            onPressed: b == null ? null : widget.applyFlow,
+                            child: const Text('Flow를 원문에 적용'),
+                          ),
+                          IconButton(
+                            tooltip: '되돌리기',
+                            onPressed: vm.canUndo ? vm.undo : null,
+                            icon: const Icon(Icons.undo),
+                          ),
+                          IconButton(
+                            tooltip: '다시 실행',
+                            onPressed: vm.canRedo ? vm.redo : null,
+                            icon: const Icon(Icons.redo),
+                          ),
+                        ],
+                      ),
+                    if (_error != null || vm.error != null)
+                      Text(
+                        _error ?? vm.error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    if (b != null) ...[
+                      if (!_showRun)
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final type in vm.nodeTypes)
+                              OutlinedButton(
+                                onPressed: () {
+                                  vm.addNode(type);
+                                  if (vm.nodes.isNotEmpty) {
+                                    _nodeForm(vm, vm.nodes.last);
+                                  }
+                                },
+                                child: Text('+ $type'),
+                              ),
+                            TextButton(
+                              onPressed: () => _targetForm(vm, b),
+                              child: const Text('대상·선택자·TC 설정'),
+                            ),
+                            if (selected != null)
+                              TextButton(
+                                onPressed: () => _nodeForm(vm, selected),
+                                child: const Text('노드 설정'),
+                              ),
+                            if (selected != null)
+                              TextButton(
+                                onPressed: () => _settings(
+                                  '고급 노드 JSON',
+                                  selected,
+                                  (n) => vm.updateNode(_selected!, n),
+                                ),
+                                child: const Text('고급 JSON'),
+                              ),
+                            if (selected != null)
+                              TextButton(
+                                onPressed: () => vm.removeNode(_selected!),
+                                child: const Text('노드 삭제'),
+                              ),
+                          ],
+                        ),
+                      if (!_showRun)
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: math.min(150.0, space.maxWidth),
+                              child: DropdownButton<String>(
+                                isExpanded: true,
+                                hint: const Text('출발 노드'),
+                                value: ids.contains(_from) ? _from : null,
+                                items: ids
+                                    .map(
+                                      (id) => DropdownMenuItem(
+                                        value: id,
+                                        child: Text(
+                                          id,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) => setState(() => _from = v),
+                              ),
+                            ),
+                            SizedBox(
+                              width: math.min(150.0, space.maxWidth),
+                              child: DropdownButton<String>(
+                                isExpanded: true,
+                                hint: const Text('도착 노드'),
+                                value: ids.contains(_to) ? _to : null,
+                                items: ids
+                                    .map(
+                                      (id) => DropdownMenuItem(
+                                        value: id,
+                                        child: Text(
+                                          id,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) => setState(() => _to = v),
+                              ),
+                            ),
+                            DropdownButton<String>(
+                              value: _label,
+                              items: ['', 'true', 'false']
+                                  .map(
+                                    (label) => DropdownMenuItem(
+                                      value: label,
+                                      child: Text(
+                                        label.isEmpty ? '일반 연결' : label,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) => setState(() => _label = v!),
+                            ),
+                            TextButton(
+                              onPressed:
+                                  ids.contains(_from) && ids.contains(_to)
+                                  ? () => vm.connect(_from!, _to!, _label)
+                                  : null,
+                              child: const Text('연결 추가'),
+                            ),
+                          ],
+                        ),
+                      if (vm.actions.isNotEmpty)
+                        ExpansionTile(
+                          dense: true,
+                          title: const Text('공개 지원 액션'),
+                          children: [SelectableText(vm.actions.join(', '))],
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (b != null) ...[
+              Expanded(
                 child: SingleChildScrollView(
                   physics: _drag.isNotEmpty
                       ? const NeverScrollableScrollPhysics()
                       : null,
-                  child: SizedBox(
-                    key: const Key('flow-canvas'),
-                    width: canvasWidth,
-                    height: canvasHeight,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _EdgesPainter(edges, positions),
-                          ),
-                        ),
-                        for (final node in nodes)
-                          Positioned(
-                            left: positions[node['id']]!.dx,
-                            top: positions[node['id']]!.dy,
-                            child: Listener(
-                              behavior: HitTestBehavior.opaque,
-                              key: Key('flow-node-${node['id']}'),
-                              onPointerDown: (event) => setState(() {
-                                _selected = node['id'];
-                                widget.onSelected?.call(_selected);
-                                if (!_showRun) {
-                                  _drag[node['id']] = positions[node['id']]!;
-                                  _dragOrigins[node['id']] =
-                                      positions[node['id']]!;
-                                }
-                              }),
-                              onPointerMove: _showRun
-                                  ? null
-                                  : (event) => setState(
-                                      () => _drag[node['id']] = Offset(
-                                        (positions[node['id']]!.dx +
-                                                event.delta.dx)
-                                            .clamp(0, canvasWidth - 150),
-                                        (positions[node['id']]!.dy +
-                                                event.delta.dy)
-                                            .clamp(0, canvasHeight - 100),
-                                      ),
-                                    ),
-                              onPointerUp: (_) {
-                                final pos = _drag.remove(node['id']);
-                                final origin = _dragOrigins.remove(node['id']);
-                                if (pos != null && pos != origin) {
-                                  vm.move(node['id'], pos.dx, pos.dy);
-                                }
-                              },
-                              onPointerCancel: (_) => setState(() {
-                                _drag.remove(node['id']);
-                                _dragOrigins.remove(node['id']);
-                              }),
-                              child: Container(
-                                width: 140,
-                                height: 80,
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color:
-                                      matches && states[node['id']] == 'failed'
-                                      ? Colors.red.shade100
-                                      : matches &&
-                                            states[node['id']] == 'passed'
-                                      ? Colors.green.shade100
-                                      : matches &&
-                                            states[node['id']] == 'running'
-                                      ? Colors.amber.shade100
-                                      : _selected == node['id']
-                                      ? Colors.lightBlue.shade100
-                                      : Colors.grey.shade100,
-                                  border: Border.all(),
-                                ),
-                                child: Text(
-                                  '${node['id']}\n${node['type']} ${node['action'] ?? ''}\n${matches ? states[node['id']] : '편집'}',
-                                  style: const TextStyle(color: Colors.black87),
-                                ),
+                  scrollDirection: Axis.horizontal,
+                  child: SingleChildScrollView(
+                    physics: _drag.isNotEmpty
+                        ? const NeverScrollableScrollPhysics()
+                        : null,
+                    child: SizedBox(
+                      key: const Key('flow-canvas'),
+                      width: canvasWidth,
+                      height: canvasHeight,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _EdgesPainter(
+                                edges,
+                                positions,
+                                colors.outline,
                               ),
                             ),
                           ),
-                      ],
+                          for (final node in nodes)
+                            Positioned(
+                              left: positions[node['id']]!.dx,
+                              top: positions[node['id']]!.dy,
+                              child: Listener(
+                                behavior: HitTestBehavior.opaque,
+                                key: Key('flow-node-${node['id']}'),
+                                onPointerDown: (event) => setState(() {
+                                  _selected = node['id'];
+                                  widget.onSelected?.call(_selected);
+                                  if (!_showRun) {
+                                    _drag[node['id']] = positions[node['id']]!;
+                                    _dragOrigins[node['id']] =
+                                        positions[node['id']]!;
+                                  }
+                                }),
+                                onPointerMove: _showRun
+                                    ? null
+                                    : (event) => setState(
+                                        () => _drag[node['id']] = Offset(
+                                          (positions[node['id']]!.dx +
+                                                  event.delta.dx)
+                                              .clamp(0, canvasWidth - 150),
+                                          (positions[node['id']]!.dy +
+                                                  event.delta.dy)
+                                              .clamp(0, canvasHeight - 100),
+                                        ),
+                                      ),
+                                onPointerUp: (_) {
+                                  final pos = _drag.remove(node['id']);
+                                  final origin = _dragOrigins.remove(
+                                    node['id'],
+                                  );
+                                  if (pos != null && pos != origin) {
+                                    vm.move(node['id'], pos.dx, pos.dy);
+                                  }
+                                },
+                                onPointerCancel: (_) => setState(() {
+                                  _drag.remove(node['id']);
+                                  _dragOrigins.remove(node['id']);
+                                }),
+                                child: Semantics(
+                                  selected: _selected == node['id'],
+                                  child: InkWell(
+                                    onTap: () {
+                                      if (_selected == node['id']) return;
+                                      setState(() => _selected = node['id']);
+                                      widget.onSelected?.call(_selected);
+                                    },
+                                    child: Ink(
+                                      width: 140,
+                                      height: 80,
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            matches &&
+                                                states[node['id']] == 'failed'
+                                            ? colors.errorContainer
+                                            : matches &&
+                                                  states[node['id']] ==
+                                                      'running'
+                                            ? colors.primaryContainer
+                                            : _selected == node['id']
+                                            ? colors.secondaryContainer
+                                            : colors.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: _selected == node['id']
+                                              ? colors.primary
+                                              : colors.outlineVariant,
+                                          width: _selected == node['id']
+                                              ? 2
+                                              : 1,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${node['id']}\n${node['type']} ${node['action'] ?? ''}\n${matches ? states[node['id']] : '편집'}',
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color:
+                                              matches &&
+                                                  states[node['id']] == 'failed'
+                                              ? colors.onErrorContainer
+                                              : colors.onSurface,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            SizedBox(
-              height: 72,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (var i = 0; i < edges.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: InputChip(
-                        label: Text(
-                          '${edges[i]['from']} → ${edges[i]['to']} ${edges[i]['label'] ?? ''}',
+              if (edges.isNotEmpty)
+                SizedBox(
+                  height: math.min(60.0, space.maxHeight * .18),
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (var i = 0; i < edges.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: InputChip(
+                            label: Text(
+                              '${edges[i]['from']} → ${edges[i]['to']} ${edges[i]['label'] ?? ''}',
+                            ),
+                            onDeleted: _showRun ? null : () => vm.removeEdge(i),
+                          ),
                         ),
-                        onDeleted: _showRun ? null : () => vm.removeEdge(i),
-                      ),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
+            ] else
+              const Expanded(
+                child: Center(child: Text('예제로 생성하거나 검증한 XML의 실행계획을 불러오세요.')),
               ),
-            ),
-          ] else
-            const Expanded(
-              child: Center(child: Text('예제로 생성하거나 검증한 XML의 실행계획을 불러오세요.')),
-            ),
-        ],
+          ],
+        ),
       );
     },
   );
 }
 
 class _EdgesPainter extends CustomPainter {
-  _EdgesPainter(this.edges, this.positions);
+  _EdgesPainter(this.edges, this.positions, this.color);
   final List<Map<String, dynamic>> edges;
   final Map<String, Offset> positions;
+  final Color color;
   @override
   void paint(Canvas canvas, Size size) {
     final pen = Paint()
-      ..color = Colors.blueGrey
+      ..color = color
       ..strokeWidth = 2;
     for (final edge in edges) {
       final from = positions[edge['from']], to = positions[edge['to']];
@@ -441,7 +526,7 @@ class _EdgesPainter extends CustomPainter {
       final text = TextPainter(
         text: TextSpan(
           text: edge['label'] ?? '',
-          style: const TextStyle(color: Colors.black, fontSize: 12),
+          style: TextStyle(color: color, fontSize: 12),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

@@ -46,6 +46,14 @@ const playwright=join(destination,'node_modules/playwright/cli.js');
 const browser=spawnSync(process.execPath,[playwright,'install','chromium'],{encoding:'utf8',timeout:240000,windowsHide:true,maxBuffer:4*1024*1024});
 await writeFile(join(destination,'browser-install.log'),String(browser.stdout??'')+String(browser.stderr??''));assert.equal(browser.status,0,'Chromium install failed');
 const assets=join(root,'apps/app/assets');await mkdir(assets,{recursive:true});
+// Flutter bundles this asset in both Windows build modes. A developer install
+// has no portable payload. Preserve a portable manifest prepared separately.
+try {
+  await writeFile(join(assets,'desktop-portable-runtime.json'),
+    JSON.stringify({configured:false})+'\n',{flag:'wx'});
+} catch (error) {
+  if (error.code !== 'EEXIST') throw error;
+}
 const manifest={...pin,files:actual};
 const receipt={engineVersion:pin.engineVersion,sha256:pin.sha256,nodePath:process.execPath,cliPath,packageRoot:await realpath(packageRoot),verificationSha256:sha(await readFile(verificationPath)),files:Object.keys(actual).length};
 await writeFile(join(assets,'desktop-engine-runtime.json'),JSON.stringify(manifest,null,2)+'\n');

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/workspace.dart';
+import 'project_folder_service.dart';
 
 class WorkspaceFileService {
   WorkspaceFileService({Directory? directory, this.beforeCommit})
@@ -9,7 +10,16 @@ class WorkspaceFileService {
           directory ??
           Directory(
             '${Platform.environment['APPDATA'] ?? Directory.current.path}${Platform.pathSeparator}AutomatedQA${Platform.pathSeparator}workspace-v1',
-          );
+          ) {
+    folders = ProjectFolderService(
+      this.directory,
+      directory ??
+          Directory(
+            '${Platform.environment['USERPROFILE'] ?? Directory.current.path}/Documents',
+          ),
+    );
+  }
+  late final ProjectFolderService folders;
   final Directory directory;
   final Future<void> Function()? beforeCommit;
   static const maxBytes = 16 * 1024 * 1024;
@@ -35,7 +45,11 @@ class WorkspaceFileService {
     }
   }
 
-  Future<Workspace> write(Workspace value, {bool Function()? canCommit}) async {
+  Future<Workspace> write(
+    Workspace value, {
+    bool Function()? canCommit,
+    Future<void> Function(Workspace next)? prepareFiles,
+  }) async {
     await directory.create(recursive: true);
     final lock = await File(
       '${directory.path}${Platform.pathSeparator}workspace.lock',
@@ -66,6 +80,12 @@ class WorkspaceFileService {
       await beforeCommit?.call();
       if (canCommit != null && !canCommit()) {
         throw const FormatException('작업 대상이 바뀌어 저장하지 않았습니다.');
+      }
+      if (prepareFiles != null) {
+        await prepareFiles(next);
+        if (canCommit != null && !canCommit()) {
+          throw const FormatException('작업 대상이 바뀌어 저장하지 않았습니다.');
+        }
       }
       await temporary.rename(file.path);
       return next;
