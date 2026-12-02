@@ -1,3 +1,4 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +16,6 @@ import { AgentService } from '../dist/src/modules/agent/agent.service.js';
 import { SchedulerService } from '../dist/src/modules/scheduler/scheduler.service.js';
 import { SuiteService } from '../dist/src/modules/suite/suite.service.js';
 import { localInstants } from '../dist/src/modules/scheduler/weekly-time.js';
-const root = resolve(import.meta.dirname,'../../..');
 test('IANA weekly time resolves gaps, earliest overlap and half-hour offsets exactly',()=>{
   assert.deepEqual(localInstants('2026-03-08','02:30','America/New_York'),[]);
   assert.deepEqual(localInstants('2026-11-01','01:30','America/New_York').map(time=>new Date(time).toISOString()),['2026-11-01T05:30:00.000Z','2026-11-01T06:30:00.000Z']);
@@ -26,13 +26,13 @@ test('published schedule occurrence is unique across double tick/restart and pre
   const users=['author','reviewer','viewer','tester'],tokens=Object.fromEntries(users.map(id=>[id,`${id}-scheduler-fixture-token-for-tests`]));
   const identities={users:users.map(id=>({id,token:tokens[id],active:true})),projects:[{id:'demo',name:'Demo'}],memberships:users.map(id=>({userId:id,projectId:'demo',role:id==='viewer'?'viewer':id==='tester'?'qa_tester':'qa_manager'}))};
   let time=Date.parse('2026-11-02T00:00:00Z'),app,platform,agents,scheduler,db,origin;
-  async function start(){app=await NestFactory.create(AppModule,{logger:false});configureApp(app,()=>{});platform=app.get(PlatformService);await platform.start({mode:'test',dataDir,identities,engineCli:resolve(root,'.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),engineManifest:resolve(root,'apps/app/assets/engine-runtime.json')});agents=app.get(AgentService);agents.start();const suites=app.get(SuiteService);suites.start();agents.registerSuiteResolver(suites.resolvePublished.bind(suites));scheduler=app.get(SchedulerService);scheduler.clock=()=>time;scheduler.start(false);db=app.get(PlatformRepository);await app.listen(0,'127.0.0.1');origin=await app.getUrl();}
+  async function start(){app=await NestFactory.create(AppModule,{logger:false});configureApp(app,()=>{});platform=app.get(PlatformService);await platform.start({mode:'test',dataDir,identities,...fixtureRuntime});agents=app.get(AgentService);agents.start();const suites=app.get(SuiteService);suites.start();agents.registerSuiteResolver(suites.resolvePublished.bind(suites));scheduler=app.get(SchedulerService);scheduler.clock=()=>time;scheduler.start(false);db=app.get(PlatformRepository);await app.listen(0,'127.0.0.1');origin=await app.getUrl();}
   await start();
   const request=async(path,{body,user='author',method=body?'POST':'GET'}={})=>{const response=await fetch(origin+'/api/v1/projects/demo'+path,{method,headers:{authorization:`Bearer ${tokens[user]}`,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return{status:response.status,body:await response.json()};};
   try{
     agents.provision('author',{agentId:'scheduler-worker',projectIds:['demo'],resourceKeys:['web-slot'],capabilities:{platforms:['web'],actions:['launch','tap','input','assertText','screenshot']}});
     const engineVersion=app.get(EngineContractService).version;
-    const xml=await readFile(resolve(root,`.local/engine/node_modules/automated-qa-engine/contracts/releases/qa-blueprint-${engineVersion}.xml`),'utf8');
+    const xml=await readFile(resolve(fixtureRuntime.engineCli,`../../../contracts/releases/qa-blueprint-${engineVersion}.xml`),'utf8');
     const draft=await platform.createDraft('author','demo',{packageId:'scheduled-case',title:'Scheduled case',xml,dependencies:[]});platform.review('reviewer','demo',draft.id);const version=await platform.publish('author','demo',draft.id,'1.0.0','schedule-case-1');
     const input={versionId:version.id,suiteVersionId:null,sha256:version.sha256,executionPolicy:{resourceKey:'web-slot',platform:'web',allowedOrigins:['http://127.0.0.1:4317'],nativeApps:[],secretRefs:[],allowProduction:false},timezone:'UTC',weekdays:[1],localTime:'00:01',latenessSeconds:120,enabled:true};
     assert.equal((await request('/schedules',{body:input,user:'viewer'})).status,403);

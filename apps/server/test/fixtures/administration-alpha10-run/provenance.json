@@ -1,0 +1,20 @@
+{
+    "source":  "artifacts/flutter-authoring/qa-36a5a536/run_3e8ae499-2300-4454-9b49-9c4cd22b932e",
+    "engineVersion":  "0.1.0-alpha.10",
+    "capturedAt":  "2026-12-02T17:45:38.758Z",
+    "purpose":  "Verified local Chromium run for administration persistence and restart checks",
+    "files":  [
+                  {
+                      "path":  "blueprint.json",
+                      "sha256":  "78d6237fc104f9f9f8a8d42cf17e7f446d7bba356b22e1e49cb0e68fee0338ab"
+                  },
+                  {
+                      "path":  "events.jsonl",
+                      "sha256":  "69b41b9be8bd76a3e27a1c205a57b10170278a6b772da68a8c5819db3a6bf3ed"
+                  },
+                  {
+                      "path":  "result.json",
+                      "sha256":  "2b6f29f7ce54c1c2ebbebbbe155fe21720aab2f8b0f4c46b9d3bb619bfdbd0cc"
+                  }
+              ]
+}

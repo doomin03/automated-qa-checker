@@ -1,3 +1,4 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,7 +6,7 @@ import {createServer} from 'node:http';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {NestFactory} from '@nestjs/core';
 import {Module} from '@nestjs/common';
@@ -17,14 +18,14 @@ import {PlatformRepository} from '../dist/src/modules/platform/platform.reposito
 import {configureApp} from '../dist/src/config/configure-app.js';
 
 test('workflow HTTP authorization, optimistic revisions, durable outbox and honest comparison',{timeout:120000},async t=>{
- const dataDir=await mkdtemp(join(tmpdir(),'qa-workflow-')),root=resolve('../..');
+ const dataDir=await mkdtemp(join(tmpdir(),'qa-workflow-'));
  const users=['manager','tester','viewer','outside'],tokens=Object.fromEntries(users.map(id=>[id,`${id}-workflow-test-token-32-characters`]));
  const identities={users:users.map(id=>({id,token:tokens[id],active:true})),projects:[{id:'project',name:'Demo'},{id:'other',name:'Other'}],memberships:users.map(id=>({userId:id,projectId:id==='outside'?'other':'project',role:id==='manager'?'qa_manager':id==='viewer'?'viewer':'qa_tester'}))};
  let accepted=false;const deliveries=[];
  const sink=createServer(async(req,res)=>{let body='';for await(const chunk of req)body+=chunk;deliveries.push({key:req.headers['idempotency-key'],body:JSON.parse(body)});res.writeHead(accepted?200:503);res.end('{}');});await new Promise(r=>sink.listen(0,'127.0.0.1',r));t.after(()=>sink.close());
  const env={NODE_ENV:'test',QA_NOTIFICATION_MODE:'local-test',QA_NOTIFICATION_URL:`http://127.0.0.1:${sink.address().port}/notify`};
  let app,workflow,repo,origin,platform;
- async function start(){class Root{}Module({imports:[AppModule,WorkflowModule]})(Root);app=await NestFactory.create(Root,{logger:false});configureApp(app,()=>{});platform=app.get(PlatformService);await platform.start({mode:'test',dataDir,identities,engineCli:resolve(root,'.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),engineManifest:resolve(root,'apps/app/assets/engine-runtime.json')});workflow=app.get(WorkflowService);workflow.start(env);repo=app.get(PlatformRepository);await app.listen(0,'127.0.0.1');origin=await app.getUrl();}
+ async function start(){class Root{}Module({imports:[AppModule,WorkflowModule]})(Root);app=await NestFactory.create(Root,{logger:false});configureApp(app,()=>{});platform=app.get(PlatformService);await platform.start({mode:'test',dataDir,identities,...fixtureRuntime});workflow=app.get(WorkflowService);workflow.start(env);repo=app.get(PlatformRepository);await app.listen(0,'127.0.0.1');origin=await app.getUrl();}
  await start();t.after(()=>app.close());
  const request=async(path,{user='tester',body,method=body?'PUT':'GET'}={})=>{const res=await fetch(`${origin}/api/v1/projects/project/runs/${path}`,{method,headers:{authorization:`Bearer ${tokens[user]}`,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return{status:res.status,body:await res.json()};};
  // Database fixture isolates workflow semantics; these rows are not reported as real executions.

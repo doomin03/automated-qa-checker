@@ -1,3 +1,4 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,14 +78,14 @@ test('identity storage migration preserves provisioning and explicitly adopts ex
 });
 
 test('managed project administration actual HTTP, RBAC, session revocation and restart', { timeout: 90000 }, async t => {
-  const { value, secrets } = identities(), root = resolve('../..');
+  const { value, secrets } = identities();
   const folder = await mkdtemp(join(tmpdir(), 'qa-admin-http-'));
   let app, repo, authRepo, origin, preserved, reviewDraft;
   async function start(storage = 'managed', seed = value, seedSessions = false) {
     app = await NestFactory.create(AppModule, { logger: false });
     configureApp(app, () => {});
     const platform = app.get(PlatformService);
-    await platform.start({ mode: 'oidc-test', identityStorage: storage, dataDir: folder, identities: seed, engineCli: resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'), engineManifest: resolve(root, 'apps/app/assets/engine-runtime.json') });
+    await platform.start({ mode: 'oidc-test', identityStorage: storage, dataDir: folder, identities: seed, ...fixtureRuntime });
     repo = app.get(PlatformRepository); authRepo = app.get(AuthRepository);
     const auth = app.get(AuthService);
     auth.start(authConfig({ NODE_ENV: 'test', QA_AUTH_MODE: 'oidc-test', QA_OIDC_TEST_ISSUER: 'http://127.0.0.1:4319', QA_OIDC_CLIENT_ID: 'fixture', QA_OIDC_CLIENT_SECRET: 'fixture-only-not-production', QA_OIDC_CALLBACK_URL: 'http://127.0.0.1:4320/api/v1/auth/callback', QA_OIDC_WEB_ORIGIN: 'http://127.0.0.1:4321', QA_OIDC_ALLOWED_WORKSPACES: 'TLOCAL', QA_OIDC_BINDINGS_JSON: '[]' }));
@@ -111,10 +112,14 @@ test('managed project administration actual HTTP, RBAC, session revocation and r
   }
 
   await t.test('actual recorded Chromium bytes can be published and ingested before administration', async () => {
-    const fixture = resolve('test/fixtures/administration-alpha6-run');
+    const { engineVersion } = JSON.parse(await readFile(fixtureRuntime.engineManifest, 'utf8'));
+    const recordings = { '0.1.0-alpha.6': 'administration-alpha6-run', '0.1.0-alpha.10': 'administration-alpha10-run' };
+    assert.ok(recordings[engineVersion], 'An actual recorded browser run is required for ' + engineVersion);
+    const fixture = resolve('test/fixtures', recordings[engineVersion]);
     const provenance = JSON.parse((await readFile(join(fixture, 'provenance.json'), 'utf8')).replace(/^\uFEFF/, ''));
+    assert.equal(provenance.engineVersion, engineVersion);
     for (const file of provenance.files) assert.equal(createHash('sha256').update(await readFile(join(fixture, file.path))).digest('hex'), file.sha256);
-    const cli = resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
+    const cli = fixtureRuntime.engineCli;
     const xml = execFileSync(process.execPath, [cli, 'export', join(fixture, 'blueprint.json'), '--format', 'xml'], { encoding: 'utf8', windowsHide: true, timeout: 15000, maxBuffer: 1048576 });
     const created = await platformRequest('/registry/drafts', { user: 'manager', method: 'POST', body: { packageId: 'admin-preserved', title: 'Actual recorded run', xml, dependencies: [] } });
     assert.equal(created.status, 201);
@@ -240,10 +245,10 @@ test('managed project administration actual HTTP, RBAC, session revocation and r
 });
 
 test('provisioned server exposes unsupported administration and refuses mutations', { timeout: 30000 }, async t => {
-  const { value, secrets } = identities(), root = resolve('../..');
+  const { value, secrets } = identities();
   const app = await NestFactory.create(AppModule, { logger: false });
   t.after(() => app.close()); configureApp(app, () => {});
-  await app.get(PlatformService).start({ mode: 'test', dataDir: await mkdtemp(join(tmpdir(), 'qa-admin-provisioned-')), identities: value, engineCli: resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'), engineManifest: resolve(root, 'apps/app/assets/engine-runtime.json') });
+  await app.get(PlatformService).start({ mode: 'test', dataDir: await mkdtemp(join(tmpdir(), 'qa-admin-provisioned-')), identities: value, ...fixtureRuntime });
   await app.listen(0, '127.0.0.1'); const origin = await app.getUrl();
   const headers = { authorization: `Bearer ${secrets.admin}`, 'content-type': 'application/json', 'idempotency-key': 'new' };
   const status = await fetch(`${origin}/api/v1/projects/project/administration`, { headers });
