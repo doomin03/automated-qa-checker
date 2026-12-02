@@ -1,5 +1,19 @@
 # Android Inspector에서 작성한 QA 실행
 
+### 전체 저장소 검증 재현
+
+W2 루트에서 Node 24.18.0과 pnpm 10.34.8을 사용한다. 서버 패키지 테스트에는 [공식 alpha.10 서버 런타임 준비](server-runtime-alpha10.md)가 필요하다. 앱 CLI가 설치된 뒤 다음 두 값을 지정하면 웹의 XML 내려받기와 Flutter 조직 로그인 검사도 같은 버전을 사용한다.
+
+```powershell
+$env:QA_ENGINE_CLI = (Get-Content -Raw apps/app/assets/desktop-installation.json | ConvertFrom-Json).cliPath
+$env:QA_ENGINE_MANIFEST = (Resolve-Path apps/app/assets/desktop-engine-runtime.json).Path
+pnpm run verify
+pnpm run test:xml
+pnpm run contract:compatibility
+```
+
+계약 생성물 대조는 [고정 생성기 준비](../packages/contract/generator/README.md) 후 `pnpm run contract:check`로 실행한다. 12월 3일 위 명령들과 데스크톱 전체 Flutter 회귀가 모두 종료 코드 0을 반환했다.
+
 새 Windows 체크아웃은 Node 24.18과 Android SDK Platform Tools, JDK 및 Flutter Windows 빌드 도구가 필요하다. 저장소 루트에서 `npm install --prefix .local/android-tools --no-audit --no-fund --save-exact appium@4.0.2 appium-uiautomator2-driver@10.4.2`로 로컬 Android 도구를 준비한다. 승인한 엔진 tgz와 verification.json의 절대 경로를 `node scripts/install-desktop-engine.mjs`에 순서대로 전달한 뒤 `node scripts/flutter.mjs build windows --release`로 현재 PC용 빌드를 만든다. `.\Android-QA.cmd --check`에서 엔진 버전과 Appium 준비 상태를 확인할 수 있다. 공식 엔진 패키지의 소스 체크포인트와 SHA는 아래에 있다.
 
 2026-12-03 Windows 데스크톱의 Inspector, 프로젝트 저장소와 실행 서비스를 통해 전용 Android 에뮬레이터에서 두 개의 QA를 실행했다. 테스트 화면은 영어 Android 11 기본 설정이고, 확인할 요구 문구는 `Search settings`였다.
@@ -43,6 +57,28 @@ Inspector는 전면 패키지 `com.android.settings`와 한 번만 등장하는 
 | `Wrong settings label` | `check` 단계의 `ASSERTION_FAILED` | 137,762바이트 | 0 |
 
 실행별 보고서 디렉터리는 테스트 출력에 표시된다. 이번 결과는 W2 `artifacts/android-inspector/device-139e6695/reports/`에 있다. 올바른 문구의 실행 ID는 `run_ebddf58d-6394-4396-ab58-b8b3f3dc6ecb`, 틀린 문구는 `run_491d34d8-18b2-466b-b6d4-6a221d9ec701`이다. 첫 검증에서는 기대값 불일치가 5초 내 해소되지 않아 같은 검사 단계가 `TIMEOUT`으로 종료된 기록도 있다. 두 경우 모두 실패로 집계한다. 고객 앱과 USB 연결 물리 단말의 판정은 해당 빌드와 기기로 확인해야 한다.
+
+### 편집기 PowerShell에서 같은 Android QA를 수정하고 재실행하기
+
+Windows 작업실의 PowerShell 작성자 세션에서 같은 프로젝트 QA의 `scenario.json`을 두 번 수정했다. 파일 변경을 감지한 편집기가 각 원본을 새 리비전으로 저장했고, 검증을 거친 실행 계획으로 실제 Android 설정 앱을 검사했다. 두 번째 실행 후에도 첫 번째 원본의 내용이 보존됐다.
+
+| 터미널에서 입력한 기대 문구 | 실제 Appium 결과 | 실행 보고서 PNG |
+| --- | --- | --- |
+| `Search settings` | 통과 | 137,446바이트 |
+| `Wrong screen label` | `check` 단계에서 `TIMEOUT`으로 실패 | 137,915바이트 |
+
+두 실행은 같은 QA의 서로 다른 리비전과 실행 ID를 사용했고 정리 오류는 각각 0건이었다. 2026년 12월 3일 기록은 `artifacts/android-editor-terminal/run-e9c98f64/verification.json`에 있다. 이 파일에 원본 SHA-256과 각 보고서 위치가 기록된다. 로컬 증거는 검증할 때마다 새 폴더에 생성된다.
+
+재현하려면 영어 API 30 전용 기기에서 설정 첫 화면을 열고 Appium을 시작한다. W2 루트에서 다음 명령을 실행하면 편집기의 실제 PowerShell과 파일 감지, 프로젝트 저장, 설치된 엔진과 Android 화면을 함께 검사한다. [전용 기기 시작 방법](android-emulator-replay.md)
+
+```powershell
+$env:QA_ANDROID_PTY_SERIAL = 'emulator-5580'
+$env:FLUTTER_SDK = "$env:USERPROFILE/fvm/versions/3.47.9"
+$releasePty = 'apps/app/build/windows/x64/runner/Release/flutter_pty2.dll'
+if (Test-Path $releasePty) { $env:FLUTTER_PTY2_LIBRARY = (Resolve-Path $releasePty).Path }
+$installed = Get-Content -Raw apps/app/assets/desktop-installation.json | ConvertFrom-Json
+& $installed.nodePath scripts/flutter.mjs test --no-pub --concurrency=1 --reporter expanded test/android_editor_terminal_device_test.dart
+```
 
 ## 접근성 ID만 있는 앱
 

@@ -9,6 +9,39 @@ import '../../../features/interactive_terminal/services/terminal_service.dart';
 import '../../../features/interactive_terminal/repositories/live_document_repository.dart';
 import 'desktop_workspace_view_model.dart';
 
+// Resizing ends a synchronized terminal update. xterm can notify its renderer
+// while that renderer is still laying out the viewport. Keep the PTY size
+// synchronous and deliver that repaint after the current layout returns.
+class _WorkbenchTerminal extends Terminal {
+  _WorkbenchTerminal() : super(maxLines: 10000);
+  bool _resizing = false;
+  bool _notificationQueued = false;
+
+  @override
+  void resize(int width, int height, [int? pixelWidth, int? pixelHeight]) {
+    _resizing = true;
+    try {
+      super.resize(width, height, pixelWidth, pixelHeight);
+    } finally {
+      _resizing = false;
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_resizing) {
+      super.notifyListeners();
+      return;
+    }
+    if (_notificationQueued) return;
+    _notificationQueued = true;
+    scheduleMicrotask(() {
+      _notificationQueued = false;
+      super.notifyListeners();
+    });
+  }
+}
+
 /// Coordinates the session and accepted document; does not duplicate Flow/run state.
 class TerminalSessionViewModel extends ChangeNotifier {
   TerminalSessionViewModel(
@@ -42,7 +75,7 @@ class TerminalSessionViewModel extends ChangeNotifier {
   final DesktopWorkspaceViewModel desktop;
   final TerminalService service;
   final LiveDocumentRepository documents;
-  final Terminal terminal = Terminal(maxLines: 10000);
+  final Terminal terminal = _WorkbenchTerminal();
   Directory? session;
   String? qaIdentity, error;
   String state = 'idle', format = 'xml';
@@ -677,6 +710,8 @@ QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원
     service.onOutput = null;
     service.onState = null;
     terminal.onOutput = null;
+    terminal.onResize = null;
+    terminal.dispose();
     super.dispose();
   }
 }

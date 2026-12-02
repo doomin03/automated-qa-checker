@@ -22,6 +22,25 @@ class RunViewModel extends ChangeNotifier {
   Map<String, dynamic>? capabilities;
   int _capabilityGeneration = 0;
   int _validationGeneration = 0;
+  void _clearEvidence() {
+    _result = null;
+    _reportDirectory = null;
+    _events.clear();
+    _images = const [];
+    _checks = const [];
+  }
+
+  void clearDocument() {
+    _validationGeneration++;
+    _prepared = null;
+    _validatedSource = null;
+    expansion = null;
+    _error = null;
+    _status = 'not_started';
+    _clearEvidence();
+    _notify();
+  }
+
   void invalidateValidation() {
     _validationGeneration++;
     _validatedSource = null;
@@ -161,11 +180,7 @@ class RunViewModel extends ChangeNotifier {
     _prepared = null;
     _validatedSource = null;
     _error = null;
-    _result = null;
-    _reportDirectory = null;
-    _events.clear();
-    _images = const [];
-    _checks = const [];
+    _clearEvidence();
     _status = 'validating';
     final generation = ++_validationGeneration;
     _notify();
@@ -208,10 +223,7 @@ class RunViewModel extends ChangeNotifier {
     _running = true;
     _status = 'starting';
     _error = null;
-    _result = null;
-    _events.clear();
-    _images = const [];
-    _checks = const [];
+    _clearEvidence();
     _notify();
     try {
       await for (final update in _repository.run(prepared)) {

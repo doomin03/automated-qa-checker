@@ -8,7 +8,7 @@
 ## 2. 실제 Desktop 작업 공간
 
 - [x] 2.1 프로젝트 → QA 목록 → 도킹 XML/Flow/속성/AI/결과 View를 구현하고 1440×900·1024×768 패널 접근/겹침 방지와 실제 View 탐색을 테스트한다.
-- [x] 2.2 선택 ID/revision·문서 정본·실행 snapshot을 연결하고 QA 전환/실행 중 편집 경계, 완료 후 다른 QA에서 원래 결과 소속 표시, 기존 Flow undo/실행 진행/PNG 표시 회귀를 검증한다.
+- [x] 2.2 선택 ID/revision·문서 정본·실행 snapshot을 연결하고 QA 전환/실행 중 편집 경계, QA별 최근 실행 보존과 결과 격리, 기존 Flow undo/실행 진행/PNG 표시 회귀를 검증한다.
 
 ## 3. AI CLI 작성과 승인
 

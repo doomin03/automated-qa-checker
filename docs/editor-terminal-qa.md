@@ -21,7 +21,20 @@
 | 요구 문구를 표시하는 로컬 웹 화면 | 통과 | `run_9950e6f5-f746-41d1-936a-b7f955b21d06` |
 | 표시 문구만 변경한 동일 화면 | 실패 | `run_a6307e57-0c00-41ea-9abe-501d827967ac` |
 
-두 PNG는 네이티브 통합 테스트의 실제 앱 화면이다. 이번 모델 호출은 PowerShell 안의 `codex exec`를 사용했다. Android 앱과 Appium을 사용한 검사 결과는 [Android 인수 기록](validation-android-inspector.md)에서 확인할 수 있다.
+위 두 PNG는 네이티브 통합 테스트의 실제 앱 화면이다. 이 예제는 PowerShell 안의 `codex exec`를 사용했다.
+
+### 에디터 안의 대화형 Codex
+
+**새 세션 → Codex**로 여는 대화형 CLI도 Windows에서 검증했다. 샘플 XML과 JSON에 각각 “마지막 단계 앞에 화면 캡처를 하나 추가해 줘”라는 같은 작업을 맡겼다. 두 세션 모두 프로젝트의 `QA-CONTEXT.md`, `PROJECT.md`, `QA-XML.md`와 세션용 `qa-authoring` 지침을 읽었다. 터미널에서 XML이나 JSON을 저장하면 Flow에 캡처 블록이 생겼다. 에디터에서 **저장 → 검증 → 실행**을 누른 뒤 정상 화면에서 통과하고 문구가 바뀐 화면에서 실패했다.
+
+![실제 Codex가 추가한 캡처 블록과 하단 터미널의 XML 변경 내용](images/editor-terminal-codex.png)
+
+| 작성 원문 | 정상 화면 실행 | 문구 변경 후 실행 |
+| --- | --- | --- |
+| XML | `run_aff0ce1d-b03f-4447-b983-d57961a76f73` · 통과 | `run_d230cc86-d032-48d4-a516-ba982de71dda` · 실패 |
+| JSON | `run_62754555-57f3-442f-bc34-77c814b69568` · 통과 | `run_26f8462b-902a-4dbf-a8de-79fb5c7c91d1` · 실패 |
+
+각 정상 실행에는 PNG 두 장, 각 실패 실행에는 한 장이 남았다. 새 QA를 열면 실행 패널과 Jira 초안은 해당 QA에 귀속된다. 이전 실행 ID와 보고서는 원래 QA의 프로젝트 홈에서 확인한다. 터미널에서 수정한 Android QA의 Appium 검증은 [Android 인수 기록](validation-android-inspector.md)에 있다.
 
 ## 재현
 
@@ -33,3 +46,10 @@ node scripts/flutter.mjs test integration_test/editor_terminal_qa_test.dart -d w
 ```
 
 각 실행은 `artifacts/editor-terminal/run-*/` 아래에 스크린샷, 모의 서비스 보고서 및 검증 요약을 기록한다. 엔진이 방문한 웹 대상은 이 테스트가 띄운 로컬 HTTP 서버다.
+
+대화형 Codex의 XML·JSON 인수는 아래 명령으로 재현한다. CLI 로그인과 모델 사용이 필요하다. 테스트는 이 실행의 샘플 폴더에만 적용하는 신뢰 설정으로 시작하고 사용자 설정 파일의 해시가 끝까지 같은지 확인한다. 결과·PNG는 `artifacts/terminal-readiness/native/run-*/`에 보관한다.
+
+```powershell
+$qaRepo = (Get-Location).Path
+node scripts/flutter.mjs test integration_test/terminal_ai_readiness_test.dart -d windows --no-pub --reporter expanded "--dart-define=QA_REPO=$qaRepo"
+```

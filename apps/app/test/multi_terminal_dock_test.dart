@@ -71,7 +71,13 @@ void main() {
     final before=tester.getSize(find.byKey(ValueKey('pane-${b.id}'))).height;
     final resizeFocus=Focus.of(tester.element(find.byKey(const Key('terminal-resize'))));
     resizeFocus.requestFocus();await tester.pump();
+    // Codex uses DEC synchronized output for a redraw. Resizing the visible
+    // pane during that redraw must finish it without re-entering Flutter layout.
+    b.terminal.write('\x1b[?2026h');
+    b.terminal.write('SYNCED-RESIZE\r\n' * 8);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(b.terminal.buffer.getText(), contains('SYNCED-RESIZE'));
     expect(tester.getSize(find.byKey(ValueKey('pane-${b.id}'))).height,greaterThan(before));
     for(final shape in [(const Size(1024,768),1.25),(const Size(800,600),1.5),(const Size(1280,500),1.0)]){
       tester.view.physicalSize=shape.$1;tester.platformDispatcher.textScaleFactorTestValue=shape.$2;

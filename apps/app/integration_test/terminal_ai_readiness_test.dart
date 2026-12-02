@@ -38,9 +38,7 @@ void main() {
     final out = await Directory('$root/artifacts/terminal-readiness/native')
         .create(recursive: true)
         .then((d) => d.createTemp('run-'));
-    final isolated = await Directory.systemTemp.createTemp(
-      'qa-interactive-acceptance-',
-    );
+    final isolated = await Directory('${out.path}/workspace').create();
     final config = File(
       '${Platform.environment['CODEX_HOME'] ?? '${Platform.environment['USERPROFILE']}/.codex'}/config.toml',
     );
@@ -95,6 +93,14 @@ void main() {
       image.dispose();
     }
 
+    Future<void> closeCompactResults() async {
+      final close = find.text('결과 닫기');
+      if (close.evaluate().isNotEmpty) {
+        await tester.tap(close);
+        await tester.pumpAndSettle();
+      }
+    }
+
     try {
       await tester.pumpWidget(
         AppProviders(
@@ -110,8 +116,11 @@ void main() {
         ),
       );
       await until(() => desktop.initialized);
-      await desktop.createProject('AI 실제 인수');
+      await desktop.createProject('AI 실제 인수', parent: isolated.path);
       await desktop.createQa('seed');
+      desktop.work.settings.update(
+        desktop.work.settings.value.copyWith(reportRoot: '${out.path}/reports'),
+      );
       final blueprint = jsonDecode(
         jsonEncode(desktop.contract!['example']),
       ) as Map<String, dynamic>;
@@ -145,7 +154,10 @@ void main() {
         await tester.pump();
         await pool.add(FixtureCodex(profile.executable), writer: true);
         final session = pool.selected;
-        await tester.tap(find.text('터미널 열기').first);
+        final openTerminal = find.text('터미널 열기');
+        if (openTerminal.evaluate().isNotEmpty) {
+          await tester.tap(openTerminal.first);
+        }
         await tester.pumpAndSettle();
         final receipt = <String, dynamic>{
           'format': format,
@@ -213,6 +225,8 @@ void main() {
           await tester.tap(find.text('작업실로'));
           await tester.pumpAndSettle();
         }
+        await tester.tap(find.widgetWithText(TextButton, '저장').first);
+        await until(() => !desktop.busy && !desktop.dirty);
         await tester.tap(find.byKey(const Key('workspace-validate')));
         await until(() => desktop.work.canUsePlan);
         receipt['snapshotHash'] =
@@ -224,6 +238,7 @@ void main() {
         );
         expect(desktop.work.run.result!['outcome'], 'passed');
         receipt['pass'] = desktop.work.run.reportDirectory;
+        await closeCompactResults();
         targetFails = true;
         await tester.tap(find.byKey(const Key('workspace-run')));
         await until(
@@ -234,6 +249,7 @@ void main() {
         );
         receipt['fail'] = desktop.work.run.reportDirectory;
         await shot('$format-result');
+        await closeCompactResults();
       }
       evidence['complete'] = true;
     } finally {
