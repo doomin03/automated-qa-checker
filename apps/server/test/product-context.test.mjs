@@ -1,3 +1,4 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,10 +18,9 @@ import { SuiteService } from '../dist/src/modules/suite/suite.service.js';
 import { configureApp } from '../dist/src/config/configure-app.js';
 
 test('product context, Suite pin restoration and project members preserve boundaries', { timeout: 90000 }, async t => {
-  const root = resolve('../..');
   const dataDir = await mkdtemp(join(tmpdir(), 'qa-product-context-'));
-  const cli = resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
-  const manifestPath = resolve(root, 'apps/app/assets/engine-runtime.json');
+  const cli = fixtureRuntime.engineCli;
+  const manifestPath = fixtureRuntime.engineManifest;
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const baseUsers = ['author', 'reviewer', 'tester', 'editor', 'viewer', 'admin', 'outsider', 'disabled'];
   const users = [...baseUsers, ...Array.from({ length: 101 }, (_, i) => `member${i}`)];

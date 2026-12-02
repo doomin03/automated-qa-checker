@@ -1,3 +1,4 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +20,7 @@ const identities = { users: [{ id: 'manager', token: managerToken, active: true 
 const capabilities = { platforms: ['web'], actions: ['launch', 'input', 'tap', 'assertText', 'screenshot'] };
 async function server(dataDir) {
   const app = await NestFactory.create(AppModule, { logger: false }); configureApp(app, () => {});
-  await app.get(PlatformService).start({ mode: 'test', dataDir, identities, engineCli: resolve(root,'.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'), engineManifest: resolve(root,'apps/app/assets/engine-runtime.json') });
+  await app.get(PlatformService).start({ mode: 'test', dataDir, identities, ...fixtureRuntime });
   const engine=app.get(EngineContractService); Object.assign(example.lease,{engineVersion:engine.version,engineContractVersion:engine.contractVersion,engineContractSha256:engine.contractSha256});
   const service = app.get(AgentService); service.start(); await app.listen(0, '127.0.0.1');
   const origin = await app.getUrl();

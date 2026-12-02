@@ -1,3 +1,4 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,8 +16,8 @@ import { EngineContractService, parseBounded } from '../dist/src/modules/platfor
 import { platformConfig } from '../dist/src/modules/platform/platform.config.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const cli = resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
-const manifest = resolve(root, 'apps/app/assets/engine-runtime.json');
+const cli = fixtureRuntime.engineCli;
+const manifest = fixtureRuntime.engineManifest;
 const tokens = Object.fromEntries(['author', 'reviewer', 'tester', 'viewer', 'outsider'].map(id => [id, `${id}-local-test-token-with-32-characters`]));
 const identities = {
   users: Object.entries(tokens).map(([id, token]) => ({ id, token, active: true })),
