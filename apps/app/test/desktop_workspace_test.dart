@@ -67,6 +67,7 @@ class FakeAuthor implements AiCliService {
 
 class WorkspaceEngine extends IncompleteService {
   late Map<String, dynamic> blueprint;
+  Completer<void>? finishRun;
   @override
   Future<PreparedScenario> prepare(
     EngineSettings settings,
@@ -94,9 +95,13 @@ class WorkspaceEngine extends IncompleteService {
   @override
   Stream<EngineUpdate> run(PreparedScenario scenario) async* {
     runs++;
+    await finishRun?.future;
+    yield EngineUpdate(event: {'type': 'run.started'});
     yield EngineUpdate(
+      reportDirectory: scenario.reportRoot,
       result: {
         'runId': 'fixture-run',
+        'attempt': 1,
         'outcome': 'passed',
         'unvisitedNodes': [],
         'artifacts': [],
@@ -208,7 +213,10 @@ void main() {
       blocks.setEnabled(false);
       await tester.pumpAndSettle();
       const valid = AiAnswer('candidate', '<candidate />', 'fixture');
-      Future<void> generate(AiAnswer answer, {void Function()? whilePending}) async {
+      Future<void> generate(
+        AiAnswer answer, {
+        void Function()? whilePending,
+      }) async {
         await tester.runAsync(() async {
           ai.pending = Completer<AiAnswer>();
           ai.started = Completer<void>();
@@ -219,12 +227,16 @@ void main() {
           await request;
         });
       }
+
       vm.ai.editRequest('add screenshot');
       final original = vm.work.source;
-      await generate(valid, whilePending: () {
-        vm.work.editor.edit('$original ');
-        vm.work.editor.edit(original);
-      });
+      await generate(
+        valid,
+        whilePending: () {
+          vm.work.editor.edit('$original ');
+          vm.work.editor.edit(original);
+        },
+      );
       await tester.pumpAndSettle();
       expect(vm.ai.status, 'stale');
       expect(vm.applyProposal(), isFalse);
@@ -268,7 +280,17 @@ void main() {
       vm.undoAi();
       expect(vm.work.source, '<later />');
       await vm.validate();
-      await tester.runAsync(vm.execute);
+      await tester.runAsync(() async {
+        final gate = engine.finishRun = Completer<void>();
+        final run = vm.execute();
+        vm.select(
+          vm.workspace.projectId,
+          vm.workspace.project!.documents.last.id,
+        );
+        expect(vm.workspace.qaId, qaA);
+        gate.complete();
+        await run;
+      });
       await tester.pumpAndSettle();
       blocks.compiledHash = vm.resultSnapshot;
       blocks.sourceMap = {
@@ -284,6 +306,13 @@ void main() {
         reason: 'a later direct run must not display the earlier composition file or focus button',
       );
       final owner = vm.resultOwner;
+      final completed = vm.work.run.result!;
+      expect(vm.jiraHandoff(completed), isNotNull);
+      expect(vm.workspace.qa!.lastRun!.runId, completed['runId']);
+      vm.select(vm.workspace.projectId, qaA);
+      expect(vm.work.run.result, same(completed));
+      expect(vm.resultOwner, owner);
+      expect(vm.work.run.events, isNotEmpty);
       vm.select(
         vm.workspace.projectId,
         vm.workspace.project!.documents.last.id,
@@ -296,8 +325,32 @@ void main() {
         isEmpty,
         reason: 'one-off request must not leak across QAs',
       );
-      expect(vm.resultOwner, owner);
+      expect(vm.resultOwner, isNull);
+      expect(vm.resultSnapshot, isNull);
+      expect(vm.jiraHandoff(completed), isNull);
+      expect(vm.work.run.result, isNull);
+      expect(vm.work.run.reportDirectory, isNull);
+      expect(vm.work.run.plan, isNull);
+      expect(vm.work.run.events, isEmpty);
+      expect(vm.work.run.images, isEmpty);
+      expect(vm.work.run.checks, isEmpty);
+      expect(vm.work.run.status, 'not_started');
+      final history = vm.workspace.project!.documents
+          .firstWhere((q) => q.id == qaA)
+          .lastRun!;
+      expect(history.runId, completed['runId']);
+      expect(history.reportDirectory, isNotEmpty);
+      expect(vm.workspace.qa!.lastRun, isNull);
       expect(engine.runs, 1);
+      await vm.validate();
+      await tester.runAsync(vm.execute);
+      expect(vm.work.run.result, isNotNull);
+      await tester.runAsync(() => vm.createQa('New QA'));
+      await waitFor(() => !blocks.busy);
+      blocks.setEnabled(false);
+      expect(vm.work.run.result, isNull);
+      expect(vm.resultOwner, isNull);
+      expect(vm.work.run.events, isEmpty);
       tester.view.physicalSize = const Size(1024, 768);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

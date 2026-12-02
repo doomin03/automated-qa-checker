@@ -44,8 +44,12 @@
 - **THEN** 원본 실패 단계·이유·이미지·수치를 보여 주며 이미지 미수집 또는 환경 오류를 성공이나 AI 분석으로 표시하지 않는다
 
 #### Scenario: Completed run retains its QA identity
-- **WHEN** 실행 완료 뒤 다른 QA로 이동하여 이전 결과를 연다
-- **THEN** 결과·이미지에 원래 프로젝트/QA와 실행 snapshot 소속을 표시하고 현재 QA의 실행 결과로 오인시키지 않는다
+- **WHEN** 실행 완료 뒤 다른 QA를 생성하거나 기존 QA 또는 프로젝트 홈으로 전환한다
+- **THEN** 현재 작업실의 실행 결과·이미지·이벤트·검증 계획·Jira의 소속 정보를 초기화하고, 원래 QA의 최근 실행 및 보고서 경로를 프로젝트 홈에 보존한다
+
+#### Scenario: Keep the current document's completed run
+- **WHEN** 실행이 끝난 같은 프로젝트·QA를 다시 선택한다
+- **THEN** 실행 결과와 증거, 원래 snapshot과 Jira 소속이 유지된다
 
 ### Requirement: Desktop runtime isolation
 새 앱은 검증된 alpha.8 실행 package와 manifest를 SHALL 함께 사용하고 기존 alpha.6 서버·Agent 설치와 이전 Release를 보존해야 한다. 서버와 실행 version이 다르면 공유 게시의 비호환을 명시하며 로컬 실행 결과를 바꾸지 않는다.

@@ -1,6 +1,6 @@
 # Tasks
 
-2026-11-13 readiness 구현과 alpha.10 portable 통합 Release 인수를 마쳤으며 이 change는 4/7 전체 조건 완료다. 기존 D08 구현·Release는 보존한다. 실제 Codex 복구 1회는 사용량 한도로 XML 원문 변경 없이 종료하여 2.1은 미완료다. Claude 미설치·실제 OS IME 인수도 구분해 남긴다. 전체 완료/자동 archive로 표시하지 않는다.
+2026-12-03 기준 7개 항목 중 5개를 인수했다. 11월에는 모델 사용량 한도로 중단됐던 Windows 대화형 Codex 검사를 XML과 JSON에서 다시 실행했다. Claude와 실제 Windows 한글 IME 인수는 남았다.
 
 ## 1. Preparation and implementation
 
@@ -9,7 +9,7 @@
 
 ## 2. Actual user-path acceptance
 
-- [ ] 2.1 Windows의 격리 세션에서 실제 Codex skill 발견/문맥 사용·XML 및 JSON 편집→GUI 자동 반영→명시 PASS/FAIL·PNG를 인수하고 자동 run0/충돌/stale 및 원 QA/hash 귀속을 기록한다.
+- [x] 2.1 Windows의 격리 세션에서 실제 Codex skill 발견/문맥 사용·XML 및 JSON 편집→GUI 자동 반영→명시 PASS/FAIL·PNG를 인수하고 자동 run0/충돌/stale 및 원 QA/hash 귀속을 기록한다. 두 형식 모두 실제 모델이 지침을 읽고 캡처 노드를 추가했다. 원문 변경 시 자동 실행 0건, 명시 실행 4건과 PNG 6장을 확인했다. 세션별 파일 SHA·실행 snapshot은 `artifacts/terminal-readiness/native/run-d898048a/verification.json`에 기록했다. 충돌·지연과 실행 귀속 회귀는 `terminal_workspace_test.dart`, `multi_terminal_test.dart`, `desktop_workspace_test.dart`에서 검증한다. [실제 화면과 재현](../../../docs/editor-terminal-qa.md)
 - [ ] 2.2 설치·인증 가능한 Claude 환경에서 동일 실제 편집 경로를 인수한다. 미설치/미인증/계정 부재이면 명시 제한으로 남기며 task 완료로 표시하지 않는다.
 - [ ] 2.3 800×600/text1.5의 setup 복구 접근 및 실제 Windows 한글 IME·붙여넣기·Ctrl+C/Delete focus 격리를 인수한다. fixture 키 이벤트와 OS IME 증거를 분리한다.
 

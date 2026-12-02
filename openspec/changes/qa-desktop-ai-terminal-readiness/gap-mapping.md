@@ -50,3 +50,5 @@ README는 최신을 project-home alpha.8, AGENTS와 system-design도 현재 Desk
 위 표는 11월12일 구현 전 조사 기록이다. 이후 `qa-desktop-ai-terminal-readiness`가 실행 파일 선택/기억/진단과 가이드 확인을 구현했고, `qa-desktop-portable-runtime`이 alpha.10/Node/Chromium 전체 배포 및 실제 상대경로 실행을 인수했다. 최신 근거는 `docs/validation-desktop-readiness-portable.md`다. 서버/Agent alpha.10은 별도 `qa-server-agent-alpha10-runtime` 소유이며, 개인 배정/Registry lifecycle은 별도 명세에 남는다.
 
 옛 interactive-terminal의 실제 AI XML/JSON 수정 및 한글 OS IME를 완료로 바꾸지 않는다. Codex 복구 시험은 사용량 제한으로 파일 수정 없이 종료했고 Claude는 미설치다. 문맥 파일 준비와 CLI 탐지·실제 skill 활용은 구분한다. 초기에 실패한 UI/packaging 기록은 원본으로 보존했고 후속 집중 복구 결과와 연결했다. 새로운 배포가 과거 부분 인수 change의 모든 조건을 소급 충족한다고 표시하지 않는다.
+
+2026-12-03 Windows에서 대화형 Codex가 두 세션의 작성 지침을 읽고 XML과 JSON을 직접 수정했다. 각각 GUI 반영 후 명시적으로 실행한 정상과 회귀를 구분해 2.1을 완료했다. [터미널 캡처와 실행 결과](../../../docs/editor-terminal-qa.md)

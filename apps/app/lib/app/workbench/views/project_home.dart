@@ -530,6 +530,10 @@ class ProjectHome extends StatelessWidget {
           Text('최근 수정  ${_date(q.updatedAt)}'),
           const SizedBox(height: 8),
           Text('최근 실행  ${_outcome(q.lastRun?.outcome)}'),
+          if (q.lastRun case final last?) ...[
+            SelectableText('실행 ID  ${last.runId}'),
+            SelectableText('보고서  ${last.reportDirectory}'),
+          ],
           const Divider(height: 30),
           if (r != null) ...[
             const Text('받은 원본', style: TextStyle(fontWeight: FontWeight.w600)),
