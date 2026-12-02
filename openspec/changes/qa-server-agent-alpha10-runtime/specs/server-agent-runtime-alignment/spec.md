@@ -34,6 +34,15 @@ Checker SHALL 별도 서버 manifest와 설치 경로에서 검증된 alpha.10 a
 - **WHEN** alpha.6 등록의 Agent가 alpha.10 runtime triple로 claim한다
 - **THEN** claim은 거부되며 기존 등록·작업·lease 이력은 보존된다
 
+### Requirement: Local project receipt uses the published engine example
+
+Checker SHALL 고정한 엔진의 예제 XML을 로컬 프로젝트에서 검수·게시해 Desktop 수신 경로로 전달할 수 있게 한다.
+
+#### Scenario: Hand off a published XML from the local registry
+
+- **WHEN** 로컬 수신 연습을 준비하고 테스터가 게시된 공식 XML을 데스크톱의 로컬 프로젝트에 받는다
+- **THEN** 서로 다른 작성·검수 계정으로 게시한 버전 ID와 해시가 유지되고 테스터의 고정 버전 및 저장된 원문 SHA가 일치한다. 같은 연습 버전을 다시 준비해도 기존 게시본을 재사용한다.
+
 ### Requirement: Real Suite scheduling and cancellation preserve status axes
 
 Checker SHALL 새 runtime의 실제 Agent를 통해 Suite 순차 실행과 예약 발생 및 취소를 검증하고 실행 결과·lease·예약·전송/증거·업무 상태를 혼합하지 않아야 한다.

@@ -1,6 +1,6 @@
 # 프로젝트 사용자 영속 관리
 
-`qa-persistent-project-administration`은 A07의 서버 API와 저장 기반을 제공한다. A07 웹 관리 화면은 아직 구현하지 않았으며, 현재 웹에서 사용자 생성·권한 편집이 가능하다는 의미가 아니다. Engine 실행 계약과 판정, 기존 게시 원본은 변경하지 않는다.
+`qa-persistent-project-administration`은 A07의 서버 API와 저장 기반을 제공한다. W3 웹에서는 프로젝트의 구성원을 조회하고 managed 모드에서 역할을 변경할 수 있다. 신규 사용자 생성과 계정 활성 상태 변경은 관리 API에서 제공한다. [프로젝트 사용자 관리 화면](../project-member-web.md)
 
 ## 저장 모드와 전환
 

@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
 import {PlatformClient} from '../packages/api-client/dist/platform-client.js';
+import {runtimePaths} from '../apps/server/scripts/server-runtime.mjs';
 
 test('actual web Registry publishing and cursor progress replay consume Desktop evidence', {timeout:120000},async t=>{
  const metadata=JSON.parse(await readFile('artifacts/flutter-shared/verification.json'));
@@ -15,7 +16,10 @@ test('actual web Registry publishing and cursor progress replay consume Desktop 
  const data=await mkdtemp(join(tmpdir(),'qa-shared-ui-')),port=4324,webOrigin=`http://127.0.0.1:${port}`;
  const ids=['author','reviewer','tester','viewer'],tokens=Object.fromEntries(ids.map(id=>[id,randomUUID()+randomUUID()]));
  const identities={users:ids.map(id=>({id,token:tokens[id],active:true})),projects:[{id:'demo',name:'Demo'}],memberships:ids.map(id=>({userId:id,projectId:'demo',role:id==='tester'?'qa_tester':id==='viewer'?'viewer':'qa_manager'}))};
- const api=spawn(process.execPath,[resolve('apps/server/dist/src/main.js')],{windowsHide:true,stdio:'pipe',env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'0',QA_AUTH_MODE:'test',QA_DATA_DIR:data,QA_ENGINE_CLI:resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),QA_ENGINE_MANIFEST:resolve('apps/app/assets/engine-runtime.json'),QA_LOCAL_IDENTITIES_JSON:JSON.stringify(identities),CORS_ORIGINS:webOrigin}});
+ const runtime = process.env.QA_ENGINE_CLI || process.env.QA_ENGINE_MANIFEST
+   ? runtimePaths()
+   : {engineCli:resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),engineManifest:resolve('apps/app/assets/engine-runtime.json')};
+ const api=spawn(process.execPath,[resolve('apps/server/dist/src/main.js')],{windowsHide:true,stdio:'pipe',env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'0',QA_AUTH_MODE:'test',QA_DATA_DIR:data,QA_ENGINE_CLI:runtime.engineCli,QA_ENGINE_MANIFEST:runtime.engineManifest,QA_LOCAL_IDENTITIES_JSON:JSON.stringify(identities),CORS_ORIGINS:webOrigin}});
  t.after(()=>api.kill());let output='';api.stdout.on('data',c=>output+=c);api.stderr.resume();let origin;
  for(let i=0;i<100;i++){const line=output.split('\n').find(l=>l.startsWith('{"event":"listening"'));if(line){origin=JSON.parse(line).url;break;}await new Promise(r=>setTimeout(r,100));}assert(origin,'Nest startup');
  const vite=spawn(process.execPath,[resolve('apps/web/node_modules/vite/bin/vite.js'),'preview','--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:resolve('apps/web'),windowsHide:true,stdio:'ignore'});t.after(()=>vite.kill());

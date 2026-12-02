@@ -18,3 +18,4 @@
 
 - [x] 3.1 기존 서버·contract/schema·repository 회귀와 legacy 파일/SDK 불변 hash를 확인한다.
 - [x] 3.2 실행 절차·legacy/current 차이·실제 인수와 외부 미인수 범위를 기록하고 앱 담당자에게 최종 공유 가능 상태를 인계한다.
+- [x] 3.3 2026-12-03 로컬 수신 연습. 공식 alpha.10 패키지 167개 파일을 검증해 설치하고 샘플 1.0.0을 게시했다. 준비 재실행에서 같은 버전 ID·SHA를 확인했고 W2의 `local_registry_receive_test.dart`에서 실제 홈 수신·서버 pin·로컬 XML SHA 일치를 확인했다. [재현 안내](../../../docs/server-runtime-alpha10.md)

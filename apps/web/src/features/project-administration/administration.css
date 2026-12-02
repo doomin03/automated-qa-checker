@@ -1,0 +1,15 @@
+.project-admin { border-block: 1px solid var(--line); margin-block: 1rem; padding-block: .75rem; }
+.project-admin > button { color: var(--accent); font-weight: 650; }
+.admin-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem 1rem; margin-block: .8rem; }
+.admin-tools span, .admin-members small { color: var(--muted); }
+.admin-members { max-width: 100%; overflow: auto; }
+.admin-members table { width: 100%; border-collapse: collapse; }
+.admin-members caption { text-align: left; font-weight: 650; }
+.admin-members th, .admin-members td { text-align: left; padding: .4rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.admin-members thead { background: #eff5f4; }
+.admin-members small { display: block; font-weight: 400; }
+.admin-edit { padding: 1rem; margin-block: 1rem; border: 1px solid var(--line); border-radius: .5rem; }
+.admin-edit h4 { margin: 0; }
+@media (max-width: 500px) {
+  .admin-members th, .admin-members td { padding: .25rem; font-size: .85rem; }
+}

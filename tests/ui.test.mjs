@@ -56,7 +56,8 @@ test('Blueprint browser import, real failure replay, validation and live-file up
  const download=await downloaded;
  await mkdir('artifacts',{recursive:true});
  const path=resolve('artifacts/browser-export.xml');await download.saveAs(path);
- const imported=spawnSync(process.execPath,[resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),'import',path],{encoding:'utf8',windowsHide:true});
+ const engineCli=process.env.QA_ENGINE_CLI ?? resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
+ const imported=spawnSync(process.execPath,[engineCli,'import',path],{encoding:'utf8',windowsHide:true});
  // Preserve the published file extension when handing the download to the CLI.
  assert.equal(imported.status,0,imported.stdout+imported.stderr);
  assert.deepEqual(JSON.parse(imported.stdout),edited);

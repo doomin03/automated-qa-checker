@@ -41,7 +41,7 @@ PowerShell/cmd 실제 실행, Codex help 준비 확인과 Codex TUI 시작/실�
 
 ## 최종 통합 결과
 
-`native-2.json`은 실제 exit0다. [최종 verification](../artifacts/multi-terminal/native/run-b2dc5845/verification.json)에 8캡처, 소유 HWND/client 크기와 MediaQuery 1440/1024/800/DPR1.5, 두 PID·사본·명령이 만든 파일, 포인터 크기 변경·확대 후 원래 높이 복원을 기록했다. 공개 template PASS와 두 동일 파일 블록을 합성한 PASS/FAIL/cancel의 네 run을 인수했고 관리자가 원본 events/result/sourceMap/PNG bytes·hash를 독립 대조했다. Codex는 업데이트 선택 TUI 시작까지만 확인하고 입력·설치 변경·모델 요청 없이 종료했다. 이후 dialog 간격12/제목·안내 문구와 braces lint 정합만 변경했으며 해당 폼 회귀에서 확인했다. native 전체를 다시 실행하지 않았다.
+`native-2.json`은 실제 exit0다. 최종 verification (`../artifacts/multi-terminal/native/run-b2dc5845/verification.json`)에 8캡처, 소유 HWND/client 크기와 MediaQuery 1440/1024/800/DPR1.5, 두 PID·사본·명령이 만든 파일, 포인터 크기 변경·확대 후 원래 높이 복원을 기록했다. 공개 template PASS와 두 동일 파일 블록을 합성한 PASS/FAIL/cancel의 네 run을 인수했고 관리자가 원본 events/result/sourceMap/PNG bytes·hash를 독립 대조했다. Codex는 업데이트 선택 TUI 시작까지만 확인하고 입력·설치 변경·모델 요청 없이 종료했다. 이후 dialog 간격12/제목·안내 문구와 braces lint 정합만 변경했으며 해당 폼 회귀에서 확인했다. native 전체를 다시 실행하지 않았다.
 
 `app-tests-final.json`은 **77 PASS / 3 실패 / 1 조건부 skip, exit1**이며 실패 이력을 보존한다. 첫 두 실패는 단일 터미널의 옛 key/무세션 fixture와 manual coordinator fixture의 실제 CLI preview가 fake time에서 시작된 pending timer였다. 전자는 실제 fake session+세션별 key를 준비하고 controller/scroll/focus assertions를 유지했다. 후자는 명시 검증 fixture에 preview dependency를 분리하여 실제 IO를 제거했다. timer 무시/Zone.root 변경이나 제품 source 변경은 하지 않았다.
 

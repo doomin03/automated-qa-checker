@@ -1,6 +1,6 @@
 # A07 서버·계약 인수
 
-변경: `qa-persistent-project-administration`. 저장소 기준은 main `3e73cd1f14b0aab658748e9c9b5c1be4a87794ad`이며 기존 앱·Engine 소비·문서의 working tree 변경을 보존했다. 이번 범위는 서버와 생성 SDK다. A07 웹 관리 화면은 후속 구현이며 현재 제공하지 않는다.
+변경: `qa-persistent-project-administration`. 저장소 기준은 main `3e73cd1f14b0aab658748e9c9b5c1be4a87794ad`이며 기존 앱·Engine 소비·문서의 working tree 변경을 보존했다. 이번 범위는 서버와 생성 SDK다. 당시 인수 이후 추가한 A07 사용자 목록·역할 변경 화면은 [웹 사용 및 검증 안내](project-member-web.md)에서 다룬다.
 
 ## 실제 검증
 

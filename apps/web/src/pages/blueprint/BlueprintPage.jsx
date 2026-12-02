@@ -3,6 +3,7 @@ import {engineContract} from '@automated-qa-checker/contract';
 import {readBlueprint,readEvents,replay,layout,exportBlueprintXml} from '../../entities/blueprint/index.js';
 import {ServerConnection} from '../../features/server-connection/index.js';
 import {SharedScenarios} from '../../features/shared-scenarios/index.js';
+import {ProjectAdministration} from '../../features/project-administration/index.js';
 import {Blueprint} from '../../widgets/blueprint/index.js';
 const initial=JSON.stringify(engineContract.example,null,2);
 export function BlueprintPage({section='blueprint'}) {
@@ -48,27 +49,38 @@ export function BlueprintPage({section='blueprint'}) {
   try{const fetchText=async path=>{const response=await fetch(path,{signal:controller.signal});if(!response.ok)throw new Error('예제 파일을 읽을 수 없습니다.');return response.text();};const [source,eventText]=await Promise.all([fetchText('/demo/blueprint.json'),fetchText('/demo/events.jsonl')]);if(!current(token))return;const b=readBlueprint(source),parsed=await readEvents(eventText,b);if(!current(token))return;apply(source);setEvents(parsed);setCursor(parsed.length);setNotice('실제 Playwright 실행에서 생성한 실패 기록을 불러왔습니다.');}catch(e){if(current(token))throw e;}finally{controllers.current.delete(controller);}
  }
  const node=blueprint.flow.nodes.find(n=>n.id===selected);
+ const sharedFirst=section==='shared';
+ const registry=<section id="shared-scenarios" className="panel"><SharedScenarios renderAdministration={props=><ProjectAdministration {...props}/>} sourceXml={()=>exportBlueprintXml(readBlueprint(text))} onRemote={(b,ev)=>{invalidate();handle.current=null;setFollowing(false);setPlaying(false);setBlueprint(b);setText(JSON.stringify(b,null,2));setEvents(ev);setCursor(ev.length);setSelected(b.flow.entryNode);setNotice('서버에서 받은 실행 기록을 불러왔습니다.');}}/></section>;
  return <main>
-  <header><h1>{section==='shared'?'Automated QA · 공용 시나리오':'Automated QA · Blueprint'}</h1><p>공용·사용자 테스트를 편집하고 Flutter에 XML로 전달합니다. 실제 실행 기록을 노드별로 확인합니다. 엔진 {engineContract.engineVersion}</p>{section==='shared'&&<a href="#shared-scenarios">공용 시나리오·Suite·예약 입력으로 이동</a>}</header>
-  <section className="toolbar" aria-label="파일 작업">
+  <header className="page-head"><div><h1>{sharedFirst?'Automated QA · 공용 시나리오':'Automated QA · Blueprint'}</h1><p>{sharedFirst?'프로젝트에 게시된 QA와 Suite를 조회하고 데스크톱에서 받을 버전을 확인합니다.':'테스트 원문을 편집하고 실행 기록에서 실패한 단계를 확인합니다.'}</p></div><a href="#handoff">데스크톱으로 받는 방법</a></header>
+  {sharedFirst&&registry}
+  <section className="panel" aria-label="실행 기록">
+  <div className="section-head"><h2>실행 기록</h2><span>엔진 {engineContract.engineVersion}</span></div>
+  <div className="toolbar" aria-label="파일 작업">
    <label className="button">Blueprint JSON 가져오기<input data-testid="blueprint-file" type="file" accept=".json" onChange={e=>{const f=e.target.files[0];if(f)guard(()=>readFile(f,'blueprint'));e.target.value='';}}/></label>
    <label className="button">이벤트 JSONL 불러오기<input data-testid="events-file" type="file" accept=".jsonl" onChange={e=>{const f=e.target.files[0];if(f)guard(()=>readFile(f,'events'));e.target.value='';}}/></label>
    <button onClick={()=>guard(sample)}>실제 실패 기록 예제</button>
    <button onClick={()=>guard(follow)} disabled={following}>이벤트 파일 따라가기</button>
    {following&&<button onClick={()=>setFollowing(false)}>따라가기 중지</button>}
-  </section>
+  </div>
   {error&&<p role="alert" className="error">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
-  <section className="summary"><strong data-testid="run-outcome">{state.outcome}</strong><span>방문 완료 {state.completed} / 전체 {blueprint.flow.nodes.length}</span><span>이벤트 {cursor} / {events.length}</span>{following&&<span>파일 변경 확인 중</span>}</section>
+  <section className="summary"><strong data-testid="run-outcome" data-outcome={state.outcome}>{state.outcome}</strong><span>방문 완료 {state.completed} / 전체 {blueprint.flow.nodes.length}</span><span>이벤트 {cursor} / {events.length}</span>{following&&<span>파일 변경 확인 중</span>}</section>
   <div className="toolbar"><button disabled={!events.length||following} onClick={()=>{setCursor(0);setPlaying(true);}}>처음부터 재생</button><button onClick={()=>setPlaying(false)} disabled={!playing}>일시정지</button><input aria-label="이벤트 재생 위치" type="range" min="0" max={events.length} value={cursor} disabled={following} onChange={e=>{setPlaying(false);setCursor(Number(e.target.value));}}/></div>
   <Blueprint blueprint={blueprint} graph={graph} states={state.states} selected={selected} onSelect={setSelected}/>
+  </section>
   <div className="columns">
    <section><h2>선택한 노드: {node?.id}</h2><pre>{JSON.stringify(node,null,2)}</pre>{state.failure&&<><h3>실패 원인</h3><pre data-testid="failure">{JSON.stringify(state.failure,null,2)}</pre></>}<h3>실행 이벤트</h3><ol className="events">{events.slice(0,cursor).map(e=><li key={e.sequence}>{e.sequence} · {e.type} · {e.nodeId||'run'} {e.outcome||''}</li>)}</ol></section>
    <section><h2>Flow JSON</h2><textarea aria-label="Blueprint JSON 편집" value={text} onChange={e=>{invalidate();setText(e.target.value);}} spellCheck="false"/><div className="toolbar"><button onClick={()=>guard(()=>apply(text))}>검사 후 화면에 적용</button><button onClick={()=>guard(()=>download())}>JSON 내보내기</button><button onClick={()=>guard(()=>download('xml'))}>Flutter용 XML 내보내기</button></div></section>
   </div>
-  <section><h2>웹에서 Flutter로 테스트 전달</h2><ol><li>공용 예제 또는 사용자 JSON을 가져와 수정하고 XML로 내려받습니다.</li><li>Flutter Desktop에서 XML 파일을 열거나 직접 XML을 붙여넣고 검증·계획을 확인합니다.</li><li>Flutter에서 실행을 눌러 실제 테스트를 시작합니다. 가져오기와 검증만으로 실행하지 않습니다.</li><li>실행 폴더의 blueprint.json과 events.jsonl을 웹에서 불러오거나 파일 따라가기로 진행을 확인합니다.</li></ol><p>파일 전달 또는 공용 Registry를 사용합니다. Flutter에서 블록·반복·XML을 작성하고 명시 실행하면 선택한 서버에 진행을 게시할 수 있습니다. 고정 엔진은 Playwright와 Appium adapter를 제공하며 실제 모바일 기기 인수·조직 로그인·예약은 별도입니다.</p></section>
+  <section className="panel" id="handoff"><h2>데스크톱으로 받는 방법</h2>
+   <div className="delivery-options">
+    <div><h3>XML 파일로 전달</h3><p>Flow JSON에서 <strong>Flutter용 XML 내보내기</strong>를 누릅니다. 데스크톱에서 대상 프로젝트의 QA 작업실을 열고 <strong>XML 직접 열기</strong>로 파일을 불러온 뒤 저장하세요.</p></div>
+    <div><h3>서버 게시본 받기</h3><p>데스크톱의 <strong>서버에서 받기</strong>에서 연결할 서버 프로젝트와 게시 버전을 고릅니다. 대상 로컬 프로젝트를 선택하면 서버 버전과 연결된 QA 사본을 보관할 수 있습니다.</p></div>
+   </div>
+  </section>
   <ServerConnection/>
-  <section id="shared-scenarios"><SharedScenarios sourceXml={()=>exportBlueprintXml(readBlueprint(text))} onRemote={(b,ev)=>{invalidate();handle.current=null;setFollowing(false);setPlaying(false);setBlueprint(b);setText(JSON.stringify(b,null,2));setEvents(ev);setCursor(ev.length);setSelected(b.flow.entryNode);setNotice('서버에 게시된 실제 실행 snapshot과 진행입니다. 외부 실행의 신뢰·실기기 검증 보증은 별도입니다.');}}/></section>
+  {!sharedFirst&&registry}
  </main>;
 }
 

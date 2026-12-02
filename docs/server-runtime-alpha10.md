@@ -20,6 +20,21 @@ node .local/engine-server-alpha10/node_modules/playwright/cli.js install chromiu
 
 ## 사용자 서버 연결
 
+### 로컬 QA 수신 연습
+
+W3의 승인된 엔진 설치, 서버·SDK의 빌드와 로컬 identity 파일이 준비되면 아래 두 명령을 W3 Checker 루트에서 Node 24.18.0으로 실행한다. 처음 설정하는 PC에서는 먼저 `node apps/server/scripts/local-identities.mjs`로 역할별 연습용 계정을 생성한다.
+
+```powershell
+node apps/server/scripts/local-registry-demo.mjs --prepare
+node apps/server/scripts/local-registry-demo.mjs
+```
+
+첫 명령은 임시 포트에서 로컬 서버를 시작해 엔진 패키지의 공식 XML로 초안을 만들고, 별도 검수 계정으로 승인한 뒤 `demo / manual-receive-example / 1.0.0`을 게시한다. 같은 버전이 있으면 XML과 SHA를 대조한다. 두 번째 명령이 실행 중이면 W2의 **서버에서 받기**에서 `http://127.0.0.1:4319`에 연결할 수 있다. 개발 연결의 tester 토큰은 W3의 `.local/platform-identities.json`에서 가져온다. UI에서 프로젝트 **demo**와 게시 버전을 선택하고 로컬 프로젝트 폴더의 저장 위치를 확인한다. 이 예제는 XML 전달·사본 관리용이며 QA 대상 웹 앱은 따로 준비한다.
+
+이 두 명령은 루프백과 `.local/platform-alpha10-data`의 연습 DB를 사용한다. 권한은 provisioned 구성으로 유지하며 사용자 관리 웹에서는 읽기 전용으로 표시한다. Managed 역할 변경은 `node --test tests/administration-ui.test.mjs`의 별도 임시 DB에서 시험할 수 있다. 사용자 웹도 열려면 W3의 다른 터미널에서 `node apps/web/scripts/serve.mjs`를 실행해 `http://127.0.0.1:4318/qa/shared`로 접속한다.
+
+### 직접 환경을 설정해 시작하기
+
 기존 [로컬 서버 identity 준비](local-demo.md)를 따르되 새 DB와 새 runtime 경로를 사용한다. identity 파일을 출력하지 않는다. 이 예시는 로컬 개발용이며 운영 인증 설정을 바꾸지 않는다.
 
 ```powershell

@@ -26,5 +26,17 @@ test('production route/404 and development StrictMode route/observer/stale I/O l
  }
  assert(samples.every(s=>s.intervals===baselineResources.intervals&&s.popstate===baselineResources.popstate));assert.equal(baselineResources.popstate,1);assert.deepEqual(errors,[]);
  await page.goto('http://127.0.0.1:4334/qa/shared');await page.getByRole('heading',{name:'Automated QA · 공용 시나리오',exact:true}).waitFor();await page.reload();await page.getByRole('heading',{name:'Automated QA · 공용 시나리오',exact:true}).waitFor();
+ await page.setViewportSize({width:385,height:800});
+ assert.equal(await page.locator('nav [aria-current="page"]').textContent(),'공용 시나리오·실행');
+ assert.equal(await page.locator('main > section').first().getAttribute('id'),'shared-scenarios');
+ await page.getByRole('link',{name:'데스크톱으로 받는 방법'}).click();
+ await page.getByRole('heading',{name:'XML 파일로 전달'}).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+ await page.getByRole('link',{name:'XML·Blueprint',exact:true}).click();
+ const receiveXml=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Flutter용 XML 내보내기'}).click();
+ const xml=await receiveXml;
+ assert.match(xml.suggestedFilename(),/\.qa\.xml$/);
+ assert.match(await readFile(await xml.path(),'utf8'),/<blueprint\b/);
  await mkdir('artifacts',{recursive:true});await writeFile('artifacts/web-route-verification.json',JSON.stringify({http,strictModeDevelopment:true,staleFetchPreserved:true,staleFilePreserved:true,baselineResources,routeResourceSamples:samples,productionRefresh:true},null,2));
 });

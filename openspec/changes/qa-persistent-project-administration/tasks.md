@@ -1,6 +1,6 @@
 # Tasks
 
-관리 검토·strict 후 apply 및 실제 인수를 완료했다. 근거는 docs/validation-project-administration.md와 artifacts/administration/이다. A07 웹 화면은 별도 후속 범위다.
+관리 검토·strict 후 apply 및 실제 인수를 완료했다. 근거는 docs/validation-project-administration.md와 artifacts/administration/이다. A07 웹 화면은 [별도 변경](../qa-project-member-web/proposal.md)에서 추적한다.
 
 ## 1. Contract and storage
 
