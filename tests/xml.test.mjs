@@ -4,7 +4,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {exportBlueprintXml} from '../apps/web/src/entities/blueprint/xml.mjs';
-const cli=resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
+const cli=process.env.QA_ENGINE_CLI ?? resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
 test('edited web XML roundtrips through installed public engine and matches official export',async()=>{
  const b=JSON.parse(await readFile('apps/web/public/demo/blueprint.json','utf8'));
  b.name='사용자 <이름> " & ]]>\n';

@@ -1,10 +1,11 @@
+import { fixtureRuntime } from './runtime-fixture.mjs';
 import 'reflect-metadata';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {generateKeyPair,exportJWK,SignJWT} from 'jose';
 import {NestFactory} from '@nestjs/core';
@@ -33,8 +34,8 @@ test('actual OIDC provider signature/state/session and Desktop one-use exchange'
  }catch{res.writeHead(500);res.end('{}');}});
  await new Promise(r=>provider.listen(0,'127.0.0.1',r));issuer=`http://127.0.0.1:${provider.address().port}`;t.after(()=>provider.close());
  class TestRoot{}Module({imports:[AppModule,AuthModule]})(TestRoot);const app=await NestFactory.create(TestRoot,{logger:false});configureApp(app,()=>{});t.after(()=>app.close());
- const root=resolve('../..'),dataDir=await mkdtemp(join(tmpdir(),'qa-auth-'));
- await app.get(PlatformService).start({mode:'test',dataDir,engineCli:resolve(root,'.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),engineManifest:resolve(root,'apps/app/assets/engine-runtime.json'),identities:{users:[{id:'registered',token:randomBytes(32).toString('base64url'),active:true}],projects:[{id:'demo',name:'Demo'}],memberships:[{userId:'registered',projectId:'demo',role:'qa_tester'}]}});
+ const dataDir=await mkdtemp(join(tmpdir(),'qa-auth-'));
+ await app.get(PlatformService).start({mode:'test',dataDir,...fixtureRuntime,identities:{users:[{id:'registered',token:randomBytes(32).toString('base64url'),active:true}],projects:[{id:'demo',name:'Demo'}],memberships:[{userId:'registered',projectId:'demo',role:'qa_tester'}]}});
  await app.listen(0,'127.0.0.1');const origin=await app.getUrl(),webOrigin='http://127.0.0.1:4318',auth=app.get(AuthService),repo=app.get(AuthRepository).platform;
  const env={QA_AUTH_MODE:'oidc-test',NODE_ENV:'test',QA_OIDC_TEST_ISSUER:issuer,QA_OIDC_CLIENT_ID:'test-client',QA_OIDC_CLIENT_SECRET:'fixture-client-secret',QA_OIDC_CALLBACK_URL:`${origin}/api/v1/auth/callback`,QA_OIDC_WEB_ORIGIN:webOrigin,QA_OIDC_ALLOWED_WORKSPACES:'TDEMO',QA_OIDC_BINDINGS_JSON:JSON.stringify([{subject:'UDEMO',workspace:'TDEMO',userId:'registered'}])};auth.start(authConfig(env));
  app.get(PlatformService).registerIdentityResolver?.(auth.resolveIdentity.bind(auth));
