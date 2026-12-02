@@ -14,6 +14,10 @@
 - **WHEN** 사용자가 웹의 공용 XML을 내려받아 Desktop에서 연다
 - **THEN** 시나리오를 편집할 수 있고 가져오기만으로 테스트를 실행하지 않는다
 
+#### Scenario: Choose a delivery route
+- **WHEN** 사용자가 공용 시나리오 화면을 연다
+- **THEN** 게시본을 조회하는 서버 연결 폼을 먼저 제공하고, 로컬 XML 파일 전달과 게시 버전 수신의 차이를 안내한다
+
 ### Requirement: User authored XML
 
 Desktop SHALL 사용자 지정 XML 전체를 붙여넣고 편집·저장할 수 있게 한다. 실행 스키마와 계획 검증은 고정된 엔진 계약을 이용하며 임의 스크립트 실행을 제공하지 않는다.

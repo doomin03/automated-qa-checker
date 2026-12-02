@@ -18,7 +18,7 @@
 
 [Desktop Blueprint 목업](design/mockups/desktop/blueprint-workspace/index.html)은 프로젝트 → QA 목록 → 노드 작업 공간과 AI 변경 제안 검토를 보여줍니다. [화면 캡처·검토 안내](design/mockups/desktop/README.md)에서 새 시안과 보존한 이전 시안을 확인할 수 있습니다. AI 연결·실행은 예시 데이터 시연이며, HTML은 여전히 별도 시연입니다. 실제 Flutter에는 프로젝트/QA 저장과 Codex 후보 생성·검토·명시 적용을 별도로 구현했습니다.
 
-Flutter 테스트 개발·실행 앱, React 사용자 공용 시나리오·진행 웹, 공통 Nest 서버의 pnpm/Turbo 모노레포다. 관리 기능은 권한별 업무로 구분한다. XML·블록 편집과 alpha.10 실행, Registry·Suite 공유, 웹 진행·증거, 조직 인증·업무·비교, 영속 서버 및 독립 Agent·예약을 구현했다. [현재 runtime 통합 인수](docs/validation-server-runtime-alpha10.md)와 [A07 서버 인수](docs/validation-project-administration.md)를 따른다. A07 관리 웹 화면은 아직 별도 구현 대상이다.
+Flutter 테스트 개발·실행 앱, React 사용자 공용 시나리오·진행 웹, 공통 Nest 서버의 pnpm/Turbo 모노레포다. 관리 기능은 권한별 업무로 구분한다. XML·블록 편집과 alpha.10 실행, Registry·Suite 공유, 웹 진행·증거, 조직 인증·업무·비교, 영속 서버 및 독립 Agent·예약을 구현했다. [현재 runtime 통합 인수](docs/validation-server-runtime-alpha10.md)와 [A07 서버 인수](docs/validation-project-administration.md)를 따른다. [프로젝트 사용자 관리 웹](docs/project-member-web.md)에서 권한별 구성원 조회와 역할 변경을 제공한다.
 
 사용자가 전달한 모노레포 OpenSpec은 [이관 proposal](openspec/changes/refactor-server-web-app-monorepo/proposal.md), [설계](openspec/changes/refactor-server-web-app-monorepo/design.md), [원본 대응·소유권](openspec/changes/refactor-server-web-app-monorepo/integration.md)에 있다. 원본을 보존해 QA에 맞게 이관하고 검증된 명세에 따라 구현한다. [모노레포 정책](docs/architecture/monorepo-policy.md)은 현재 구현된 부분과 목표를 구분한다.
 

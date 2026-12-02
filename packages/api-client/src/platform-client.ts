@@ -1,4 +1,4 @@
-import { Configuration, PlatformApi, WorkflowApi, SuiteApi, SchedulerApi, ApiErrorResponseFromJSON, type EventsResponse, type RunResponse, type WorkInput, type SuiteDraftInput, type ExecutionInput, type ScheduleInput, type OperatorRecoveryInput } from './generated/index.js';
+import { AdministrationApi, Configuration, PlatformApi, WorkflowApi, SuiteApi, SchedulerApi, ApiErrorResponseFromJSON, type ManagedMembershipUpdate, type EventsResponse, type RunResponse, type WorkInput, type SuiteDraftInput, type ExecutionInput, type ScheduleInput, type OperatorRecoveryInput } from './generated/index.js';
 import { responseOperations } from './generated/contract-schema.js';
 import { apiOrigin, ApiFailure, TransportFailure } from './health-client.js';
 import { validateModel, ContractFailure } from './schema-validation.js';
@@ -43,6 +43,7 @@ export class JsonTransport {
 
 export class PlatformClient {
   private readonly api: PlatformApi;
+  private readonly administration: AdministrationApi;
   private readonly workflow: WorkflowApi;
   private readonly suiteApi: SuiteApi;
   private readonly scheduler: SchedulerApi;
@@ -50,6 +51,7 @@ export class PlatformClient {
   constructor(origin: string, token: string, options: ClientOptions = {}) {
     this.transport = new JsonTransport(origin, token, options);
     this.api = new PlatformApi(this.transport.configuration);
+    this.administration = new AdministrationApi(this.transport.configuration);
     this.workflow = new WorkflowApi(this.transport.configuration);
     this.suiteApi = new SuiteApi(this.transport.configuration);
     this.scheduler = new SchedulerApi(this.transport.configuration);
@@ -67,6 +69,11 @@ export class PlatformClient {
   projects(query: Pagination = {}, options: RequestOptions = {}) { return this.call(api => api.listProjects(query, options)); }
   context(projectId: string, options: RequestOptions = {}) { return this.call(api => api.getProjectContext({ projectId }, options)); }
   members(projectId: string, query: Pagination = {}, options: RequestOptions = {}) { return this.call(api => api.listProjectMembers({ projectId, ...query }, options)); }
+  administrationStatus(projectId: string, options: RequestOptions = {}) { return this.call(() => this.administration.getAdministrationStatus({ projectId }, options)); }
+  managedUsers(projectId: string, query: Pagination = {}, options: RequestOptions = {}) { return this.call(() => this.administration.listManagedProjectUsers({ projectId, ...query }, options)); }
+  updateMemberRole(projectId: string, userId: string, managedMembershipUpdate: ManagedMembershipUpdate, options: RequestOptions = {}) {
+    return this.call(() => this.administration.updateManagedMembership({ projectId, userId, managedMembershipUpdate }, options));
+  }
   suitePins(projectId: string, query: Pagination = {}, options: RequestOptions = {}) { return this.call(() => this.suiteApi.listSuitePins({ projectId, ...query }, options)); }
   createDraft(projectId: string, draftInput: DraftInput, options: RequestOptions = {}) { return this.call(api => api.createRegistryDraft({ projectId, draftInput }, options)); }
   drafts(projectId: string, query: Pagination = {}, options: RequestOptions = {}) { return this.call(api => api.listRegistryDrafts({ projectId, ...query }, options)); }
