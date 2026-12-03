@@ -10,7 +10,7 @@ const artifact=resolve(process.argv[2]),destination=resolve(root,'.local',`fresh
 const within=(base,path)=>{const rel=relative(base,path);return !isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('../')&&!rel.startsWith('..\\');};
 if(!within(resolve(root,'.local'),destination))throw Error('Fresh checkout must remain under ignored .local');
 const sdk=resolve(process.env.FLUTTER_SDK??resolve(root,'../.tools/flutter-3.47.5'));
-const dart=resolve(sdk,'bin/cache/dart-sdk/bin/dart.exe');
+const dart=resolve(process.env.QA_DART??resolve(sdk,'bin/cache/dart-sdk/bin/dart.exe'));
 const pnpm=resolve(dirname(process.execPath),'node_modules/corepack/dist/pnpm.js');
 const corepack=resolve(dirname(process.execPath),'node_modules/corepack/dist/corepack.js');
 const env={...process.env,FLUTTER_SDK:sdk,QA_DART:dart,QA_AUTH_MODE:'disabled',OPENSPEC_TELEMETRY:'0',TURBO_TELEMETRY_DISABLED:'1'};

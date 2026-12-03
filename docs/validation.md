@@ -1,3 +1,22 @@
+# Windows 통합 체크아웃 검증
+
+제품 엔진 alpha.10 설치 후 Checker 루트에서 Node 24.18.0과 pnpm 10.34.8을 사용한다. 데스크톱은 Flutter 3.47.9로 빌드하고, 생성된 Dart API 클라이언트는 계약 도구가 고정한 Dart 3.13.4로 검증한다. [엔진·서버 설치](server-runtime-alpha10.md)와 [계약 생성기 준비](../packages/contract/generator/README.md)를 먼저 완료한다.
+
+```powershell
+$env:FLUTTER_SDK = "$env:USERPROFILE/fvm/versions/3.47.9"
+$env:QA_DART = (Resolve-Path .local/server-tools/dart-3.13.4/dart-sdk/bin/dart.exe).Path
+$env:QA_JAVA = (Resolve-Path .local/server-tools/jdk-21.0.13+9-jre/bin/java.exe).Path
+$env:QA_ENGINE_CLI = (Get-Content -Raw apps/app/assets/desktop-installation.json | ConvertFrom-Json).cliPath
+$env:QA_ENGINE_MANIFEST = (Resolve-Path apps/app/assets/desktop-engine-runtime.json).Path
+pnpm run verify:all
+```
+
+이 명령은 저장소 검사, OpenSpec, 생성 SDK와 실제 Nest의 플랫폼·A07 프로젝트 관리, 브라우저, Flutter 분석·회귀, 실제 Windows 연결 복구, Release 빌드와 창 기동을 차례로 검증한다. Windows 연결 검사는 프로젝트 홈에서 QA를 열어 고급 기능의 서버 상태를 확인하고, 테스트 서버를 종료했다가 같은 주소로 재시작해 오류 및 재시도를 관찰한다.
+
+개발용 Windows Release와 manifest는 `artifacts/releases/desktop-<engineVersion>-<전체 빌드 SHA-256>/`에 기록한다. `node scripts/record-desktop-release.mjs --manifest-path`로 현재 빌드와 기록 파일의 해시를 대조하고 manifest 위치를 확인한다. 동일한 빌드는 기존 기록을 재사용한다. 배포용 ZIP 준비와 검수는 [Portable 안내](portable-desktop-quickstart.md)를 따른다.
+
+2026년 12월 3일 통합 체크아웃에서 위 명령이 종료 코드 0을 반환했다. OpenSpec 33개, Flutter 회귀 117개, Windows 연결 복구 1개가 통과했다. Flutter 회귀 중 전용 환경을 요구하는 10개는 건너뛰었다. A07 TypeScript·Dart 클라이언트가 실제 Nest에서 사용자를 생성·변경·제거했고, Windows Release 20개 파일의 SHA-256 목록을 기록한 뒤 `FLUTTER_RUNNER_WIN32_WINDOW`가 생성됨을 확인했다. 실행 로그는 `artifacts/service-verification/verify-all.log`, 개발용 Release 전체 목록의 SHA-256은 `78c3880b5456bf55c32064c192170ab2e677409fb6bfa8b2392a07cf58138a55`다.
+
 # 2026-11-10 실제 Desktop 프로젝트·QA·AI 작성
 
 새 앱 전용 alpha.8과 프로젝트/QA 저장·Codex 후보 검증/적용·실제 Windows 실행을 인수했다. [명령·회귀·제약·Release hash](validation-desktop-ai.md), [내일 실행 순서](desktop-ai-quickstart.md)를 따른다. 이전 alpha.6 서버/Agent/Release 및 아래 격리 인수 기록은 보존한다.

@@ -1,28 +1,87 @@
 import assert from 'node:assert/strict';
-import {readFile,readdir,writeFile,mkdir,cp,stat} from 'node:fs/promises';
-import {resolve,relative} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {createHash} from 'node:crypto';
-const root=fileURLToPath(new URL('../',import.meta.url));
-const source=resolve(root,'apps/app/build/windows/x64/runner/Release');
-const output=resolve(root,'artifacts/releases/desktop-ai-alpha8');
-const release=resolve(output,'Release');
-const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-const pin=JSON.parse(await readFile(resolve(root,'apps/app/engine-runtime-pin.json')));
-async function inventory(directory){const result={};async function walk(dir){for(const entry of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){assert(!entry.isSymbolicLink());const path=resolve(dir,entry.name);if(entry.isDirectory())await walk(path);else result[relative(directory,path).replaceAll('\\','/')]=digest(await readFile(path));}}await walk(directory);return result;}
-const embedded=JSON.parse(await readFile(resolve(source,'data/flutter_assets/assets/desktop-engine-runtime.json')));
-assert.equal(embedded.engineVersion,pin.engineVersion);assert.equal(embedded.sha256,pin.sha256);
-const original=await inventory(source);
-assert.equal(original['data/flutter_assets/assets/desktop-engine-contract.json'],pin.bundleSha256);
-assert(original['data/app.so']&&original['automated_qa_desktop.exe']);
-await mkdir(output,{recursive:true});
-// A separate release directory: existing alpha6 release is never overwritten.
-let exists=false;try{exists=(await stat(release)).isDirectory();}catch(error){if(error.code!=='ENOENT')throw error;}
-if(exists) assert.deepEqual(await inventory(release),original,'Existing accepted release differs; preserve it and use a separately reviewed destination.');
-else await cp(source,release,{recursive:true,errorOnExist:true,force:false});
-const files=await inventory(release);assert.deepEqual(files,original);
-const manifest={engineVersion:pin.engineVersion,archiveSha256:pin.sha256,sourceDirectory:source,releaseDirectory:release,files,manifestSha256:digest(JSON.stringify(files)),timestamp:new Date().toISOString()};
-await writeFile(resolve(output,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');
-const sourceFiles=await inventory(resolve(root,'apps/app/lib'));
-await writeFile(resolve(output,'source-manifest.json'),JSON.stringify({directory:resolve(root,'apps/app/lib'),files:sourceFiles,manifestSha256:digest(JSON.stringify(sourceFiles))},null,2)+'\n');
-console.log(JSON.stringify({release,files:Object.keys(files).length,manifestSha256:manifest.manifestSha256,appSo:files['data/app.so']},null,2));
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const source = resolve(root, 'apps/app/build/windows/x64/runner/Release');
+const releases = resolve(root, 'artifacts/releases');
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+const pin = await readJson(resolve(root, 'apps/app/engine-runtime-pin.json'));
+assert.match(pin.engineVersion, /^[0-9A-Za-z][0-9A-Za-z.+-]*$/);
+
+async function inventory(directory) {
+  const files = {};
+  async function walk(dir) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const entry of entries) {
+      const path = resolve(dir, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else {
+        assert(entry.isFile(), 'Release files must be regular files: ' + path);
+        files[relative(directory, path).replaceAll('\\', '/')] = digest(await readFile(path));
+      }
+    }
+  }
+  await walk(directory);
+  return files;
+}
+
+const embedded = await readJson(resolve(source, 'data/flutter_assets/assets/desktop-engine-runtime.json'));
+assert.equal(embedded.engineVersion, pin.engineVersion);
+assert.equal(embedded.sha256, pin.sha256);
+const files = await inventory(source);
+assert.equal(files['data/flutter_assets/assets/desktop-engine-contract.json'], pin.bundleSha256);
+assert.equal(files['data/flutter_assets/assets/desktop-authoring-contract.json'], pin.authoringBundleSha256);
+assert(files['data/app.so'] && files['automated_qa_desktop.exe']);
+const manifestSha256 = digest(JSON.stringify(files));
+const output = resolve(releases, 'desktop-' + pin.engineVersion + '-' + manifestSha256);
+const release = resolve(output, 'Release');
+const manifestPath = resolve(output, 'manifest.json');
+
+async function verifyRecordedRelease() {
+  const manifest = await readJson(manifestPath);
+  assert.equal(manifest.engineVersion, pin.engineVersion);
+  assert.equal(manifest.archiveSha256, pin.sha256);
+  assert.equal(manifest.manifestSha256, manifestSha256);
+  assert.deepEqual(manifest.files, files);
+  assert.deepEqual(await inventory(release), files);
+}
+
+if (process.argv.length === 3 && process.argv[2] === '--manifest-path') {
+  await verifyRecordedRelease();
+  console.log(manifestPath);
+} else {
+  assert.equal(process.argv.length, 2, 'Expected no arguments or --manifest-path');
+  await mkdir(releases, { recursive: true });
+  const outputs = await readdir(releases);
+  if (!outputs.includes(relative(releases, output))) {
+    const stage = await mkdtemp(resolve(releases, '.desktop-release-'));
+    try {
+      const stagedRelease = resolve(stage, 'Release');
+      await cp(source, stagedRelease, { recursive: true, errorOnExist: true, force: false });
+      assert.deepEqual(await inventory(stagedRelease), files);
+      const writeJson = (name, value) => writeFile(resolve(stage, name), JSON.stringify(value, null, 2) + '\n');
+      await writeJson('manifest.json', {
+        engineVersion: pin.engineVersion, archiveSha256: pin.sha256, sourceDirectory: source,
+        releaseDirectory: release, files, manifestSha256, timestamp: new Date().toISOString(),
+      });
+      const directory = resolve(root, 'apps/app/lib');
+      const sources = await inventory(directory);
+      await writeJson('source-manifest.json', { directory, files: sources, manifestSha256: digest(JSON.stringify(sources)) });
+      try {
+        await rename(stage, output);
+      } catch (error) {
+        if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code)) throw error;
+        await verifyRecordedRelease();
+      }
+    } finally {
+      await rm(stage, { recursive: true, force: true });
+    }
+  }
+  await verifyRecordedRelease();
+  console.log(JSON.stringify({ release, files: Object.keys(files).length, manifestSha256, appSo: files['data/app.so'] }, null, 2));
+}
