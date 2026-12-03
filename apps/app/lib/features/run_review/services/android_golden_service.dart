@@ -1,5 +1,8 @@
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
+import 'android_golden_png.dart';
 
 typedef AndroidRegion = ({int x, int y, int width, int height});
 typedef AndroidDiff = ({int changed, int total, Uint8List png});
@@ -63,68 +66,38 @@ class AndroidGoldenService {
     }
     final r = region(bounds, reference);
     final expected = await _rgba(reference), pixels = await _rgba(actual);
-    final diff = Uint8List(r.width * r.height * 4);
+    final expectedWords = Uint32List.sublistView(expected);
+    final actualWords = Uint32List.sublistView(pixels);
+    // Indexed PNG scanlines start with a zero byte for the unfiltered row.
+    final scanlines = Uint8List((r.width + 1) * r.height);
     var changed = 0;
     for (var y = 0; y < r.height; y++) {
+      final start = (r.y + y) * dimensions.$1 + r.x;
+      final row = y * (r.width + 1) + 1;
       for (var x = 0; x < r.width; x++) {
-        final i = ((r.y + y) * dimensions.$1 + r.x + x) * 4,
-            j = (y * r.width + x) * 4;
-        final match =
-            expected[i] == pixels[i] &&
-            expected[i + 1] == pixels[i + 1] &&
-            expected[i + 2] == pixels[i + 2] &&
-            expected[i + 3] == pixels[i + 3];
-        if (match) {
+        final pixel = start + x, position = y * r.width + x;
+        if (position > 0 && position % 65536 == 0) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        if (expectedWords[pixel] == actualWords[pixel]) {
+          final i = pixel * 4;
           final gray =
               (pixels[i] * .21 + pixels[i + 1] * .72 + pixels[i + 2] * .07)
                   .round() ~/
               2;
-          diff[j] = gray;
-          diff[j + 1] = gray;
-          diff[j + 2] = gray;
+          scanlines[row + x] = gray;
         } else {
           changed++;
-          diff[j] = 255;
-          diff[j + 2] = 100;
+          scanlines[row + x] = 128;
         }
-        diff[j + 3] = 255;
       }
     }
-    final buffer = await ui.ImmutableBuffer.fromUint8List(diff);
-    try {
-      final descriptor = ui.ImageDescriptor.raw(
-        buffer,
-        width: r.width,
-        height: r.height,
-        pixelFormat: ui.PixelFormat.rgba8888,
-      );
-      try {
-        final codec = await descriptor.instantiateCodec();
-        try {
-          final frame = await codec.getNextFrame();
-          try {
-            final encoded = await frame.image.toByteData(
-              format: ui.ImageByteFormat.png,
-            );
-            if (encoded == null) {
-              throw const FormatException('차이 이미지를 저장할 수 없습니다.');
-            }
-            return (
-              changed: changed,
-              total: r.width * r.height,
-              png: Uint8List.sublistView(encoded),
-            );
-          } finally {
-            frame.image.dispose();
-          }
-        } finally {
-          codec.dispose();
-        }
-      } finally {
-        descriptor.dispose();
-      }
-    } finally {
-      buffer.dispose();
-    }
+    final total = r.width * r.height;
+    final png = total < 65536
+        ? encodeAndroidGoldenPng(scanlines, r.width, r.height)
+        : await Isolate.run(
+            () => encodeAndroidGoldenPng(scanlines, r.width, r.height),
+          );
+    return (changed: changed, total: total, png: png);
   }
 }

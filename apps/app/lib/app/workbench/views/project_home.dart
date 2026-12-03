@@ -456,7 +456,8 @@ class ProjectHome extends StatelessWidget {
         },
       );
     }
-    final docs = ws.project!.documents
+    final project = ws.project!;
+    final docs = project.documents
         .where((q) => home.matches(q.name))
         .toList();
     final selected = docs
@@ -469,10 +470,9 @@ class ProjectHome extends StatelessWidget {
                   ? '아직 QA가 없습니다. 새 QA를 만들거나 서버에서 가져오세요.'
                   : '검색 결과가 없습니다.',
             )
-          : ListView(
-              children: [
-                for (final q in docs) _qaRow(home, ws.project!, q, disabled),
-              ],
+          : ListView.builder(
+              itemCount: docs.length,
+              itemBuilder: (_, i) => _qaRow(home, project, docs[i], disabled),
             ),
       detail: selected == null
           ? null
@@ -589,11 +589,9 @@ class ProjectHome extends StatelessWidget {
       );
     }
     return WorkbenchMasterDetail(
-      primary: ListView(
-        children: [
-          for (final v in values)
-            _qaRow(home, v.p, v.q, home.busy || home.desktop.busy),
-        ],
+      primary: ListView.builder(
+        itemCount: values.length,
+        itemBuilder: (_, i) => _qaRow(home, values[i].p, values[i].q, home.busy || home.desktop.busy),
       ),
       detail: selected == null
           ? null
@@ -913,8 +911,8 @@ class ProjectHome extends StatelessWidget {
       await onCreate(true);
       if (!context.mounted || ws.workspace.projects.isEmpty) return;
     }
-    await home.refreshReceipts();
-    if (!context.mounted || source != home.receiptSource) return;
+    final loaded = await home.refreshReceipts();
+    if (!context.mounted || !loaded || source != home.receiptSource) return;
     final localId = ws.newReceiptId();
     final messenger = ScaffoldMessenger.of(context);
     final selection = await showDialog<({String project, String name})>(

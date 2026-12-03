@@ -9,6 +9,12 @@ import 'package:file_selector/file_selector.dart';
 import 'package:xml/xml.dart';
 
 typedef AndroidDevice = ({String serial, String state, String model});
+typedef _AndroidActivity = ({
+  String package,
+  String component,
+  String user,
+  String record,
+});
 
 enum AndroidSelectorStrategy { id, accessibilityId }
 
@@ -47,7 +53,9 @@ class AndroidInspectorService {
     ]) {
       final clean = base.replaceAll('"', '');
       final file = File('$clean/$exe');
-      if (clean.isNotEmpty && Directory(clean).isAbsolute && file.existsSync()) {
+      if (clean.isNotEmpty &&
+          Directory(clean).isAbsolute &&
+          file.existsSync()) {
         return file.path;
       }
     }
@@ -190,15 +198,29 @@ class AndroidInspectorService {
     }
   }
 
-  static String foregroundPackage(String output) {
+  static String foregroundPackage(String output) =>
+      _foregroundActivity(output).package;
+
+  static _AndroidActivity _foregroundActivity(String output) {
     for (final pattern in [
       r'(?:mTopResumedActivity|topResumedActivity|mResumedActivity)',
       r'ResumedActivity',
     ]) {
-      final records = RegExp(
-        '^\\s*$pattern\\s*[:=]\\s*ActivityRecord\\{[^\\r\\n]*?\\bu\\d+\\s+([A-Za-z][A-Za-z0-9_.]*)/',
-        multiLine: true,
-      ).allMatches(output).map((m) => m[1]!).toSet();
+      final records =
+          RegExp(
+                '^\\s*$pattern\\s*[:=]\\s*ActivityRecord\\{(\\S+)[^\\r\\n]*?\\b(u\\d+)\\s+([A-Za-z][A-Za-z0-9_.]*)/([^\\s}]+)',
+                multiLine: true,
+              )
+              .allMatches(output)
+              .map(
+                (m) => (
+                  record: m[1]!,
+                  user: m[2]!,
+                  package: m[3]!,
+                  component: m[4]!,
+                ),
+              )
+              .toSet();
       if (records.length == 1) return records.single;
       if (records.length > 1) break;
     }
@@ -207,7 +229,10 @@ class AndroidInspectorService {
     );
   }
 
-  Future<String> foreground(String serial) async => foregroundPackage(
+  Future<String> foreground(String serial) async =>
+      (await _resumed(serial)).package;
+
+  Future<_AndroidActivity> _resumed(String serial) async => _foregroundActivity(
     utf8.decode(
       await command([
         '-s',
@@ -256,9 +281,13 @@ class AndroidInspectorService {
     if (!validPackage(package)) {
       throw const FormatException('올바른 앱 패키지명을 입력하세요.');
     }
+    final activity = await _resumed(serial);
+    if (activity.package != package) {
+      throw FormatException('기기에 $package 앱을 단독으로 띄운 뒤 다시 확인하세요.');
+    }
     Future<void> match() async {
-      if (await foreground(serial) != package) {
-        throw FormatException('기기에 $package 앱을 단독으로 띄운 뒤 다시 확인하세요.');
+      if (await _resumed(serial) != activity) {
+        throw FormatException('$package 화면이 촬영 중 바뀌었습니다. 다시 검사하세요.');
       }
     }
 
@@ -291,7 +320,6 @@ class AndroidInspectorService {
       ]);
     }
 
-    await match();
     final display = await displayProfile();
     final nonce = Random.secure().nextInt(1 << 30);
     final tmp =

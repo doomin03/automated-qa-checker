@@ -45,6 +45,8 @@ class ProjectHomeViewModel extends ChangeNotifier {
   Map<String, QaReceipt> received = {};
   bool working = false, _disposed = false, localMode = false;
   int _generation = 0, _loadedRevision = -1, _loadGeneration = 0;
+  Set<String> _indexedQas = {};
+  bool _receiptDirectoryReadable = true;
   bool get busy => working || shared.busy || auth.busy;
   bool get canReceive =>
       shared.connected &&
@@ -109,32 +111,58 @@ class ProjectHomeViewModel extends ChangeNotifier {
     if (desktop.workspace.ready &&
         _loadedRevision != desktop.workspace.workspace.revision) {
       _loadedRevision = desktop.workspace.workspace.revision;
-      refreshReceipts();
+      refreshReceipts(onlyNew: true);
     }
     _changed();
   }
 
-  Future<void> refreshReceipts() async {
+  Future<bool> refreshReceipts({bool onlyNew = false}) async {
+    final documents = {
+      for (final p in desktop.workspace.workspace.projects)
+        for (final q in p.documents) key(p.id, q.id): (project: p.id, qa: q),
+    };
+    final indexed = documents.keys.toSet();
+    if (onlyNew && _receiptDirectoryReadable && setEquals(indexed, _indexedQas)) return true;
     final ticket = ++_loadGeneration;
-    final found = <String, QaReceipt>{};
+    final found = onlyNew
+        ? ({...received}..removeWhere((key, _) => !documents.containsKey(key)))
+        : <String, QaReceipt>{};
     final failures = <String>[];
-    for (final p in desktop.workspace.workspace.projects) {
-      for (final q in p.documents) {
+    try {
+      final candidates = await receipts.existingKeys();
+      for (final id in candidates) {
+        if (_disposed || ticket != _loadGeneration) return false;
+        final doc = documents[id];
+        if (doc == null || (onlyNew && _indexedQas.contains(id))) continue;
         try {
-          final r = await receipts.read(p.id, q.id);
-          if (r != null) found[key(p.id, q.id)] = r;
+          final r = await receipts.read(doc.project, doc.qa.id);
+          if (r != null) found[id] = r;
         } catch (_) {
-          failures.add(q.name);
+          failures.add(doc.qa.name);
+          indexed.remove(id);
         }
       }
+    } catch (_) {
+      if (!_disposed && ticket == _loadGeneration) {
+        _receiptDirectoryReadable = false;
+        error = '수신 출처 폴더를 읽지 못했습니다. 로컬 문서는 열 수 있습니다.';
+        _changed();
+      }
+      return false;
     }
-    if (_disposed || ticket != _loadGeneration) return;
+    if (_disposed || ticket != _loadGeneration) return false;
+    if (!_receiptDirectoryReadable && error == '수신 출처 폴더를 읽지 못했습니다. 로컬 문서는 열 수 있습니다.') {
+      error = null;
+    }
+    _indexedQas = indexed;
+    _receiptDirectoryReadable = true;
     received = found;
     _restoreSource();
     if (failures.isNotEmpty) {
       error = '출처를 읽지 못한 QA: ${failures.join(', ')}. 로컬 문서는 열 수 있습니다.';
     }
     _changed();
+    return true;
   }
 
   void _restoreSource() {

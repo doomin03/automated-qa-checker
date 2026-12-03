@@ -240,12 +240,15 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       qaName: qaName,
       settings: savedSettings,
     );
-    if (!_disposed) {
-      if (saved) work.editor.markWorkspaceSaved(source);
-      _saving = false;
-      _changed();
+    if (_disposed) return false;
+    if (saved) work.editor.markWorkspaceSaved(source);
+    _saving = false;
+    final current = saved && !dirty;
+    if (saved) {
+      error = current ? null : '저장하는 동안 새 변경이 들어왔습니다. 현재 초안을 다시 저장하세요.';
     }
-    return saved;
+    _changed();
+    return current;
   }
 
   AiStamp get stamp => AiStamp(
