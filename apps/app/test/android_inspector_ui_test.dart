@@ -156,6 +156,7 @@ void main() {
                   desktop = context.read<DesktopWorkspaceViewModel>();
                   return Scaffold(
                     body: ProjectHome(
+                      onStoryboard: () {},
                       onCreate: (_) async {},
                       onOpen: (_, _) async {},
                       onReceived: () => openedQa = true,

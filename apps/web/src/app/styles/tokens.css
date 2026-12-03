@@ -1,0 +1,31 @@
+/* ux-v2 디자인 토큰(design/mockups/ux-v2/tokens.css와 같은 값). 글꼴은 외부 요청 없이 설치된 Pretendard → 맑은 고딕 순서. */
+:root {
+  --surface-base: #F5F5F2; --surface-panel: #FFFFFF; --surface-sunken: #EFEEEA; --surface-hover: #F3F2EE;
+  --border: #E6E4DF; --border-strong: #D2D0CA;
+  --text-primary: #1C1B19; --text-secondary: #5F5D57; --text-tertiary: #8F8C84;
+  --primary: #1C1B19; --primary-hover: #3A3834; --on-primary: #FFFFFF;
+  --accent: #3352D1; --accent-soft: #ECEFFB;
+  --pass: #1E7F4E; --pass-soft: #E5F1E9; --fail: #C2352B; --fail-soft: #FBE9E6;
+  --infra: #A86A12; --infra-soft: #FAF0DC; --unrun: #8F8C84; --unrun-soft: #F0EFEB;
+  --logo-tail: #3DAE6E;
+  --font-sans: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "D2Coding", "JetBrains Mono", Consolas, monospace;
+  --radius: 8px; --radius-lg: 12px; --control-h: 34px;
+  --shadow-sm: 0 1px 2px rgb(28 27 25 / .05), 0 0 0 1px rgb(28 27 25 / .02);
+  --ease: 140ms cubic-bezier(.2, .7, .3, 1);
+  --focus: 0 0 0 2px var(--surface-panel), 0 0 0 4px var(--accent);
+  /* 블루프린트 캔버스는 테마와 관계없이 어둡다(목업과 같음) */
+  --bp-bg: #1B1C1F; --bp-grid: #26282C; --bp-node: #2A2C31; --bp-line: #3A3C42; --bp-text: #ECEBE7; --bp-muted: #9A978F; --bp-select: #E08A2E;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --surface-base: #141413; --surface-panel: #1C1C1A; --surface-sunken: #111110; --surface-hover: #242421;
+  --border: #2C2B28; --border-strong: #3B3A36;
+  --text-primary: #ECEBE7; --text-secondary: #A9A69F; --text-tertiary: #77746D;
+  --primary: #ECEBE7; --primary-hover: #FFFFFF; --on-primary: #141413;
+  --accent: #7D94F2; --accent-soft: #1F2540;
+  --pass: #55C287; --pass-soft: #15291D; --fail: #EE6E62; --fail-soft: #331816;
+  --infra: #DDA54C; --infra-soft: #2E2413; --unrun: #77746D; --unrun-soft: #1F1F1C;
+  --shadow-sm: 0 0 0 1px rgb(255 255 255 / .03);
+  color-scheme: dark;
+}

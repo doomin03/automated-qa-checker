@@ -4,26 +4,31 @@ import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
 
 class StoryboardDialog extends StatefulWidget {
-  const StoryboardDialog(this.authoring, {super.key});
+  const StoryboardDialog(this.authoring, {this.stateKey, super.key});
+  final String? stateKey;
   final StoryboardAuthoring authoring;
   @override
   State<StoryboardDialog> createState() => _StoryboardDialogState();
 }
 
 class _StoryboardDialogState extends State<StoryboardDialog> {
-  final refs = List.generate(2, (_) => TextEditingController());
-  final contents = List.generate(2, (_) => TextEditingController());
   final target = TextEditingController();
-  String visual = 'mockup', platform = 'web', kind = 'functional', message = '';
+  String platform = 'web', kind = 'functional', message = '';
   bool busy = false;
   int index = 0;
   StoryScope scope = StoryScope.state;
   StoryboardAuthoring get vm => widget.authoring;
   @override
+  void initState() {
+    super.initState();
+    final initial =
+        vm.board?.states.indexWhere((s) => s.key == widget.stateKey) ?? -1;
+    if (initial >= 0) index = initial;
+  }
+
+  @override
   void dispose() {
-    for (final c in [...refs, ...contents, target]) {
-      c.dispose();
-    }
+    target.dispose();
     super.dispose();
   }
 
@@ -43,38 +48,6 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
     }
   }
 
-  Future<String> openSource(int i) async {
-    final snapshot = await vm.files.pick();
-    if (snapshot == null || !mounted) return '';
-    refs[i].text = snapshot.$1;
-    contents[i].text = snapshot.$2;
-    return '';
-  }
-
-  Widget source(int i, String title) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          Expanded(child: Text(title)),
-          TextButton(
-            onPressed: () => perform(() => openSource(i)),
-            child: const Text('파일 열기'),
-          ),
-        ],
-      ),
-      TextField(
-        controller: refs[i],
-        decoration: const InputDecoration(labelText: '출처 경로 또는 원본 링크'),
-      ),
-      TextField(
-        controller: contents[i],
-        minLines: 2,
-        maxLines: 4,
-        decoration: const InputDecoration(labelText: '자료 본문 또는 내보낸 텍스트'),
-      ),
-    ],
-  );
   Widget dropdown<T>(T value, Map<T, String> values, void Function(T) change) =>
       DropdownButton<T>(
         value: value,
@@ -106,40 +79,10 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
                   ignoring: busy,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
                     children: [
-                      if (board == null) ...[
-                        source(0, '기획 자료'),
-                        dropdown(
-                          visual,
-                          {'mockup': '목업', 'figma': 'Figma 화면설계서'},
-                          (v) {
-                            visual = v;
-                            refs[1].clear();
-                            contents[1].clear();
-                          },
-                        ),
-                        source(1, '화면 자료'),
-                        const Text('선택한 두 본문을 설정된 AI CLI에 전달합니다.'),
-                        FilledButton(
-                          onPressed: () => perform(() async {
-                            await vm.draft([
-                              StorySource(
-                                'plan',
-                                refs[0].text,
-                                contents[0].text,
-                              ),
-                              StorySource(
-                                visual,
-                                refs[1].text,
-                                contents[1].text,
-                              ),
-                            ], () => mounted);
-                            return '스토리보드 초안을 저장했습니다.';
-                          }),
-                          child: const Text('AI 초안 생성'),
-                        ),
-                      ] else if (current != null) ...[
-                        for (final s in board.sources)
+                      if (current != null) ...[
+                        for (final s in board!.sources)
                           SelectableText(
                             '${s.role} · ${s.reference} · ${s.version.substring(0, 12)}',
                           ),

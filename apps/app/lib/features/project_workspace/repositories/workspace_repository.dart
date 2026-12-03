@@ -24,6 +24,7 @@ class WorkspaceRepository {
     bool Function()? canCommit,
     String? projectId,
     String? qaId,
+    Iterable<String> generatedIds = const [],
     String? parent,
   }) => service.write(
     value,
@@ -34,12 +35,13 @@ class WorkspaceRepository {
             final project = next.projects.firstWhere((p) => p.id == projectId);
             if (parent != null) {
               await service.folders.connect(project, parent);
-            } else if (qaId != null) {
+            } else {
               final root = projectPath(project.id);
-              if (root != null) {
+              if (root == null) return;
+              for (final id in [?qaId, ...generatedIds]) {
                 await service.folders.saveSource(
                   root,
-                  project.documents.firstWhere((q) => q.id == qaId),
+                  project.documents.firstWhere((q) => q.id == id),
                 );
               }
             }

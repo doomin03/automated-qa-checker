@@ -11,19 +11,19 @@ import 'receive_qa_dialog.dart';
 import '../../../features/run_review/services/android_inspector_service.dart';
 import '../../../features/run_review/view_models/android_inspector_view_model.dart';
 import '../../../features/run_review/views/android_inspector_dialog.dart';
-import 'storyboard_dialog.dart';
-import '../view_models/storyboard_authoring.dart';
 
 class ProjectHome extends StatelessWidget {
   const ProjectHome({
     super.key,
     required this.onCreate,
+    required this.onStoryboard,
     required this.onOpen,
     required this.onReceived,
   });
   final Future<void> Function(bool project) onCreate;
   final Future<void> Function(String? project, String? qa) onOpen;
   final VoidCallback onReceived;
+  final VoidCallback onStoryboard;
   @override
   Widget build(BuildContext context) {
     final home = context.watch<ProjectHomeViewModel>();
@@ -38,17 +38,17 @@ class ProjectHome extends StatelessWidget {
         return Column(
           children: [
             ColoredBox(
-              color: WorkbenchStyle.panel,
+              color: Theme.of(context).colorScheme.surface,
               child: SizedBox(
                 height: workbenchLineHeight(context, 44),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.dashboard_outlined,
                         size: 18,
-                        color: WorkbenchStyle.accent,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                       const SizedBox(width: 8),
                       const Text(
@@ -76,15 +76,19 @@ class ProjectHome extends StatelessWidget {
                               : Icons.cloud_off_outlined,
                           size: 16,
                           color: home.shared.connected
-                              ? WorkbenchStyle.accent
-                              : WorkbenchStyle.muted,
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                         const SizedBox(width: 6),
                         Text(
                           home.shared.connected
                               ? (home.localMode ? '로컬 테스트 서버' : '서버 연결됨')
                               : '서버 연결 안 됨',
-                          style: const TextStyle(color: WorkbenchStyle.muted),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ],
                       const SizedBox(width: 10),
@@ -150,7 +154,7 @@ class ProjectHome extends StatelessWidget {
                     SizedBox(
                       width: 206,
                       child: Material(
-                        color: WorkbenchStyle.chrome,
+                        color: Theme.of(context).colorScheme.surface,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 9,
@@ -169,8 +173,12 @@ class ProjectHome extends StatelessWidget {
                                   shape: const RoundedRectangleBorder(
                                     borderRadius: WorkbenchStyle.radius,
                                   ),
-                                  selectedTileColor: WorkbenchStyle.active,
-                                  selectedColor: WorkbenchStyle.accent,
+                                  selectedTileColor: Theme.of(context)
+                                      .colorScheme
+                                      .primaryContainer,
+                                  selectedColor: Theme.of(context)
+                                      .colorScheme
+                                      .primary,
                                   leading: Icon(switch (item.$1) {
                                     'projects' => Icons.folder_outlined,
                                     'available' =>
@@ -255,15 +263,7 @@ class ProjectHome extends StatelessWidget {
                                   ),
                                 if (ws.project != null)
                                   OutlinedButton(
-                                    onPressed: locked
-                                        ? null
-                                        : () => showDialog<void>(
-                                            context: context,
-                                            barrierDismissible: false,
-                                            builder: (_) => StoryboardDialog(
-                                              StoryboardAuthoring(desktop),
-                                            ),
-                                          ),
+                                    onPressed: locked ? null : onStoryboard,
                                     child: const Text('스토리보드'),
                                   ),
                                 if (ws.project != null)
@@ -300,8 +300,10 @@ class ProjectHome extends StatelessWidget {
                                     caption,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: WorkbenchStyle.muted,
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                     ),
                                   ),
                                 );
@@ -399,22 +401,18 @@ class ProjectHome extends StatelessWidget {
     if (created == true) onReceived();
   }
 
-  Widget _empty(String text, [Widget? action]) => Center(
+  Widget _empty(BuildContext context, String text, [Widget? action]) => Center(
     child: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.folder_open_outlined,
-            color: WorkbenchStyle.accent,
+            color: Theme.of(context).colorScheme.primary,
             size: 32,
           ),
           const SizedBox(height: 10),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: WorkbenchStyle.muted),
-          ),
+          Text(text, textAlign: TextAlign.center),
           if (action != null) ...[const SizedBox(height: 12), action],
         ],
       ),
@@ -429,6 +427,7 @@ class ProjectHome extends StatelessWidget {
           .toList();
       if (projects.isEmpty) {
         return _empty(
+          context,
           ws.workspace.projects.isEmpty
               ? '새 프로젝트에서 앱 폴더를 선택하면 QA와 작성 지침을 함께 관리할 수 있습니다.'
               : '검색 결과가 없습니다.',
@@ -442,14 +441,16 @@ class ProjectHome extends StatelessWidget {
           final location = ws.repository.projectPath(p.id);
           return ListTile(
             key: Key('home-project-${p.id}'),
-            shape: const RoundedRectangleBorder(
+            shape: RoundedRectangleBorder(
               borderRadius: WorkbenchStyle.radius,
-              side: BorderSide(color: WorkbenchStyle.border),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
             ),
-            tileColor: WorkbenchStyle.panel,
-            leading: const Icon(
+            tileColor: Theme.of(context).colorScheme.surface,
+            leading: Icon(
               Icons.folder_outlined,
-              color: WorkbenchStyle.accent,
+              color: Theme.of(context).colorScheme.primary,
             ),
             title: Text(
               p.name,
@@ -464,7 +465,9 @@ class ProjectHome extends StatelessWidget {
             ),
             trailing: Text(
               'QA ${p.documents.length}개  ›',
-              style: const TextStyle(color: WorkbenchStyle.muted),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
             onTap: disabled ? null : () => onOpen(p.id, null),
           );
@@ -472,22 +475,22 @@ class ProjectHome extends StatelessWidget {
       );
     }
     final project = ws.project!;
-    final docs = project.documents
-        .where((q) => home.matches(q.name))
-        .toList();
+    final docs = project.documents.where((q) => home.matches(q.name)).toList();
     final selected = docs
         .where((q) => q.id == home.selectedLocalQa)
         .firstOrNull;
     return WorkbenchMasterDetail(
       primary: docs.isEmpty
           ? _empty(
+              context,
               ws.project!.documents.isEmpty
                   ? '아직 QA가 없습니다. 새 QA를 만들거나 서버에서 가져오세요.'
                   : '검색 결과가 없습니다.',
             )
           : ListView.builder(
               itemCount: docs.length,
-              itemBuilder: (_, i) => _qaRow(home, project, docs[i], disabled),
+              itemBuilder: (_, i) =>
+                  _qaRow(context, home, project, docs[i], disabled),
             ),
       detail: selected == null
           ? null
@@ -496,6 +499,7 @@ class ProjectHome extends StatelessWidget {
   }
 
   Widget _qaRow(
+    BuildContext context,
     ProjectHomeViewModel home,
     QaProject p,
     QaDocument q,
@@ -505,8 +509,8 @@ class ProjectHome extends StatelessWidget {
     return ListTile(
       key: Key('home-qa-${q.id}'),
       selected: home.selectedLocalQa == q.id,
-      selectedTileColor: WorkbenchStyle.active,
-      selectedColor: WorkbenchStyle.accent,
+      selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+      selectedColor: Theme.of(context).colorScheme.primary,
       leading: Icon(
         r == null ? Icons.description_outlined : Icons.move_to_inbox_outlined,
         size: 21,
@@ -596,6 +600,7 @@ class ProjectHome extends StatelessWidget {
         .firstOrNull;
     if (values.isEmpty) {
       return _empty(
+        context,
         '가져온 QA가 없습니다.',
         TextButton(
           onPressed: home.busy ? null : () => home.navigate('available'),
@@ -606,7 +611,13 @@ class ProjectHome extends StatelessWidget {
     return WorkbenchMasterDetail(
       primary: ListView.builder(
         itemCount: values.length,
-        itemBuilder: (_, i) => _qaRow(home, values[i].p, values[i].q, home.busy || home.desktop.busy),
+        itemBuilder: (_, i) => _qaRow(
+          context,
+          home,
+          values[i].p,
+          values[i].q,
+          home.busy || home.desktop.busy,
+        ),
       ),
       detail: selected == null
           ? null
@@ -623,6 +634,7 @@ class ProjectHome extends StatelessWidget {
     final shared = home.shared;
     if (home.projects.isEmpty) {
       return _empty(
+        context,
         '서버에 연결하면 게시된 QA와 Suite를 볼 수 있습니다.',
         FilledButton(
           onPressed: home.busy ? null : () => _connection(context, home),
@@ -696,7 +708,7 @@ class ProjectHome extends StatelessWidget {
         const SizedBox(height: 12),
         Expanded(
           child: !shared.connected
-              ? _empty('서버 프로젝트를 선택하세요.')
+              ? _empty(context, '서버 프로젝트를 선택하세요.')
               : WorkbenchMasterDetail(
                   primary: ListView(
                     children: [

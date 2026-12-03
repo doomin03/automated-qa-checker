@@ -59,6 +59,7 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  Future<void>? loadingDocument;
   void _desktopChanged() {
     final next = desktop.workspace.qaId == null
         ? null
@@ -80,7 +81,8 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
       mappedRunId = null;
       _runMapOwner = null;
       _runMapHash = null;
-      enabled = next != null;
+      enabled =
+          next != null && desktop.workspace.qa?.storyboardStateKey == null;
       busy = false;
       error = null;
       _loadFailed = false;
@@ -88,7 +90,7 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
       saveRevision = 0;
       revision++;
       compiledRevision = -1;
-      if (next != null) load();
+      loadingDocument = next == null ? null : load();
     }
     if (!_synchronizing) {
       desktop.setRunBlock('xml-block', enabled && !current);
@@ -458,15 +460,12 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
         inputLinks = List<XmlBlockLink>.from(links);
     final executionSettings = desktop.work.settings.execution;
     try {
-      final composed = await DocumentAuthoringRepository(engine).compose(
-        executionSettings,
-        inputAssets,
-        inputInstances,
-        inputLinks,
-      );
+      final composed = await DocumentAuthoringRepository(engine)
+          .compose(executionSettings, inputAssets, inputInstances, inputLinks);
       final xml = composed['xml'] as String;
       final prepared = await engine.prepare(executionSettings, xml);
-      if(prepared.plan['blueprintSnapshotHash'] != composed['blueprintSnapshotHash'] ||
+      if (prepared.plan['blueprintSnapshotHash'] !=
+              composed['blueprintSnapshotHash'] ||
           prepared.plan['flowSnapshotHash'] != composed['flowSnapshotHash']) {
         throw const EngineException('합성 후 실행 계획 snapshot이 다릅니다.');
       }
@@ -484,7 +483,7 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
       compiledXml = xml;
       compiledHash = prepared.plan['blueprintSnapshotHash'];
       compiledRevision = revision;
-      sourceMap = composed['uiSourceMap'] as Map<String, Map<String,String>>;
+      sourceMap = composed['uiSourceMap'] as Map<String, Map<String, String>>;
       _synchronizing = true;
       desktop.work.editor.edit(xml);
       desktop.work.flow.load(
@@ -499,9 +498,10 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
         error = '$e';
         if (e is BlockDiagnostic) selected = e.instanceId ?? selected;
         if (e is EngineAuthoringException) {
-          final first=e.diagnostics.firstOrNull;
-          selected=first?['instanceId'] as String? ?? selected;
-          error='${e.message}\n${e.diagnostics.map((d)=>"${d['path']}: ${d['message']}").join('\n')}';
+          final first = e.diagnostics.firstOrNull;
+          selected = first?['instanceId'] as String? ?? selected;
+          error =
+              '${e.message}\n${e.diagnostics.map((d) => "${d['path']}: ${d['message']}").join('\n')}';
         }
       }
       return false;

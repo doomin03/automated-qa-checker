@@ -6,6 +6,8 @@ import {SharedScenarios} from '../../features/shared-scenarios/index.js';
 import {ProjectAdministration} from '../../features/project-administration/index.js';
 import {Blueprint} from '../../widgets/blueprint/index.js';
 const initial=JSON.stringify(engineContract.example,null,2);
+// 실행·노드 상태 → 목업 상태 배지(모양 + 색 + 단어)
+const STATUS={running:['running','실행 중'],passed:['pass','PASS'],failed:['fail','FAIL'],infra_error:['infra','환경 오류'],cancelled:['cancelled','중단'],blocked:['cancelled','차단'],unrun:['unrun','미실행']};
 export function BlueprintPage({section='blueprint'}) {
  const [blueprint,setBlueprint]=useState(()=>readBlueprint(initial)),[text,setText]=useState(initial),[events,setEvents]=useState([]),[cursor,setCursor]=useState(0),[selected,setSelected]=useState('start'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[playing,setPlaying]=useState(false),[following,setFollowing]=useState(false);
  const handle=useRef(null),generation=useRef(0),alive=useRef(false),controllers=useRef(new Set()),downloads=useRef(new Map());
@@ -76,7 +78,7 @@ export function BlueprintPage({section='blueprint'}) {
  const sharedFirst=section==='shared';
  const registry=<section id="shared-scenarios" className="panel"><SharedScenarios renderAdministration={props=><ProjectAdministration {...props}/>} sourceXml={()=>exportBlueprintXml(readBlueprint(text))} onRemote={receiveReplay} onDisconnect={restoreLocal}/></section>;
  return <main>
-  <header className="page-head"><div><h1>{sharedFirst?'Automated QA · 공용 시나리오':'Automated QA · Blueprint'}</h1><p>{sharedFirst?'프로젝트에 게시된 QA와 Suite를 조회하고 데스크톱에서 받을 버전을 확인합니다.':'테스트 원문을 편집하고 실행 기록에서 실패한 단계를 확인합니다.'}</p></div><a href="#handoff">데스크톱으로 받는 방법</a></header>
+  <header className="page-head"><div><h1>{sharedFirst?'공용 시나리오와 실행':'Blueprint 관찰'}</h1><p>{sharedFirst?'프로젝트에 게시된 QA와 Suite를 조회하고 데스크톱에서 받을 버전을 확인합니다.':'테스트 원문을 편집하고 실행 기록에서 실패한 단계를 확인합니다.'}</p></div><a href="#handoff">데스크톱으로 받는 방법</a></header>
   {sharedFirst&&registry}
   <section className="panel" aria-label="실행 기록">
   <div className="section-head"><h2>실행 기록</h2><span>엔진 {engineContract.engineVersion}</span></div>
@@ -89,19 +91,20 @@ export function BlueprintPage({section='blueprint'}) {
   </div>
   {error&&<p role="alert" className="error">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
-  <section className="summary"><strong data-testid="run-outcome" data-outcome={state.outcome}>{state.outcome}</strong><span>방문 완료 {state.completed} / 전체 {blueprint.flow.nodes.length}</span><span>이벤트 {cursor} / {events.length}</span>{following&&<span>파일 변경 확인 중</span>}</section>
+  <section className="summary"><span className="st" data-s={STATUS[state.outcome]?.[0]||'unrun'}>{STATUS[state.outcome]?.[1]||'실행 전'}</span><strong data-testid="run-outcome" data-outcome={state.outcome}>{state.outcome}</strong><span className="strip" aria-hidden="true">{blueprint.flow.nodes.map(n=><i key={n.id} data-s={STATUS[state.states[n.id]]?.[0]||'unrun'}/>)}</span><span>방문 완료 {state.completed} / 전체 {blueprint.flow.nodes.length}</span><span>이벤트 {cursor} / {events.length}</span>{following&&<span>파일 변경 확인 중</span>}</section>
   <div className="toolbar"><button disabled={!events.length||following} onClick={()=>{setCursor(0);setPlaying(true);}}>처음부터 재생</button><button onClick={()=>setPlaying(false)} disabled={!playing}>일시정지</button><input aria-label="이벤트 재생 위치" type="range" min="0" max={events.length} value={cursor} disabled={following} onChange={e=>{setPlaying(false);setCursor(Number(e.target.value));}}/></div>
   <Blueprint blueprint={blueprint} graph={graph} states={state.states} selected={selected} onSelect={setSelected}/>
   </section>
   <div className="columns">
    <section><h2>선택한 노드: {node?.id}</h2><pre>{JSON.stringify(node,null,2)}</pre>{state.failure&&<><h3>실패 원인</h3><pre data-testid="failure">{JSON.stringify(state.failure,null,2)}</pre></>}<h3>실행 이벤트</h3><ol className="events">{events.slice(0,cursor).map(e=><li key={e.sequence}>{e.sequence} · {e.type} · {e.nodeId||'run'} {e.outcome||''}</li>)}</ol></section>
-   <section><h2>Flow JSON</h2><textarea aria-label="Blueprint JSON 편집" value={text} onChange={e=>{invalidate();setText(e.target.value);}} spellCheck="false"/><div className="toolbar"><button onClick={()=>guard(()=>apply(text))}>검사 후 화면에 적용</button><button onClick={()=>guard(()=>download())}>JSON 내보내기</button><button onClick={()=>guard(()=>download('xml'))}>Flutter용 XML 내보내기</button></div></section>
+   <section><h2>Flow JSON</h2><textarea aria-label="Blueprint JSON 편집" value={text} onChange={e=>{invalidate();setText(e.target.value);}} spellCheck="false"/><div className="toolbar"><button className="primary" onClick={()=>guard(()=>apply(text))}>검사 후 화면에 적용</button><button onClick={()=>guard(()=>download())}>JSON 내보내기</button><button onClick={()=>guard(()=>download('xml'))}>Flutter용 XML 내보내기</button></div></section>
   </div>
   <section className="panel" id="handoff"><h2>데스크톱으로 받는 방법</h2>
    <div className="delivery-options">
     <div><h3>XML 파일로 전달</h3><p>Flow JSON에서 <strong>Flutter용 XML 내보내기</strong>를 누릅니다. 데스크톱에서 대상 프로젝트의 QA 작업실을 열고 <strong>XML 직접 열기</strong>로 파일을 불러온 뒤 저장하세요.</p></div>
     <div><h3>서버 게시본 받기</h3><p>데스크톱의 <strong>서버에서 받기</strong>에서 연결할 서버 프로젝트와 게시 버전을 고릅니다. 대상 로컬 프로젝트를 선택하면 서버 버전과 연결된 QA 사본을 보관할 수 있습니다.</p></div>
    </div>
+   <p>Flutter에서 검증 후 실행하면 실제 테스트가 시작됩니다. 실행 폴더의 blueprint.json과 events.jsonl을 웹에서 열어 진행을 확인할 수 있습니다.</p>
   </section>
   <ServerConnection/>
   {!sharedFirst&&registry}

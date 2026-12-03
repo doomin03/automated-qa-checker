@@ -159,6 +159,13 @@ void main() {
         expect(await generate(), 0);
         final stored = (await file.read()).projects.single;
         expect(stored.storyboard!.states.first.choice, 1);
+        for (final qa in stored.documents) {
+          final path = file.folders.sourcePath(
+            file.folders.location(stored.id)!,
+            qa,
+          );
+          expect(await File(path).readAsString(), qa.source);
+        }
         final evidence = jsonDecode(stored.documents.first.storyEvidence!);
         expect(evidence['expected'], 'Error');
         expect(evidence['role'], 'figma');

@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/field_caption.dart';
+
 import '../models/reference_input.dart';
 import '../models/reference_region.dart';
 import '../services/reference_crop.dart';
@@ -77,10 +79,9 @@ class _ReferenceFormState extends State<ReferenceForm> {
     super.dispose();
   }
 
-  Widget input(String key, String label) => TextField(
-    key: Key('design-$key'),
-    controller: fields[key],
-    decoration: InputDecoration(labelText: label),
+  Widget input(String key, String label) => FieldCaption(
+    label,
+    child: TextField(key: Key('design-$key'), controller: fields[key]),
   );
   void save() {
     try {
@@ -189,6 +190,8 @@ class _ReferenceFormState extends State<ReferenceForm> {
       height: 560,
       child: SingleChildScrollView(
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
           children: [
             Text(
               '기준 폴더: ${widget.root}\n이미지에서 수치를 추정하지 않습니다. 수치 JSON은 공개 measurementRules의 source 없는 배열입니다.',

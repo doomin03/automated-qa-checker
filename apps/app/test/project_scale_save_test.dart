@@ -158,6 +158,7 @@ void main() {
       });
       expect(done, isTrue);
       screen.value = ProjectHome(
+        onStoryboard: () {},
         onCreate: (_) async {},
         onOpen: (_, _) async {},
         onReceived: () {},

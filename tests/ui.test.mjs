@@ -17,7 +17,7 @@ test('Blueprint browser import, real failure replay, validation and live-file up
  const page=await browser.newPage({viewport:{width:1280,height:900}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);
- await page.getByRole('heading',{name:'Automated QA · Blueprint'}).waitFor();
+ await page.getByRole('heading',{name:'Blueprint 관찰'}).waitFor();
  const api=spawn(process.execPath,[resolve('apps/server/dist/src/main.js')],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',CORS_ORIGINS:origin},windowsHide:true,stdio:'pipe'});
  t.after(()=>api.kill());let apiOutput='';api.stdout.on('data',bytes=>apiOutput+=bytes);api.stderr.resume();
  let apiOrigin;

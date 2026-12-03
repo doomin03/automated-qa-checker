@@ -1,0 +1,248 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:crypto/crypto.dart';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:automated_qa_desktop/app/qa_app.dart';
+import 'package:automated_qa_desktop/app/providers/app_providers.dart';
+import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
+import 'package:automated_qa_desktop/app/workbench/views/blueprint_workspace.dart';
+import 'package:automated_qa_desktop/app/workbench/views/storyboard_graph.dart';
+import 'package:automated_qa_desktop/features/project_workspace/models/storyboard.dart';
+import 'package:automated_qa_desktop/features/project_workspace/models/workspace.dart';
+import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
+
+import 'desktop_workspace_test.dart' show WorkspaceEngine, FakeDefaults;
+import 'storyboard_authoring_test.dart' show rows, sources;
+
+void main() {
+  test(
+    'confirmed destinations survive reload, legacy transitions remain unlinked',
+    () {
+      final board = Storyboard.parse(sources('mockup'), rows('mockup'));
+      final first = board.states.first;
+      expect(first.nextScreen, isNull);
+      final updated = board.connect(first.key, 'Settings').review(first.key, 0);
+      expect(
+        Storyboard.read(updated.toJson()).states.first.nextScreen,
+        'Settings',
+      );
+      expect(updated.connect(first.key, null).states.first.nextScreen, isNull);
+      expect(() => updated.connect(first.key, 'Absent'), throwsFormatException);
+      final invalid = rows('mockup')..first['nextScreen'] = 'Absent';
+      expect(
+        () => Storyboard.parse(sources('mockup'), invalid),
+        throwsFormatException,
+      );
+    },
+  );
+  testWidgets(
+    'project home opens graph, selected state opens its QA blocks and returns to the same state',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final root = Directory.systemTemp.createTempSync('qa-story-ux-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final engine = WorkspaceEngine();
+      late DesktopWorkspaceViewModel vm;
+      final file = WorkspaceFileService(directory: root);
+      await tester.pumpWidget(
+        AppProviders(
+          engineService: engine,
+          desktopDefaultsService: FakeDefaults(),
+          workspaceFileService: file,
+          child: Builder(
+            builder: (context) {
+              vm = context.read<DesktopWorkspaceViewModel>();
+              return const QaApp();
+            },
+          ),
+        ),
+      );
+      for (var i = 0; i < 150 && !vm.initialized; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(vm.initialized, isTrue);
+      final board = Storyboard.parse(sources('mockup'), rows('mockup'));
+      final current = board.states[1], ws = vm.workspace;
+      final path = File('${root.path}/reference.png');
+      final bytes = (await tester.runAsync(() async {
+        final picture = ui.PictureRecorder();
+        ui.Canvas(picture)
+            .drawColor(const ui.Color(0xff3352d1), ui.BlendMode.src);
+        final drawing = picture.endRecording(),
+            image = await drawing.toImage(32, 16);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        drawing.dispose();
+        image.dispose();
+        final bytes = data!.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+        await path.writeAsBytes(bytes);
+        return bytes;
+      }))!;
+      vm.work.settings.update(
+        vm.work.settings.execution.copyWith(referenceRoot: root.path),
+      );
+      final contract = jsonDecode(
+        File('assets/engine-contract.json').readAsStringSync(),
+      );
+      final input = jsonEncode({
+        ...contract['example'] as Map<String, dynamic>,
+        'references': [
+          {
+            'id': 'original-logo',
+            'images': [
+              {
+                'id': 'tile',
+                'path': 'reference.png',
+                'sha256': sha256.convert(bytes).toString(),
+                'region': 'viewport',
+                'threshold': {'channelTolerance': 0, 'maxDiffRatio': 0},
+              },
+            ],
+            'measurementRules': [
+              {
+                'metric': 'bbox.width',
+                'expected': 320,
+                'tolerance': 1,
+                'unit': 'cssPx',
+              },
+            ],
+          },
+        ],
+      });
+      await tester.runAsync(() async {
+        expect(await ws.createProject('Checkout'), isTrue);
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('스토리보드'));
+      await tester.pumpAndSettle();
+      final plan = find.byKey(const ValueKey('source-path-plan'));
+      final mock = find.byKey(const ValueKey('source-path-mockup'));
+      expect(tester.getTopLeft(mock).dy, tester.getTopLeft(plan).dy);
+      await tester.enterText(mock, 'design/login.html');
+      await tester.tap(find.text('Git 기획 + Figma'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Git 기획 + 디자인 목업'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(mock).controller!.text,
+        'design/login.html',
+      );
+      tester.view.physicalSize = const Size(640, 720);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopLeft(mock).dy,
+        greaterThan(tester.getBottomLeft(plan).dy),
+      );
+      final captions = find.text('출처 경로 또는 원본 링크');
+      expect(captions, findsNWidgets(2));
+      expect(
+        tester.getBottomLeft(captions.first).dy,
+        lessThan(tester.getTopLeft(plan).dy),
+      );
+      await tester.ensureVisible(mock);
+      await tester.pumpAndSettle();
+      expect(mock.hitTestable(), findsOneWidget);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('QA 목록'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        expect(
+          await ws.saveStoryboard(
+            ws.projectId!,
+            ws.workspace.revision,
+            board.connect(current.key, 'Settings'),
+            isCurrent: () => true,
+            generated: [
+              QaDocument(
+                id: 'linked',
+                name: 'Login check',
+                source: input,
+                storyEvidence: jsonEncode({
+                  'screen': current.screen,
+                  'state': current.state,
+                }),
+              ),
+              QaDocument(id: 'unrelated', name: 'Other check', source: input),
+            ],
+          ),
+          isTrue,
+        );
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('스토리보드'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StoryboardGraph), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('graph-state-${current.key}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Login check'), findsOneWidget);
+      expect(find.text('Other check'), findsNothing);
+      await tester.tap(find.text('디자인 기준'));
+      await tester.pumpAndSettle();
+      expect(find.text('original-logo'), findsOneWidget);
+      expect(find.textContaining('320 ± 1'), findsOneWidget);
+      Future<void> toggleImage() async {
+        await tester.tap(find.byTooltip('기준 PNG 미리보기'));
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await toggleImage();
+      expect(find.text('32 × 16 px'), findsOneWidget);
+      await toggleImage();
+      await tester.runAsync(() => path.writeAsBytes([...bytes, 0]));
+      await toggleImage();
+      expect(find.textContaining('해시가 다릅니다'), findsOneWidget);
+      await toggleImage();
+      await tester.tap(find.text('Login check'));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(ws.qaId, 'linked');
+      expect(find.byType(BlueprintWorkspace), findsOneWidget);
+      expect(find.byKey(const Key('blueprint-node-start')), findsOneWidget);
+      expect(find.byKey(const Key('blueprint-node-submit')), findsOneWidget);
+      expect(vm.work.run.result, isNull);
+      await tester.tap(find.text('스토리보드'));
+      await tester.pumpAndSettle();
+      expect(find.text('Login check'), findsOneWidget);
+      tester.view.physicalSize = const Size(640, 720);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('상태 상세'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('디자인 기준'));
+      await tester.pumpAndSettle();
+      expect(find.text('Login check'), findsOneWidget);
+      await tester.tap(find.byTooltip('QA 목록'));
+      await tester.pumpAndSettle();
+      expect(ws.qa, isNull);
+    },
+  );
+}

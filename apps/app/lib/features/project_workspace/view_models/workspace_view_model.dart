@@ -119,7 +119,12 @@ class WorkspaceViewModel extends ChangeNotifier {
         if (p == null || name.trim().isEmpty) {
           throw const FormatException('프로젝트와 QA 이름이 필요합니다.');
         }
-        final q = QaDocument(id: _id(), name: name.trim(), source: source,appiumConfig:appiumConfig);
+        final q = QaDocument(
+          id: _id(),
+          name: name.trim(),
+          source: source,
+          appiumConfig: appiumConfig,
+        );
         final value = await repository.save(
           _workspace.copyWith(
             settings: appiumConfig == null
@@ -175,6 +180,8 @@ class WorkspaceViewModel extends ChangeNotifier {
             .map((item) => item.id == destination ? updated : item)
             .toList(),
       ),
+      projectId: destination,
+      generatedIds: generated.map((q) => q.id),
       canCommit: current,
     );
     if (!_disposed) _workspace = value;
@@ -250,7 +257,9 @@ class WorkspaceViewModel extends ChangeNotifier {
                                 name: qaName,
                                 source: source,
                                 prompt: prompt,
-                                appiumConfig: d.appiumConfig==null ? null : settings?['appiumConfig'],
+                                appiumConfig: d.appiumConfig == null
+                                    ? null
+                                    : settings?['appiumConfig'],
                               )
                             : d,
                       )

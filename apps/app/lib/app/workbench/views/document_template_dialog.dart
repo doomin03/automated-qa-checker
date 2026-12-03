@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/field_caption.dart';
+
 import 'package:provider/provider.dart';
 
 import '../view_models/document_template_view_model.dart';
@@ -132,12 +135,12 @@ class _DocumentTemplateDialogState extends State<DocumentTemplateDialog> {
                   decoration: const InputDecoration(labelText: '대상 testId'),
                 ),
               if (selected == 'web-input-check')
-                TextField(
-                  enabled: !vm.busy,
-                  onChanged: (_) => vm.clear(),
-                  controller: value,
-                  decoration: const InputDecoration(
-                    labelText: '입력·확인할 값 (비밀은 고급 secretRef 사용)',
+                FieldCaption(
+                  '입력·확인할 값 (비밀은 고급 secretRef 사용)',
+                  child: TextField(
+                    enabled: !vm.busy,
+                    onChanged: (_) => vm.clear(),
+                    controller: value,
                   ),
                 ),
               CheckboxListTile(
@@ -162,15 +165,14 @@ class _DocumentTemplateDialogState extends State<DocumentTemplateDialog> {
                       },
               ),
               if (useAdvanced)
-                TextField(
-                  enabled: !vm.busy,
-                  onChanged: (_) => vm.clear(),
-                  controller: advanced,
-                  minLines: 6,
-                  maxLines: 12,
-                  decoration: const InputDecoration(
-                    labelText:
-                        '공개 inputSchema의 bindings · native target은 직접 지정',
+                FieldCaption(
+                  '공개 inputSchema의 bindings · native target은 직접 지정',
+                  child: TextField(
+                    enabled: !vm.busy,
+                    onChanged: (_) => vm.clear(),
+                    controller: advanced,
+                    minLines: 6,
+                    maxLines: 12,
                   ),
                 ),
               if (template != null)

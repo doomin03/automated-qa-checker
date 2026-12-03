@@ -17,6 +17,22 @@ class QaDocument {
   final LastRun? lastRun;
   final String? appiumConfig;
   final String? storyEvidence;
+  String? get storyboardStateKey {
+    final evidence = storyEvidence;
+    if (evidence == null) return null;
+    try {
+      final value = jsonDecode(evidence);
+      if (value is Map &&
+          value['screen'] is String &&
+          value['state'] is String) {
+        return storyDigest([value['screen'], value['state']]);
+      }
+    } on FormatException {
+      // Older imported documents can carry unstructured evidence.
+    }
+    return null;
+  }
+
   QaDocument copyWith({
     String? name,
     String? source,

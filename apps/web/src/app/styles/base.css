@@ -1,0 +1,36 @@
+/* 기본 요소: 화면 코드가 대부분 일반 태그를 쓰므로 태그 자체를 목업 스타일로 맞춘다. */
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--surface-base); }
+body { margin: 0; font: 14px/1.55 var(--font-sans); color: var(--text-primary); background: var(--surface-base); -webkit-font-smoothing: antialiased; letter-spacing: -0.005em; }
+h1 { font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 12px; }
+h3 { font-size: 14px; font-weight: 650; margin: 16px 0 8px; }
+p { margin: 6px 0; } a { color: var(--accent); }
+code, pre, kbd, .mono { font-family: var(--font-mono); }
+button, .button, input, select, textarea { font: inherit; color: inherit; }
+button, .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-h); padding: 0 14px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-panel); box-shadow: var(--shadow-sm);
+  font-weight: 500; cursor: pointer; white-space: nowrap; transition: background-color var(--ease), border-color var(--ease); }
+button:hover, .button:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
+button.primary:hover { background: var(--primary-hover); }
+.button input { display: none; }
+:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--radius); }
+input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea {
+  min-height: var(--control-h); padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-panel); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input[type=range] { accent-color: var(--primary); }
+input[type=checkbox], input[type=radio] { accent-color: var(--primary); width: 16px; height: 16px; }
+label { color: var(--text-secondary); font-size: 13px; }
+label:has(> input:not([type=checkbox]):not([type=radio]), > select, > textarea) { display: inline-grid; gap: 4px; margin: 4px 12px 4px 0; }
+label:has(> input[type=checkbox], > input[type=radio]) { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
+fieldset { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 16px; margin: 12px 0; }
+legend { padding: 0 6px; font-weight: 600; color: var(--text-secondary); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-sunken); border-radius: var(--radius); padding: 12px; font-size: 12px; margin: 8px 0; }
+textarea { width: 100%; font: 12.5px/1.6 var(--font-mono); resize: vertical; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-secondary); font-weight: 600; }
+img { max-width: 100%; border-radius: var(--radius); }
+ol, ul { padding-left: 20px; } li { margin: 3px 0; }
