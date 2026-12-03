@@ -1,34 +1,51 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/field_caption.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
+import 'storyboard_details.dart';
+import 'storyboard_execution_target.dart';
 
 class StoryboardDialog extends StatefulWidget {
-  const StoryboardDialog(this.authoring, {this.stateKey, super.key});
-  final String? stateKey;
+  const StoryboardDialog(
+    this.authoring, {
+    this.stateKey,
+    this.initialKind,
+    this.initialRequest = '',
+    this.nextLabel,
+    super.key,
+  });
+  final String? stateKey, initialKind, nextLabel;
+  final String initialRequest;
   final StoryboardAuthoring authoring;
   @override
   State<StoryboardDialog> createState() => _StoryboardDialogState();
 }
 
 class _StoryboardDialogState extends State<StoryboardDialog> {
-  final target = TextEditingController();
-  String platform = 'web', kind = 'functional', message = '';
-  bool busy = false;
+  late final TextEditingController target;
+  late final TextEditingController request;
+  late String platform;
+  late String kind;
+  String message = '';
+  bool busy = false, saved = false;
   int index = 0;
   StoryScope scope = StoryScope.state;
   StoryboardAuthoring get vm => widget.authoring;
+
   @override
   void initState() {
     super.initState();
-    final initial =
-        vm.board?.states.indexWhere((s) => s.key == widget.stateKey) ?? -1;
-    if (initial >= 0) index = initial;
+    kind = widget.initialKind == 'design' ? 'design' : 'functional';
+    request = TextEditingController(text: widget.initialRequest);
+    platform = vm.session?.executionPlatform ?? 'web';
+    target = TextEditingController(text: vm.session?.executionTarget);
   }
 
   @override
   void dispose() {
     target.dispose();
+    request.dispose();
     super.dispose();
   }
 
@@ -48,169 +65,185 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
     }
   }
 
-  Widget dropdown<T>(T value, Map<T, String> values, void Function(T) change) =>
-      DropdownButton<T>(
-        value: value,
-        items: values.entries
-            .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-            .toList(),
-        onChanged: (v) {
-          if (v != null) setState(() => change(v));
-        },
-      );
+  Future<void> review(Storyboard board, StoryState state) async {
+    final decision = await showStoryboardEvidence(context, board, state);
+    if (!mounted || decision == null) return;
+    await perform(() async {
+      await vm.review(state, decision.choice, () => mounted);
+      return '검토 결정을 저장했습니다.';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final board = vm.board;
-    final current = board?.states[index];
-    final rows = board != null && current != null
-        ? board.scoped(scope, current)
-        : <StoryState>[];
+    final singleRow = widget.stateKey != null;
+    final current = singleRow
+        ? board?.states.where((s) => s.key == widget.stateKey).firstOrNull
+        : board?.states.elementAtOrNull(index);
+    final rows = current == null
+        ? const <StoryState>[]
+        : board!.scoped(scope, current);
+    final theme = Theme.of(context);
+    String? exclusion(StoryState state) =>
+        vm.exclusion(state, platform, kind, target.text, request: request.text);
     return PopScope(
       canPop: !busy,
       child: AlertDialog(
-        title: const Text('프로젝트 스토리보드'),
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        title: Text(
+          saved
+              ? 'QA를 저장했습니다'
+              : singleRow
+              ? '이 행의 QA XML 생성'
+              : '범위별 QA XML 생성',
+        ),
         content: SizedBox(
-          width: 620,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                IgnorePointer(
-                  ignoring: busy,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 12,
-                    children: [
-                      if (current != null) ...[
-                        for (final s in board!.sources.where(
-                          (s) =>
-                              board.plan == null ||
-                              current.mapping?.reference == s.reference ||
-                              current.options.any(
-                                (o) => o.reference == s.reference,
-                              ),
-                        ))
-                          SelectableText(
-                            '${s.role} · ${s.reference} · ${s.version.substring(0, 12)}',
+          width: 520,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              if (saved && current != null)
+                Text(
+                  '${current.screen} · ${current.state}',
+                  style: theme.textTheme.titleMedium,
+                )
+              else if (current == null)
+                const Text('생성할 스토리보드 행을 찾을 수 없습니다.')
+              else ...[
+                if (singleRow)
+                  Text(
+                    '${current.screen} · ${current.state}',
+                    style: theme.textTheme.titleMedium,
+                  )
+                else ...[
+                  DropdownButtonFormField<int>(
+                    initialValue: index,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: '기준 행'),
+                    items: [
+                      for (final (i, s) in board!.states.indexed)
+                        DropdownMenuItem(
+                          value: i,
+                          child: Text(
+                            '${s.screen} · ${s.state}',
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        DropdownButton<int>(
-                          isExpanded: true,
-                          value: index,
-                          items: [
-                            for (var i = 0; i < board.states.length; i++)
-                              DropdownMenuItem(
-                                value: i,
-                                child: Text(
-                                  '${board.states[i].screen} / ${board.states[i].state}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (v) {
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (v) {
                             if (v != null) setState(() => index = v);
                           },
-                        ),
-                        SelectableText(current.transition),
-                        Text(
-                          current.choice == null
-                              ? (current.options.length > 1
-                                    ? '근거가 충돌합니다. 채택할 기대 결과를 선택하세요.'
-                                    : '기대 결과를 확인하세요.')
-                              : '기대 결과 확정됨',
-                        ),
-                        for (final (i, o) in current.options.indexed)
-                          ListTile(
-                            selected: i == current.choice,
-                            title: Text(o.expected),
-                            subtitle: SelectableText(
-                              '${o.reference ?? o.role} · ${o.quote}',
-                            ),
-                            trailing: TextButton(
-                              onPressed: () => perform(() async {
-                                await vm.review(current, i, () => mounted);
-                                return '검토 결정을 저장했습니다.';
-                              }),
-                              child: Text(i == current.choice ? '채택됨' : '채택'),
-                            ),
-                          ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: () => perform(() async {
-                              await vm.review(current, null, () => mounted);
-                              return '보류했습니다. 다른 화면을 선택할 수 있습니다.';
-                            }),
-                            child: const Text('검토 보류'),
-                          ),
-                        ),
-                        const Divider(),
-                        Wrap(
-                          spacing: 18,
-                          children: [
-                            dropdown(scope, {
-                              StoryScope.state: '현재 상태',
-                              StoryScope.screen: '현재 화면',
-                              StoryScope.project: '전체 프로젝트',
-                            }, (v) => scope = v),
-                            dropdown(
-                              platform,
-                              {'web': '웹', 'android': 'Android', 'ios': 'iOS'},
-                              (v) {
-                                platform = v;
-                                target.clear();
-                              },
-                            ),
-                            dropdown(kind, {
-                              'functional': '기능 QA',
-                              'design': '디자인 QA',
-                            }, (v) => kind = v),
-                          ],
-                        ),
-                        TextField(
-                          controller: target,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            labelText: platform == 'web' ? '실행 URL' : '앱 식별자',
-                          ),
-                        ),
-                        for (final s in rows)
-                          Text(
-                            '${s.screen} / ${s.state} · ${vm.exclusion(s, platform, kind, target.text) ?? '생성 대상'}',
-                          ),
-                        FilledButton(
-                          onPressed:
-                              rows.every(
-                                (s) =>
-                                    vm.exclusion(
-                                      s,
-                                      platform,
-                                      kind,
-                                      target.text,
-                                    ) !=
-                                    null,
-                              )
+                  ),
+                  DropdownButtonFormField<StoryScope>(
+                    initialValue: scope,
+                    decoration: const InputDecoration(labelText: '생성 범위'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: StoryScope.state,
+                        child: Text('현재 상태'),
+                      ),
+                      DropdownMenuItem(
+                        value: StoryScope.screen,
+                        child: Text('현재 화면'),
+                      ),
+                      DropdownMenuItem(
+                        value: StoryScope.project,
+                        child: Text('전체 프로젝트'),
+                      ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (v) {
+                            if (v != null) setState(() => scope = v);
+                          },
+                  ),
+                ],
+                SelectableText(current.transition),
+                StoryboardDetailTile(
+                  icon: Icons.fact_check_outlined,
+                  title: '기대 결과와 근거',
+                  subtitle: current.choice == null
+                      ? '검토 대기 · 후보 ${current.options.length}개'
+                      : '채택됨 · ${current.options[current.choice!].expected}',
+                  onTap: busy ? null : () => review(board!, current),
+                ),
+                const Divider(height: 1),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final entry in const {
+                        'functional': '기능 QA',
+                        'design': '디자인 QA',
+                      }.entries)
+                        ChoiceChip(
+                          label: Text(entry.value),
+                          selected: kind == entry.key,
+                          onSelected: busy
                               ? null
-                              : () => perform(() async {
-                                  final n = await vm.generate(
-                                    scope,
-                                    current,
-                                    platform,
-                                    kind,
-                                    target.text.trim(),
-                                    () => mounted,
-                                  );
-                                  return 'Engine 검증을 통과한 QA $n개를 프로젝트에 저장했습니다.';
-                                }),
-                          child: const Text('QA 생성 및 검증'),
+                              : (_) => setState(() => kind = entry.key),
                         ),
-                      ],
                     ],
                   ),
                 ),
-                if (busy) const LinearProgressIndicator(),
-                if (message.isNotEmpty) SelectableText(message),
+                if (singleRow)
+                  FieldCaption(
+                    '검증할 내용 (선택)',
+                    child: TextField(
+                      key: const ValueKey('story-qa-request'),
+                      controller: request,
+                      enabled: !busy,
+                      minLines: 2,
+                      maxLines: 4,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: kind == 'design'
+                            ? '예: 작은 화면에서 버튼과 안내 문구가 겹치는지 확인'
+                            : '예: 입력을 취소하고 다시 시도하는 경우 확인',
+                      ),
+                    ),
+                  ),
+                StoryboardExecutionTarget(
+                  platform: platform,
+                  controller: target,
+                  enabled: !busy,
+                  onPlatform: (value) => setState(() {
+                    platform = value;
+                    target.clear();
+                  }),
+                ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: target,
+                  builder: (context, value, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final row in rows)
+                        if (!singleRow || exclusion(row) != null)
+                          Text(
+                            [
+                              if (!singleRow) '${row.screen} / ${row.state}',
+                              switch (exclusion(row)) {
+                                '이미 생성됨' when singleRow => '이미 생성한 QA입니다. 다른 검증 내용을 입력하거나 QA 종류를 바꿔 주세요.',
+                                final reason? => reason,
+                                null => '생성 대상',
+                              },
+                            ].join(' · '),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                    ],
+                  ),
+                ),
               ],
-            ),
+              if (busy) const LinearProgressIndicator(),
+              if (message.isNotEmpty) SelectableText(message),
+            ],
           ),
         ),
         actions: [
@@ -218,6 +251,48 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
             onPressed: busy ? null : () => Navigator.pop(context),
             child: const Text('닫기'),
           ),
+          if (saved) ...[
+            OutlinedButton.icon(
+              icon: const Icon(Icons.add),
+              label: const Text('같은 행에 더 추가'),
+              onPressed: () => setState(() {
+                saved = false;
+                message = '';
+                request.clear();
+              }),
+            ),
+            if (widget.nextLabel case final next?)
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.arrow_forward),
+                label: Text(next),
+              ),
+          ] else
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: target,
+              builder: (context, value, _) => FilledButton.icon(
+                icon: const Icon(Icons.code),
+                label: const Text('QA XML 생성'),
+                onPressed:
+                    busy ||
+                        current == null ||
+                        !rows.any((s) => exclusion(s) == null)
+                    ? null
+                    : () => perform(() async {
+                        final count = await vm.generate(
+                          scope,
+                          current,
+                          platform,
+                          kind,
+                          value.text.trim(),
+                          () => mounted,
+                          request: request.text,
+                        );
+                        if (mounted && singleRow && count > 0) saved = true;
+                        return '검증을 통과한 QA $count개를 프로젝트에 저장했습니다.';
+                      }),
+              ),
+            ),
         ],
       ),
     );

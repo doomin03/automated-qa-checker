@@ -3,6 +3,14 @@ import 'package:flutter/material.dart';
 import '../../../core/widgets/field_caption.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
+import 'storyboard_details.dart';
+
+typedef JourneySelection = ({
+  String? document,
+  String state,
+  String journey,
+  int step,
+});
 
 class ProjectJourneys extends StatefulWidget {
   const ProjectJourneys(this.authoring, {this.initialJourney = 0, super.key});
@@ -13,9 +21,12 @@ class ProjectJourneys extends StatefulWidget {
 }
 
 class _ProjectJourneysState extends State<ProjectJourneys> {
-  final target = TextEditingController();
+  late final target = TextEditingController(
+    text: widget.authoring.session?.executionTarget,
+  );
   final revision = TextEditingController();
-  String platform = 'web', error = '', revisionStatus = '';
+  late String platform = widget.authoring.session?.executionPlatform ?? 'web';
+  String error = '', revisionStatus = '';
   bool busy = false;
   late int selected = widget.initialJourney;
   Map<String, Map<int, String>> get sourceGaps => {
@@ -32,15 +43,48 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
   }
 
   Future<void> revise() async {
+    final request = await showStoryboardDetails<String>(
+      context,
+      title: 'AI에 초안 수정 요청',
+      builder: (dialogContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          FieldCaption(
+            '어떻게 바꿀까요?',
+            child: TextField(
+              controller: revision,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                hintText: '예: 취소 후 재시도를 별도 여정으로 추가해 줘',
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: revision,
+              builder: (_, value, _) => FilledButton(
+                onPressed: value.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(dialogContext, value.text.trim()),
+                child: const Text('초안 수정'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || request == null) return;
     setState(() {
       busy = true;
       error = '';
       revisionStatus = '';
     });
     try {
-      await widget.authoring.reviseProject(revision.text, () => mounted, (
-        text,
-      ) {
+      await widget.authoring.reviseProject(request, () => mounted, (text) {
         if (mounted) setState(() => revisionStatus = text);
       });
       if (mounted) {
@@ -76,7 +120,12 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
         () => mounted,
       );
       if (mounted) {
-        Navigator.pop(context, (document: id, state: j.steps.first));
+        Navigator.pop<JourneySelection>(context, (
+          document: id,
+          state: j.steps.first,
+          journey: j.name,
+          step: 0,
+        ));
       }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -93,6 +142,7 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
     final states = {for (final s in board.states) s.key: s};
     final original = journey.sourceCase;
     final links = {for (final link in plan.referenceLinks) link.url: link};
+    final gaps = unlinked.entries.where((entry) => entry.value.isNotEmpty);
     const kinds = {
       'plan': '기획',
       'mockup': '목업',
@@ -125,158 +175,197 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
               children: [
                 Text(plan.goal),
                 if (!widget.authoring.hasLinkedQa)
-                  ExpansionTile(
-                    title: const Text('AI에 초안 수정 요청'),
-                    children: [
-                      FieldCaption(
-                        '어떻게 바꿀까요?',
-                        child: TextField(
-                          controller: revision,
-                          enabled: !busy,
-                          minLines: 1,
-                          maxLines: 4,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            hintText: '예: 취소 후 재시도를 별도 여정으로 추가해 줘',
-                          ),
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: OutlinedButton(
-                          onPressed: busy || revision.text.trim().isEmpty
-                              ? null
-                              : revise,
-                          child: const Text('초안 수정'),
-                        ),
-                      ),
-                      if (revisionStatus.isNotEmpty) Text(revisionStatus),
-                    ],
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: busy ? null : revise,
+                      label: const Text('AI에 초안 수정 요청'),
+                    ),
                   )
                 else
                   const Text('이 스토리보드로 QA가 생성되어 AI 초안 수정이 종료되었습니다.'),
-                ExpansionTile(
-                  title: Text(
-                    '사용한 자료 ${board.sources.length} / 후보 ${plan.available}',
-                  ),
-                  children: [
-                    if (widget.authoring.session?.guidance case final guide?
-                        when guide.mode != 'none')
-                      ExpansionTile(
-                        leading: const Icon(Icons.menu_book_outlined),
-                        title: Text(
-                          guide.mode == 'internal'
-                              ? '적용한 프로젝트 지침'
-                              : '적용한 외부 지침서',
-                        ),
-                        subtitle: Text(guide.reference),
-                        childrenPadding: const EdgeInsets.fromLTRB(
-                          16,
-                          0,
-                          16,
-                          12,
-                        ),
-                        children: [SelectableText(guide.content)],
-                      ),
-                    for (final s in board.sources.where(
-                      (s) => !links.containsKey(s.reference),
-                    ))
-                      ListTile(title: SelectableText(s.reference)),
-                    for (final link in links.values)
-                      ListTile(
-                        leading: const Icon(Icons.link),
-                        title: SelectableText(link.url),
-                        subtitle: Text(
-                          '${kinds[link.category] ?? '문서'} · ${link.hasExcerpt ? '발췌문 포함' : '링크만 기록'}',
-                        ),
-                      ),
-                  ],
-                ),
-                if (plan.questions.isNotEmpty)
-                  ExpansionTile(
-                    title: Text('확인할 항목 ${plan.questions.length}'),
-                    children: [
-                      for (final q in plan.questions)
-                        ListTile(title: SelectableText(q)),
-                    ],
-                  ),
-                for (final entry in unlinked.entries.where(
-                  (e) => e.value.isNotEmpty,
-                ))
-                  ExpansionTile(
-                    title: Text('원본 TC 대조 · 연결되지 않은 내용 ${entry.value.length}행'),
-                    subtitle: Text(entry.key),
-                    children: [
-                      for (final line in entry.value.entries.take(8))
-                        ListTile(
-                          title: SelectableText('${line.key}행　${line.value}'),
-                        ),
-                      if (entry.value.length > 8)
-                        ExpansionTile(
-                          title: const Text('나머지 원문 확인'),
-                          children: [
-                            SelectableText(
-                              entry.value.entries
-                                  .skip(8)
-                                  .map((e) => '${e.key}행　${e.value}')
-                                  .join('\n'),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                DropdownButtonFormField<int>(
-                  key: ObjectKey(plan),
-                  initialValue: selected,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'QA 흐름'),
-                  items: [
-                    for (final (i, j) in plan.journeys.indexed)
-                      DropdownMenuItem(
-                        value: i,
-                        child: Text(j.name, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: busy
+                if (revisionStatus.isNotEmpty) Text(revisionStatus),
+                StoryboardDetailTile(
+                  icon: Icons.folder_open_outlined,
+                  title:
+                      '사용한 자료 ${board.sources.length} / 후보 ${plan.available}',
+                  onTap: busy
                       ? null
-                      : (i) => setState(() {
-                          selected = i!;
-                          error = '';
-                        }),
-                ),
-                if (original != null)
-                  ExpansionTile(
-                    title: Text('기존 TC · ${original.id}'),
-                    subtitle: Text(original.reference),
-                    children: [
-                      ListTile(
-                        title: const Text('원본 절차와 기대 결과'),
-                        subtitle: SelectableText(original.excerpt),
-                      ),
-                    ],
-                  )
-                else if (plan.tcReferences.isNotEmpty)
-                  const Text('AI 추가 제안'),
-                if (plan.categories.isNotEmpty)
-                  ExpansionTile(
-                    title: Text('연결된 근거 ${journey.evidence.length}개'),
-                    children: [
-                      for (final e in journey.evidence)
-                        ListTile(
-                          title: Text(
-                            '${kinds[plan.categories[e.reference]] ?? '문서'} · ${e.reference}',
+                      : () => showStoryboardDetails<void>(
+                          context,
+                          title: '사용한 자료',
+                          builder: (_) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 14,
+                            children: [
+                              if (widget.authoring.session?.guidance
+                                  case final guide?
+                                  when guide.mode != 'none') ...[
+                                _DetailText(
+                                  guide.mode == 'internal'
+                                      ? '프로젝트 지침 · ${guide.reference}'
+                                      : '외부 지침서 · ${guide.reference}',
+                                  guide.content,
+                                ),
+                                const Divider(),
+                              ],
+                              for (final s in board.sources.where(
+                                (s) => !links.containsKey(s.reference),
+                              ))
+                                _DetailText(
+                                  kinds[plan.categories[s.reference] ??
+                                          s.role] ??
+                                      '문서',
+                                  s.reference,
+                                ),
+                              for (final link in links.values)
+                                _DetailText(
+                                  '${kinds[link.category] ?? '문서'} · ${link.hasExcerpt ? '발췌문 포함' : '링크만 기록'}',
+                                  link.url,
+                                ),
+                            ],
                           ),
-                          subtitle: SelectableText(e.quote),
                         ),
-                      if (uncited.isNotEmpty)
-                        ListTile(
-                          title: Text('연결된 인용 없음 · ${uncited.join(', ')}'),
-                        ),
-                    ],
+                ),
+                if (plan.questions.isNotEmpty || gaps.isNotEmpty)
+                  StoryboardDetailTile(
+                    icon: Icons.fact_check_outlined,
+                    title: '검토할 항목',
+                    subtitle: [
+                      if (plan.questions.isNotEmpty)
+                        '확인 질문 ${plan.questions.length}개',
+                      if (gaps.isNotEmpty)
+                        '미연결 원문 ${gaps.fold<int>(0, (total, entry) => total + entry.value.length)}행',
+                    ].join(' · '),
+                    onTap: busy
+                        ? null
+                        : () => showStoryboardDetails<void>(
+                            context,
+                            title: '검토할 항목',
+                            builder: (_) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 18,
+                              children: [
+                                if (plan.questions.isNotEmpty)
+                                  _DetailText(
+                                    '확인 질문',
+                                    plan.questions.join('\n\n'),
+                                  ),
+                                for (final entry in gaps)
+                                  _DetailText(
+                                    '원본 TC 대조 · ${entry.key}',
+                                    entry.value.entries
+                                        .map((e) => '${e.key}행　${e.value}')
+                                        .join('\n'),
+                                  ),
+                              ],
+                            ),
+                          ),
                   ),
-                ExpansionTile(
-                  key: ObjectKey(journey),
-                  title: Text('여정 단계 ${journey.steps.length}개'),
+                const Divider(),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        journey.name,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    if (plan.journeys.length > 1)
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final index = await showStoryboardDetails<int>(
+                                  context,
+                                  title: '여정 선택',
+                                  builder: (dialogContext) => Column(
+                                    children: [
+                                      for (final (i, j)
+                                          in plan.journeys.indexed)
+                                        ListTile(
+                                          title: Text(j.name),
+                                          subtitle: Text(
+                                            '단계 ${j.steps.length}개',
+                                          ),
+                                          selected: i == selected,
+                                          trailing: i == selected
+                                              ? const Icon(Icons.check)
+                                              : null,
+                                          onTap: () =>
+                                              Navigator.pop(dialogContext, i),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                                if (mounted && index != null) {
+                                  setState(() {
+                                    selected = index;
+                                    error = '';
+                                  });
+                                }
+                              },
+                        child: const Text('여정 선택'),
+                      ),
+                  ],
+                ),
+                if (original == null && plan.tcReferences.isNotEmpty)
+                  const Text('AI 추가 제안'),
+                if (original != null || plan.categories.isNotEmpty)
+                  StoryboardDetailTile(
+                    icon: Icons.article_outlined,
+                    title: original == null ? '여정 근거 보기' : '원본 TC와 근거 보기',
+                    subtitle: [
+                      if (original != null) original.id,
+                      '인용 ${journey.evidence.length}개',
+                    ].join(' · '),
+                    onTap: busy
+                        ? null
+                        : () => showStoryboardDetails<void>(
+                            context,
+                            title: original == null ? '여정 근거' : '원본 TC와 근거',
+                            subtitle: journey.name,
+                            builder: (_) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 16,
+                              children: [
+                                if (original != null) ...[
+                                  _DetailText(original.id, original.reference),
+                                  if (original.precondition
+                                      case final condition?)
+                                    _DetailText('사전 조건', condition),
+                                  _DetailText(
+                                    '원본 절차',
+                                    [
+                                      for (final (i, step)
+                                          in original.procedure.indexed)
+                                        '${i + 1}. $step',
+                                    ].join('\n'),
+                                  ),
+                                  _DetailText('기대 결과', original.expected),
+                                  _DetailText('원문 발췌', original.excerpt),
+                                ],
+                                if (journey.evidence.isNotEmpty &&
+                                    original != null)
+                                  const Divider(),
+                                for (final e in journey.evidence)
+                                  _DetailText(
+                                    '${kinds[plan.categories[e.reference]] ?? '문서'} · ${e.reference}',
+                                    e.quote,
+                                  ),
+                                if (plan.categories.isNotEmpty &&
+                                    uncited.isNotEmpty)
+                                  Text('연결된 인용 없음 · ${uncited.join(', ')}'),
+                              ],
+                            ),
+                          ),
+                  ),
+                Text(
+                  '여정 단계 ${journey.steps.length}개',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Column(
                   children: [
                     for (final (i, key) in journey.steps.indexed)
                       ListTile(
@@ -292,9 +381,11 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: busy
                             ? null
-                            : () => Navigator.pop(context, (
+                            : () => Navigator.pop<JourneySelection>(context, (
                                 document: null,
                                 state: key,
+                                journey: journey.name,
+                                step: i,
                               )),
                       ),
                   ],
@@ -347,10 +438,25 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
             onPressed: busy || pending > 0 || target.text.trim().isEmpty
                 ? null
                 : () => generate(journey),
-            child: const Text('흐름 전체를 QA로 생성'),
+            child: const Text('이 여정의 QA XML 생성'),
           ),
         ],
       ),
     );
   }
+}
+
+class _DetailText extends StatelessWidget {
+  const _DetailText(this.label, this.value);
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 4,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.labelLarge),
+      SelectableText(value),
+    ],
+  );
 }

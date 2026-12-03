@@ -41,7 +41,7 @@ class StorySource {
     }
   }
   final String role, reference, content;
-  String get version => sha256.convert(utf8.encode(content)).toString();
+  late final String version = sha256.convert(utf8.encode(content)).toString();
   Map<String, dynamic> toJson() => {
     'role': role,
     'reference': reference,
@@ -554,6 +554,9 @@ class Storyboard {
   );
   final List<StorySource> sources;
   final List<StoryState> states;
+  late final Map<String, StoryState> statesByKey = Map.unmodifiable({
+    for (final state in states) state.key: state,
+  });
   factory Storyboard.parse(
     List<StorySource> sources,
     dynamic rows, {

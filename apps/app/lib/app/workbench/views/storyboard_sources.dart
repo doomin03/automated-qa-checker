@@ -54,13 +54,10 @@ class StoryboardSourcesState extends State<StoryboardSources> {
   @override
   void initState() {
     super.initState();
-    inputs = Map.of(
-      sessionMode
-          ? widget.authoring.session!.inputs
-          : const <String, dynamic>{},
-    );
-    platform = inputs['executionPlatform'] as String? ?? 'web';
-    target.text = inputs['executionTarget'] as String? ?? '';
+    final session = sessionMode ? widget.authoring.session : null;
+    inputs = Map.of(session?.inputs ?? const <String, dynamic>{});
+    platform = session?.executionPlatform ?? 'web';
+    target.text = session?.executionTarget ?? '';
     target.addListener(markChanged);
     final mode = inputs['mode'];
     if (const ['tc', 'folder', 'mockup', 'figma'].contains(mode)) {
@@ -267,7 +264,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
           subtitle: ValueListenableBuilder<TextEditingValue>(
             valueListenable: target,
             builder: (context, v, _) => Text(
-              v.text.trim().isEmpty ? '지금 지정하면 여정별 테스트도 함께 생성합니다.' : v.text,
+              v.text.trim().isEmpty ? '선택한 행의 QA XML을 만들 때 사용할 기본값' : v.text,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -416,6 +413,16 @@ class StoryboardSourcesState extends State<StoryboardSources> {
               decoration: InputDecoration(hintText: pathHint),
             ),
           ),
+          if (role == 'figma')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                '링크는 출처로 저장됩니다. Figma에서 내보낸 텍스트를 아래에 붙여넣으세요.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
           FieldCaption(
             '자료 본문 또는 내보낸 텍스트',
@@ -613,13 +620,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
                             Icons.auto_awesome_outlined,
                             size: 18,
                           ),
-                          label: Text(
-                            folderMode
-                                ? (widget.onGenerateProject != null
-                                      ? 'QA 자동 생성'
-                                      : '스토리보드·QA 흐름 생성')
-                                : 'AI 초안 생성',
-                          ),
+                          label: Text(folderMode ? '스토리보드 생성' : 'AI 초안 생성'),
                         ),
                       ],
                     ),

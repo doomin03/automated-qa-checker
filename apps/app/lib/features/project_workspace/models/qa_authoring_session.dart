@@ -59,6 +59,16 @@ class QaAuthoringSession {
   final Map<String, String> lastBatchReasons;
   final Storyboard? board;
 
+  String get executionPlatform => switch (inputs['executionPlatform']) {
+    'android' => 'android',
+    'ios' => 'ios',
+    _ => 'web',
+  };
+  String get executionTarget => switch (inputs['executionTarget']) {
+    final String target => target,
+    _ => '',
+  };
+
   String get title =>
       board?.plan?.journeys.firstOrNull?.name ?? 'QA 세션 $number';
 

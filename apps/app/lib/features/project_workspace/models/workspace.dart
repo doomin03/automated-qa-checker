@@ -4,6 +4,8 @@ import 'storyboard.dart';
 import 'qa_authoring_session.dart';
 export 'qa_authoring_session.dart';
 
+enum QaEvidenceStatus { current, previous, unknown }
+
 class QaDocument {
   const QaDocument({
     required this.id,
@@ -53,6 +55,69 @@ class QaDocument {
     } on FormatException {
       return false;
     }
+  }
+
+  /// Compares the saved input for every assertion, including all journey steps.
+  QaEvidenceStatus evidenceStatus(Storyboard board) {
+    final raw = storyEvidence;
+    if (raw == null) return QaEvidenceStatus.unknown;
+    final dynamic data;
+    try {
+      data = jsonDecode(raw);
+    } on FormatException {
+      return QaEvidenceStatus.unknown;
+    }
+    if (data is! Map) return QaEvidenceStatus.unknown;
+    final journey = data.containsKey('steps');
+    final steps = journey ? data['steps'] : [data];
+    if (steps is! List || steps.isEmpty) return QaEvidenceStatus.unknown;
+    var status = QaEvidenceStatus.current;
+    for (final step in steps) {
+      if (step is! Map ||
+          ['screen', 'state', 'expected', 'reference', 'quote', 'version'].any(
+            (key) => step[key] is! String || (step[key] as String).isEmpty,
+          )) {
+        status = QaEvidenceStatus.unknown;
+        continue;
+      }
+      // Journey documents originally stored the project source reference and
+      // hash without the role. Project-plan snapshots always use "document".
+      final role =
+          step['role'] ?? (journey && board.plan != null ? 'document' : null);
+      if (role is! String || role.isEmpty) {
+        status = QaEvidenceStatus.unknown;
+        continue;
+      }
+      final row =
+          board.statesByKey[storyDigest([step['screen'], step['state']])];
+      if (row == null) return QaEvidenceStatus.previous;
+      final choice =
+          row.choice ??
+          (journey && row.mapping?.uncertain == false && row.options.length == 1
+              ? 0
+              : null);
+      if (choice == null) return QaEvidenceStatus.previous;
+      final option = row.options[choice], source = board.sourceFor(option);
+      if (step['expected'] != option.expected ||
+          step['quote'] != option.quote ||
+          role != source.role ||
+          step['reference'] != source.reference ||
+          step['version'] != source.version ||
+          (step['transition'] != null &&
+              step['transition'] != row.transition)) {
+        return QaEvidenceStatus.previous;
+      }
+      if (step['mapping'] case final Map savedMapping) {
+        final current = row.mapping?.toJson();
+        if (current == null ||
+            current.entries.any(
+              (field) => savedMapping[field.key] != field.value,
+            )) {
+          return QaEvidenceStatus.previous;
+        }
+      }
+    }
+    return status;
   }
 
   QaDocument copyWith({

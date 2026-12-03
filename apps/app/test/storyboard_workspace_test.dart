@@ -175,6 +175,7 @@ void main() {
       expect(tester.getTopLeft(mock).dy, tester.getTopLeft(plan).dy);
       await tester.enterText(mock, 'design/login.html');
       await mode('Git 기획 + Figma');
+      expect(find.textContaining('Figma에서 내보낸 텍스트를 아래에 붙여넣으세요'), findsOneWidget);
       await mode('Git 기획 + 디자인 목업');
       expect(
         tester.widget<TextField>(mock).controller!.text,
@@ -282,13 +283,72 @@ void main() {
       final next = find.byKey(const ValueKey('story-next'));
       await tester.tap(next);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SubmenuButton, 'Login · 상태 선택'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(MenuItemButton, current.state));
+      await tester.tap(find.text('Login / ${current.state}'));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey(current.key)), findsOneWidget);
       expect(find.text('Login check'), findsOneWidget);
       expect(find.text('Other check'), findsNothing);
+      await tester.tap(find.text('기대 결과와 근거'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('inline error'), findsOneWidget);
+      expect(find.text('design/frame'), findsOneWidget);
+      await tester.tap(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.text('inline error'), findsNothing);
+      expect(ws.project!.storyboard!.states[1].choice, isNull);
+      final generate = find.descendant(
+        of: find.byType(StoryboardInspector),
+        matching: find.text('디자인 QA 추가'),
+      );
+      await tester.ensureVisible(generate);
+      await tester.tap(generate);
+      await tester.pumpAndSettle();
+      expect(find.text('이 행의 QA XML 생성'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '디자인 QA'))
+            .selected,
+        isTrue,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('story-qa-request')),
+        '작은 화면에서 버튼이 잘 보인다',
+      );
+      expect(find.text('생성 범위'), findsNothing);
+      final dialog = find.byType(AlertDialog);
+      final create = find.descendant(
+        of: dialog,
+        matching: find.byType(FilledButton),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('session-execution-target')),
+        'https://qa.test',
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(create).onPressed, isNull);
+      await tester.tap(
+        find.descendant(of: dialog, matching: find.text('기대 결과와 근거')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('story-review-option-1')));
+      for (
+        var i = 0;
+        i < 60 && ws.project!.storyboard!.states[1].choice == null;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+      expect(ws.project!.storyboard!.states[1].choice, 1);
+      expect(ws.project!.storyboard!.states.first.choice, isNull);
+      await tester.tap(find.widgetWithText(TextButton, '닫기'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('디자인 기준'));
       await tester.tap(find.text('디자인 기준'));
       await tester.pumpAndSettle();
       expect(find.text('original-logo'), findsOneWidget);
@@ -314,6 +374,8 @@ void main() {
       await toggleImage();
       expect(find.textContaining('해시가 다릅니다'), findsOneWidget);
       await toggleImage();
+      await tester.tap(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
       final linked = find.byKey(const ValueKey('story-open-qa-linked'));
       await tester.ensureVisible(linked);
       await tester.pumpAndSettle();
@@ -341,7 +403,7 @@ void main() {
       await tester.tap(next);
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey(board.states.last.key)), findsOneWidget);
-      expect(find.text('다음 단계 연결 없음'), findsOneWidget);
+      expect(find.text('보드로 돌아가기'), findsOneWidget);
       await tester.tap(find.byTooltip('전체 흐름 보기'));
       await tester.pumpAndSettle();
       expect(find.byType(StoryboardDiagram), findsOneWidget);

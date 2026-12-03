@@ -12,6 +12,7 @@ class StoryboardDiagram extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.onOpen,
+    this.onStart,
     this.journey,
     super.key,
   });
@@ -19,12 +20,27 @@ class StoryboardDiagram extends StatefulWidget {
   final StoryState? selected;
   final QaJourney? journey;
   final ValueChanged<StoryState> onSelect, onOpen;
+  final VoidCallback? onStart;
   @override
   State<StoryboardDiagram> createState() => _StoryboardDiagramState();
 }
 
-class _StoryboardDiagramState extends State<StoryboardDiagram> {
+class _StoryboardDiagramState extends State<StoryboardDiagram>
+    with SingleTickerProviderStateMixin {
   final transform = TransformationController();
+  Matrix4Tween? cameraPath;
+  late final AnimationController camera =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 230),
+      )..addListener(() {
+        final path = cameraPath;
+        if (path != null) {
+          transform.value = path.transform(
+            Curves.easeOutCubic.transform(camera.value),
+          );
+        }
+      });
   late StoryboardFlow graph = StoryboardFlow.fromBoard(
     widget.board,
     journey: widget.journey,
@@ -47,6 +63,7 @@ class _StoryboardDiagramState extends State<StoryboardDiagram> {
 
   @override
   void dispose() {
+    camera.dispose();
     transform.dispose();
     super.dispose();
   }
@@ -55,8 +72,9 @@ class _StoryboardDiagramState extends State<StoryboardDiagram> {
       .min(1, math.min(view.width / extent.width, view.height / extent.height))
       .clamp(.001, 1)
       .toDouble();
-  void place(double scale, Offset subject, Offset at) {
-    transform.value = Matrix4.identity()
+  void place(double scale, Offset subject, Offset at, {bool animate = false}) {
+    camera.stop();
+    final destination = Matrix4.identity()
       ..translateByDouble(
         at.dx - subject.dx * scale,
         at.dy - subject.dy * scale,
@@ -64,6 +82,12 @@ class _StoryboardDiagramState extends State<StoryboardDiagram> {
         1,
       )
       ..scaleByDouble(scale, scale, scale, 1);
+    if (animate && !MediaQuery.disableAnimationsOf(context)) {
+      cameraPath = Matrix4Tween(begin: transform.value, end: destination);
+      camera.forward(from: 0);
+    } else {
+      transform.value = destination;
+    }
   }
 
   void fit(Size view, StoryFlowLayout drawing) {
@@ -177,6 +201,7 @@ class _StoryboardDiagramState extends State<StoryboardDiagram> {
                   unreadable ? 1 : scale,
                   box.center,
                   view.center(Offset.zero),
+                  animate: selectionChanged,
                 );
                 overview = false;
               }
@@ -195,6 +220,7 @@ class _StoryboardDiagramState extends State<StoryboardDiagram> {
                   boundaryMargin: const EdgeInsets.all(double.infinity),
                   minScale: math.min(.15, fitScale(view, drawing.extent)),
                   maxScale: 2.5,
+                  onInteractionStart: (_) => camera.stop(),
                   onInteractionUpdate: (details) {
                     if (details.scale != 1 ||
                         details.focalPointDelta != Offset.zero) {
@@ -251,6 +277,8 @@ class _StoryboardDiagramState extends State<StoryboardDiagram> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final item in <(String, IconData, VoidCallback)>[
+                        if (widget.selected == null && widget.onStart != null)
+                          ('첫 단계 열기', Icons.first_page, widget.onStart!),
                         ('블록 찾기', Icons.search, () => findBlock()),
                         ('축소', Icons.remove, () => zoom(1 / 1.25, view)),
                         ('확대', Icons.add, () => zoom(1.25, view)),

@@ -569,8 +569,8 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
             Text(notice),
           Text(
             snapshot != null && snapshot.documents.isEmpty
-                ? 'QA를 생성하려면 링크에 발췌문을 입력하거나 파일·폴더를 추가하세요.'
-                : '생성하면 선택한 에이전트에 원본 TC와 관련 자료, 적용한 작성 지침이 전달됩니다.',
+                ? '스토리보드를 생성하려면 링크에 발췌문을 입력하거나 파일·폴더를 추가하세요.'
+                : '선택한 에이전트가 자료와 지침으로 스토리보드를 작성합니다. QA XML은 보드에서 생성할 행을 선택하세요.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           Align(
@@ -590,9 +590,7 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
                 size: 18,
               ),
               label: Text(
-                widget.onGenerateProject != null
-                    ? 'QA 자동 생성'
-                    : snapshot == null
+                widget.onGenerateProject == null && snapshot == null
                     ? '자료 확인'
                     : '스토리보드 생성',
               ),

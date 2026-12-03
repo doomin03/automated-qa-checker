@@ -9,25 +9,37 @@ import 'storyboard_diagram.dart';
 import 'storyboard_dialog.dart';
 import 'storyboard_flow.dart';
 import 'storyboard_inspector.dart';
+import 'storyboard_review_path.dart';
+import 'storyboard_details.dart';
+import 'storyboard_agent_panel.dart';
 import 'storyboard_records.dart';
 import 'storyboard_sources.dart';
 import 'storyboard_session_setup.dart';
 import 'storyboard_execution_target.dart';
 import '../../../features/project_workspace/services/project_story_sources.dart';
 
-typedef StoryboardDestination = ({String documentId, String? stateKey});
+typedef StoryboardDestination = ({
+  String documentId,
+  String stateKey,
+  String? journeyName,
+  int? step,
+});
 
 class StoryboardWorkspace extends StatefulWidget {
   const StoryboardWorkspace({
     required this.authoring,
     this.newSession = false,
     this.initialStateKey,
+    this.initialJourney,
+    this.initialStep,
     this.onToggleTheme,
     super.key,
   });
   final StoryboardAuthoring authoring;
   final bool newSession;
   final String? initialStateKey;
+  final String? initialJourney;
+  final int? initialStep;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -36,24 +48,37 @@ class StoryboardWorkspace extends StatefulWidget {
 
 class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
   late String? selection = widget.initialStateKey;
-  String? journeyName;
+  late String? journeyName = widget.initialJourney;
+  late int? journeyStep = widget.initialStep;
+  final previous = <ReviewPosition>[];
   bool saving = false, setupBusy = false;
   bool batchRunning = false, stoppingBatch = false;
   String batchProgress = '', batchNotice = '';
   final sourceKey = GlobalKey<StoryboardSourcesState>();
   StoryboardAuthoring get vm => widget.authoring;
 
-  Future<void> author(StoryState state) async {
-    await showDialog<void>(
+  Future<void> author({
+    StoryState? state,
+    String? kind,
+    StoryboardContinuation? next,
+  }) async {
+    final moveNext = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => StoryboardDialog(vm, stateKey: state.key),
+      builder: (_) => StoryboardDialog(
+        vm,
+        stateKey: state?.key,
+        initialKind: kind,
+        nextLabel: next?.label,
+      ),
     );
+    if (!mounted) return;
+    if (moveNext == true && next != null) await advance(next);
     if (mounted) setState(() {});
   }
 
   Future<void> journeys([int? initialJourney]) async {
-    final result = await showDialog<({String? document, String? state})>(
+    final result = await showDialog<JourneySelection>(
       context: context,
       barrierDismissible: false,
       builder: (_) => ProjectJourneys(vm, initialJourney: initialJourney ?? 0),
@@ -65,17 +90,18 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
       final key = current != null && doc?.hasStoryboardState(current) == true
           ? current
           : result.state;
-      Navigator.pop(context, (documentId: id, stateKey: key));
-    } else if (result.state != null) {
-      final within = vm.board?.plan?.journeys
-          .where((j) => j.name == journeyName)
+      final path = vm.board?.plan?.journeys
+          .where((j) => j.name == result.journey)
           .firstOrNull;
-      setState(() {
-        selection = result.state;
-        if (within != null && !within.steps.contains(selection)) {
-          journeyName = null;
-        }
-      });
+      final index = path?.steps.indexOf(key) ?? -1;
+      openDocument(
+        id,
+        key,
+        journey: index >= 0 ? result.journey : null,
+        step: key == result.state ? result.step : (index >= 0 ? index : null),
+      );
+    } else {
+      goTo((key: result.state, journey: result.journey, step: result.step));
     }
   }
 
@@ -94,37 +120,122 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
     }
   }
 
-  void pick(StoryState state) => setState(() => selection = state.key);
-  void overview() => setState(() => selection = null);
+  void goTo(ReviewPosition position, {bool remember = true}) {
+    if (position.key == selection &&
+        position.journey == journeyName &&
+        position.step == journeyStep) {
+      return;
+    }
+    setState(() {
+      if (remember && selection != null) {
+        previous.add((
+          key: selection!,
+          journey: journeyName,
+          step: journeyStep,
+        ));
+      }
+      selection = position.key;
+      journeyName = position.journey;
+      journeyStep = position.step;
+    });
+  }
+
+  void pick(StoryState state) {
+    final journey = vm.board?.plan?.journeys
+        .where((j) => j.name == journeyName)
+        .firstOrNull;
+    final index = journey?.steps.indexOf(state.key) ?? -1;
+    goTo((
+      key: state.key,
+      journey: index < 0 ? null : journeyName,
+      step: index < 0 ? null : index,
+    ));
+  }
+
+  void overview() => setState(() {
+    selection = null;
+    journeyStep = null;
+    previous.clear();
+  });
+
+  Future<void> advance(StoryboardContinuation next) async {
+    if (next.positions.isEmpty) {
+      overview();
+      return;
+    }
+    if (next.positions.length == 1) {
+      goTo(next.positions.single);
+      return;
+    }
+    final states = {for (final s in vm.board!.states) s.key: s};
+    final destination = await showStoryboardDetails<ReviewPosition>(
+      context,
+      title: next.label,
+      builder: (context) => Column(
+        children: [
+          for (final position in next.positions)
+            if (states[position.key] case final state?)
+              ListTile(
+                title: Text('${state.screen} / ${state.state}'),
+                subtitle: Text(state.transition),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, position),
+              ),
+        ],
+      ),
+    );
+    if (mounted && destination != null) goTo(destination);
+  }
+
+  void openDocument(String id, String key, {String? journey, int? step}) {
+    Navigator.pop<StoryboardDestination>(context, (
+      documentId: id,
+      stateKey: key,
+      journeyName: journey,
+      step: step,
+    ));
+  }
 
   void openState(StoryState state, List<QaDocument> docs) {
     final matches = docs.where((q) => q.hasStoryboardState(state.key));
-    if (matches.length == 1) {
-      Navigator.pop(context, (
-        documentId: matches.single.id,
-        stateKey: state.key,
-      ));
+    final board = vm.board;
+    if (matches.length == 1 &&
+        board != null &&
+        matches.single.evidenceStatus(board) == QaEvidenceStatus.current) {
+      final journey = board.plan?.journeys
+          .where((j) => j.name == journeyName)
+          .firstOrNull;
+      openDocument(
+        matches.single.id,
+        state.key,
+        journey: journey?.name,
+        step: state.key == selection
+            ? journeyStep
+            : journey?.steps.indexOf(state.key),
+      );
     } else {
       pick(state);
     }
   }
 
-  String get executionPlatform =>
-      vm.session?.inputs['executionPlatform'] as String? ?? 'web';
-  String get executionTarget =>
-      vm.session?.inputs['executionTarget'] as String? ?? '';
+  String get executionPlatform => vm.session?.executionPlatform ?? 'web';
+  String get executionTarget => vm.session?.executionTarget ?? '';
 
-  Future<void> runBatch(
-    String platform,
-    String target, {
-    ProjectStorySources? sources,
-    String goal = '',
-  }) async {
+  Future<void> writeStoryboard(ProjectStorySources sources, String goal) =>
+      runAuthoring('스토리보드를 작성하는 중…', (active, progress) async {
+        await vm.draftProject(sources, goal, active, progress);
+        return '';
+      });
+
+  Future<void> runAuthoring(
+    String initialProgress,
+    Future<String> Function(bool Function(), ValueChanged<String>) operation,
+  ) async {
     if (batchRunning || vm.session == null) return;
     setState(() {
       batchRunning = true;
       stoppingBatch = false;
-      batchProgress = sources == null ? '여정별 테스트를 준비하는 중…' : '스토리보드를 작성하는 중…';
+      batchProgress = initialProgress;
       batchNotice = '';
     });
     bool active() => mounted && !stoppingBatch;
@@ -133,21 +244,9 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
     }
 
     try {
-      if (sources != null) {
-        await vm.draftProject(sources, goal, active, progress);
-      }
-      if (!active()) return;
-      final outcome = await vm.generateReadyJourneys(
-        platform,
-        target,
-        active,
-        progress,
-      );
+      final notice = await operation(active, progress);
       if (mounted) {
-        setState(
-          () => batchNotice =
-              '${outcome.canceled ? '중단됨 · ' : ''}테스트 ${outcome.generated}개 생성 · 기존 ${outcome.existing}개 · 대기 ${outcome.pending.length}개',
-        );
+        setState(() => batchNotice = notice);
       }
     } catch (e) {
       if (mounted) {
@@ -180,106 +279,77 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
     }
   }
 
-  Future<void> resumeBatch({bool editTarget = false}) async {
-    var platform = executionPlatform, target = executionTarget;
-    if (editTarget || target.isEmpty) {
-      final result = await showDialog<(String, String)>(
-        context: context,
-        builder: (_) => JourneyTargetDialog(platform, target),
+  Future<void> generateJourneys() async {
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => JourneyTargetDialog(executionPlatform, executionTarget),
+    );
+    if (result == null || !mounted) return;
+    await runAuthoring('여정별 테스트를 준비하는 중…', (active, progress) async {
+      final outcome = await vm.generateReadyJourneys(
+        result.$1,
+        result.$2,
+        active,
+        progress,
       );
-      if (result == null || !mounted) return;
-      platform = result.$1;
-      target = result.$2;
-    }
-    await runBatch(platform, target);
+      return '${outcome.canceled ? '중단됨 · ' : ''}테스트 ${outcome.generated}개 생성 · 기존 ${outcome.existing}개 · 대기 ${outcome.pending.length}개';
+    });
   }
 
-  Widget batchStatus(ProjectFlowPlan plan, bool compact) {
+  Future<void> showJourneyStatus(ProjectFlowPlan plan) async {
     final platform = executionPlatform, target = executionTarget;
-    final complete = plan.journeys
-        .where((j) => vm.journeyBatchComplete(j, platform, target))
-        .length;
-    final pending = vm.pendingJourneyReasons(platform, target);
-    final reasons = {
-      for (final item in vm.session!.lastBatchReasons.entries)
-        if (!pending.containsKey(item.key) &&
-            !plan.journeys.any(
-              (j) =>
-                  j.name == item.key &&
-                  vm.journeyBatchComplete(j, platform, target),
-            ))
-          item.key: '지난 생성 · ${item.value}',
-      ...pending,
+    final completed = {
+      for (final journey in plan.journeys)
+        if (vm.journeyBatchComplete(journey, platform, target)) journey.name,
     };
-    final actionLabel = target.isEmpty ? '실행 대상 지정' : '테스트 이어서 생성';
-    return ExpansionTile(
-      key: const ValueKey('session-batch-status'),
-      dense: true,
-      leading: Icon(
-        complete == plan.journeys.length
-            ? Icons.task_alt
-            : Icons.playlist_add_check,
-      ),
-      title: Text(
-        '여정 테스트 $complete/${plan.journeys.length}개',
-        style: Theme.of(context).textTheme.labelLarge,
-      ),
-      subtitle: batchNotice.isEmpty && reasons.isEmpty
-          ? null
-          : Text(
-              batchNotice.isNotEmpty ? batchNotice : reasons.values.first,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-      trailing: complete == plan.journeys.length
-          ? null
-          : (compact
-                ? IconButton(
-                    tooltip: actionLabel,
-                    onPressed: saving ? null : resumeBatch,
-                    icon: const Icon(Icons.playlist_add_check),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: saving ? null : resumeBatch,
-                    icon: const Icon(Icons.playlist_add_check, size: 17),
-                    label: Text(actionLabel),
-                  )),
-      controlAffinity: ListTileControlAffinity.trailing,
-      childrenPadding: EdgeInsets.fromLTRB(
-        compact ? 12 : 24,
-        0,
-        compact ? 12 : 24,
-        8,
-      ),
-      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (reasons.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 104),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final e in reasons.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text('${e.key} · ${e.value}'),
+    final pending = vm.pendingJourneyReasons(platform, target);
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('여정별 QA 현황'),
+        scrollable: true,
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('여정 QA ${completed.length}/${plan.journeys.length}개'),
+              if (batchNotice.isNotEmpty) SelectableText(batchNotice),
+              const Divider(),
+              for (final journey in plan.journeys)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    completed.contains(journey.name)
+                        ? Icons.task_alt
+                        : Icons.route_outlined,
                   ),
-              ],
-            ),
+                  title: Text(journey.name),
+                  subtitle: Text(
+                    completed.contains(journey.name)
+                        ? '생성 완료'
+                        : pending[journey.name] ??
+                              vm.session?.lastBatchReasons[journey.name] ??
+                              '생성 가능',
+                  ),
+                ),
+            ],
           ),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          children: [
-            if (target.isNotEmpty)
-              TextButton(
-                onPressed: saving ? null : () => resumeBatch(editTarget: true),
-                child: const Text('실행 대상 변경'),
-              ),
-          ],
         ),
-      ],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('닫기'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('준비된 여정 일괄 생성…'),
+          ),
+        ],
+      ),
     );
+    if (proceed == true && mounted) await generateJourneys();
   }
 
   bool get inputBusy =>
@@ -370,7 +440,10 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('QA 생성 중', style: theme.textTheme.titleLarge),
+                        Text(
+                          board == null ? '스토리보드 작성 중' : 'QA 생성 중',
+                          style: theme.textTheme.titleLarge,
+                        ),
                         const SizedBox(height: 12),
                         const LinearProgressIndicator(),
                         const SizedBox(height: 12),
@@ -405,14 +478,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                 vm,
                 key: sourceKey,
                 sessionMode: vm.session != null,
-                onGenerateProject: vm.session == null
-                    ? null
-                    : (sources, goal) => runBatch(
-                        executionPlatform,
-                        executionTarget,
-                        sources: sources,
-                        goal: goal,
-                      ),
+                onGenerateProject: vm.session == null ? null : writeStoryboard,
                 onBusy: (v) => setState(() => setupBusy = v),
               );
             }
@@ -423,6 +489,16 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
             final journey = plan?.journeys
                 .where((j) => j.name == journeyName)
                 .firstOrNull;
+            final flow = StoryboardFlow.fromBoard(board, journey: journey);
+            final next = selected == null
+                ? null
+                : StoryboardContinuation.from(
+                    board,
+                    selected,
+                    flow,
+                    journey: journey,
+                    step: journeyStep,
+                  );
             final scopedSteps = journey?.steps.toSet();
             final states = board.states.where(
               (s) => scopedSteps == null || scopedSteps.contains(s.key),
@@ -446,6 +522,21 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                   selected: selected,
                   onSelect: pick,
                   onOpen: (state) => openState(state, vm.documents),
+                  onStart: board.states.isEmpty
+                      ? null
+                      : () {
+                          final firstJourney =
+                              journey ?? plan?.journeys.firstOrNull;
+                          if (firstJourney == null) {
+                            pick(board.states.first);
+                          } else {
+                            goTo((
+                              key: firstJourney.steps.first,
+                              journey: firstJourney.name,
+                              step: 0,
+                            ));
+                          }
+                        },
                 );
                 final inspector = selected == null
                     ? null
@@ -454,11 +545,9 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                         authoring: vm,
                         board: board,
                         state: selected,
-                        flow: StoryboardFlow.fromBoard(board, journey: journey),
                         documents: vm.documents
                             .where((q) => q.hasStoryboardState(selected.key))
                             .toList(),
-                        onSelect: pick,
                         onClose: overview,
                         onReview: (choice) => change(
                           () => vm.review(selected, choice, () => mounted),
@@ -466,12 +555,40 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                         onConnect: (screen) => change(
                           () => vm.connect(selected, screen, () => mounted),
                         ),
-                        onGenerate: () => author(selected),
+                        navigation: Row(
+                          children: [
+                            if (previous.isNotEmpty)
+                              IconButton(
+                                tooltip: '이전 단계',
+                                icon: const Icon(Icons.arrow_back),
+                                onPressed: () => goTo(
+                                  previous.removeLast(),
+                                  remember: false,
+                                ),
+                              ),
+                            Flexible(
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('story-next'),
+                                icon: Icon(
+                                  next!.positions.isEmpty
+                                      ? Icons.account_tree_outlined
+                                      : Icons.arrow_forward,
+                                ),
+                                label: Text(next.label),
+                                onPressed: () => advance(next),
+                              ),
+                            ),
+                          ],
+                        ),
+                        onAddQa: (kind) =>
+                            author(state: selected, kind: kind, next: next),
                         onJourney: journeys,
-                        onOpenQa: (id) => Navigator.pop(context, (
-                          documentId: id,
-                          stateKey: selected.key,
-                        )),
+                        onOpenQa: (id) => openDocument(
+                          id,
+                          selected.key,
+                          journey: journeyName,
+                          step: journeyStep,
+                        ),
                       );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -499,12 +616,19 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                                     initialValue: journey == null
                                         ? -1
                                         : plan.journeys.indexOf(journey),
-                                    onSelected: (index) => setState(() {
-                                      journeyName = index < 0
-                                          ? null
-                                          : plan.journeys[index].name;
-                                      selection = null;
-                                    }),
+                                    onSelected: (index) {
+                                      if (index < 0) {
+                                        setState(() => journeyName = null);
+                                        overview();
+                                      } else {
+                                        final path = plan.journeys[index];
+                                        goTo((
+                                          key: path.steps.first,
+                                          journey: path.name,
+                                          step: 0,
+                                        ));
+                                      }
+                                    },
                                     itemBuilder: (_) => [
                                       const PopupMenuItem(
                                         value: -1,
@@ -537,7 +661,9 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                                     ),
                                   ),
                                 Text(
-                                  '단계 ${journey?.steps.length ?? board.states.length}개 · 검토 대기 $pending개',
+                                  journey != null && journeyStep != null
+                                      ? '${journeyStep! + 1} / ${journey.steps.length}단계 · 검토 대기 $pending개'
+                                      : '단계 ${journey?.steps.length ?? board.states.length}개 · 검토 대기 $pending개',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,
                                   ),
@@ -594,12 +720,56 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                                 ),
                               ),
                           ],
+                          if (compact)
+                            IconButton(
+                              tooltip: 'QA 에이전트',
+                              icon: const Icon(Icons.terminal),
+                              onPressed: saving
+                                  ? null
+                                  : () => showStoryboardAgent(
+                                      context,
+                                      vm,
+                                      state: selected,
+                                    ),
+                            )
+                          else
+                            TextButton.icon(
+                              icon: const Icon(Icons.terminal, size: 18),
+                              label: const Text('QA 에이전트'),
+                              onPressed: saving
+                                  ? null
+                                  : () => showStoryboardAgent(
+                                      context,
+                                      vm,
+                                      state: selected,
+                                    ),
+                            ),
+                          PopupMenuButton<String>(
+                            tooltip: '스토리보드 추가 작업',
+                            enabled: !saving,
+                            onSelected: (action) {
+                              if (action == 'journeys' && plan != null) {
+                                showJourneyStatus(plan);
+                              } else if (action == 'scope') {
+                                author();
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (vm.session != null && plan != null)
+                                const PopupMenuItem(
+                                  value: 'journeys',
+                                  child: Text('여정별 QA 현황'),
+                                ),
+                              const PopupMenuItem(
+                                value: 'scope',
+                                child: Text('범위별 QA 생성…'),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
                     const Divider(height: 1),
-                    if (vm.session != null && plan != null)
-                      batchStatus(plan, compact),
                     Expanded(
                       child: IgnorePointer(
                         ignoring: saving,

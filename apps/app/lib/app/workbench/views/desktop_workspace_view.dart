@@ -26,6 +26,7 @@ import 'project_home.dart';
 import 'project_folder_dialog.dart';
 import 'workbench_style.dart' show WorkbenchRunStatus;
 import 'storyboard_workspace.dart';
+import 'storyboard_agent_panel.dart';
 import '../view_models/storyboard_authoring.dart';
 import '../view_models/project_home_view_model.dart';
 
@@ -38,7 +39,14 @@ class DesktopWorkspaceView extends StatefulWidget {
 
 class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
   bool _flow = true, _navigation = false, _assistant = false, _results = false;
-  ({String projectId, String documentId, String? stateKey})? _storyboardReturn;
+  ({
+    String projectId,
+    String documentId,
+    String stateKey,
+    String? journeyName,
+    int? step,
+  })?
+  _storyboardReturn;
   bool get _inlineResults =>
       _results && MediaQuery.sizeOf(context).height >= 700;
 
@@ -312,15 +320,13 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     if (project == null || !await _leave() || !mounted) return;
     final qa = vm.workspace.qa;
     final previous = _storyboardReturn;
-    final initial =
+    final reopening =
         qa != null &&
-            previous != null &&
-            previous.projectId == project.id &&
-            previous.documentId == qa.id &&
-            previous.stateKey != null &&
-            qa.hasStoryboardState(previous.stateKey!)
-        ? previous.stateKey
-        : qa?.storyboardStateKey;
+        previous != null &&
+        previous.projectId == project.id &&
+        previous.documentId == qa.id &&
+        qa.hasStoryboardState(previous.stateKey);
+    final initial = reopening ? previous.stateKey : qa?.storyboardStateKey;
     if (vm.workspace.qa != null) vm.select(project.id, null);
     final authoring = StoryboardAuthoring(
       vm,
@@ -338,6 +344,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             authoring: authoring,
             newSession: newSession,
             initialStateKey: initial,
+            initialJourney: reopening ? previous.journeyName : null,
+            initialStep: reopening ? previous.step : null,
             onToggleTheme: widget.onToggleTheme,
           ),
         ),
@@ -355,6 +363,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
       projectId: project.id,
       documentId: id,
       stateKey: destination.stateKey,
+      journeyName: destination.journeyName,
+      step: destination.step,
     );
     vm.select(project.id, id);
     setState(() {
@@ -1191,6 +1201,40 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       onPressed: vm.busy ? null : _openStoryboard,
                       icon: const Icon(Icons.account_tree_outlined, size: 16),
                       label: const Text('스토리보드'),
+                    ),
+                  if (vm.workspace.qa case final document?)
+                    TextButton.icon(
+                      onPressed: vm.busy || blocks.busy || blocks.enabled
+                          ? null
+                          : () {
+                              if (vm.work.flow.isDirty) vm.applyFlow();
+                              final author = StoryboardAuthoring(
+                                vm,
+                                sessionId: document.sessionId,
+                              );
+                              final selected = _storyboardReturn;
+                              final row =
+                                  selected?.projectId == author.projectId &&
+                                      selected?.documentId == document.id
+                                  ? author.board?.states
+                                        .where(
+                                          (s) =>
+                                              s.key == selected?.stateKey &&
+                                              document.hasStoryboardState(
+                                                s.key,
+                                              ),
+                                        )
+                                        .firstOrNull
+                                  : null;
+                              showStoryboardAgent(
+                                context,
+                                author,
+                                state: row,
+                                document: document,
+                              );
+                            },
+                      icon: const Icon(Icons.terminal, size: 16),
+                      label: const Text('QA 터미널'),
                     ),
                   TextButton(
                     onPressed: vm.busy

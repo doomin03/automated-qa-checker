@@ -196,6 +196,8 @@ void main() {
         await vm.selectProvider('claude');
         expect(vm.model, 'fixture[1m]');
         await vm.draftProject(bundle, 'Android 로그인 흐름', () => true, (_) {});
+        expect(vm.documents, isEmpty);
+        expect(ai.requests, 0);
         await desktop.selectAuthoringProvider('codex');
         expect(vm.provider, 'claude');
         expect(vm.model, 'fixture[1m]');
@@ -309,6 +311,34 @@ void main() {
             (await file.read()).projects.single.documents.single.storyEvidence!,
           )['sourceCase']['expected'],
           'Welcome visible',
+        );
+        final selected = vm.board!.states.first;
+        Future<int> generateRow() => vm.generate(
+          StoryScope.state,
+          selected,
+          'android',
+          'functional',
+          'org.fixture',
+          () => true,
+        );
+        expect(await generateRow(), 1);
+        final linked = (ai.payload!['linkedJourneySteps'] as List).single;
+        expect(linked['tcId'], 'TC-101');
+        expect(linked['procedure'], ['Tap login']);
+        expect(linked['supportingEvidence'].single['reference'], codeRef);
+        expect(
+          (ai.payload!['sources'] as List).any(
+            (s) => s['reference'] == codeRef && s['content'] == code,
+          ),
+          isTrue,
+        );
+        expect(await generateRow(), 0);
+        final documents = (await file.read()).projects.single.documents;
+        expect(documents, hasLength(2));
+        expect(documents.any((doc) => doc.id == id), isTrue);
+        expect(
+          documents.where((doc) => doc.id != id).single.storyboardStateKey,
+          selected.key,
         );
       });
     },

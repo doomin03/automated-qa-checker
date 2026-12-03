@@ -76,7 +76,7 @@ class _JourneyTargetDialogState extends State<JourneyTargetDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('여정 테스트 생성'),
+    title: const Text('준비된 여정 일괄 생성'),
     content: SizedBox(
       width: 420,
       child: SingleChildScrollView(
@@ -102,7 +102,7 @@ class _JourneyTargetDialogState extends State<JourneyTargetDialog> {
           onPressed: value.text.trim().isEmpty
               ? null
               : () => Navigator.pop(context, (platform, value.text.trim())),
-          child: const Text('테스트 생성'),
+          child: const Text('여정별 QA XML 생성'),
         ),
       ),
     ],

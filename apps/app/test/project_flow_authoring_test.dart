@@ -145,7 +145,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('기획 폴더 선택'), findsOneWidget);
       expect(find.text('AI에 맡길 QA 목표'), findsOneWidget);
-      final button = find.widgetWithText(FilledButton, '스토리보드·QA 흐름 생성');
+      final button = find.widgetWithText(FilledButton, '스토리보드 생성');
       await tester.ensureVisible(button);
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
       expect(tester.takeException(), isNull);

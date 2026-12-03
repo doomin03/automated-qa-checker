@@ -63,7 +63,7 @@ class _FlowAi extends StoryAi {
 
 void main() {
   testWidgets(
-    'one click with a linked brief and target saves its board and executable QA without running it',
+    'intake saves only the board and a reviewed row generates XML on explicit request',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 850);
@@ -170,18 +170,63 @@ void main() {
         find.byKey(const ValueKey('session-execution-target')),
         'https://qa.test',
       );
-      await press(find.text('QA 자동 생성'));
-      await until(find.text('여정 테스트 1/1개'));
+      await press(find.text('스토리보드 생성'));
+      await until(find.text('전체 스토리보드'));
       final session = opened.value!.session!;
-      final project = await tester.runAsync(
+      final draft = await tester.runAsync(
         () async => (await files.read()).projects.single,
       );
-      expect(
-        project!.session(session.id)!.board!.plan!.journeys.single.name,
-        'Sign in',
+      final board = draft!.session(session.id)!.board!;
+      expect(board.plan!.journeys.single.name, 'Sign in');
+      expect(draft.documents, isEmpty);
+      expect(ai.requests, 0);
+      await press(
+        find.byKey(ValueKey('graph-state-${board.states.single.key}')),
       );
+      await press(find.text('기대 결과와 근거'));
+      await tester.pumpAndSettle();
+      await press(find.text('이 근거 채택'));
+      await until(find.textContaining('채택됨 · Login ready'));
+      await press(find.text('기능 QA 추가'));
+      await until(find.text('이 행의 QA XML 생성'));
+      expect(ai.requests, 0);
+      await press(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('QA XML 생성'),
+        ),
+      );
+      await until(find.text('검증을 통과한 QA 1개를 프로젝트에 저장했습니다.'));
+      final project = (await tester.runAsync(
+        () async => (await files.read()).projects.single,
+      ))!;
       expect(project.documents.single.sessionId, session.id);
+      expect(
+        project.documents.single.hasStoryboardState(board.states.single.key),
+        true,
+      );
       expect(ai.requests, 1);
+      await press(find.text('같은 행에 더 추가'));
+      await tester.enterText(
+        find.byKey(const ValueKey('story-qa-request')),
+        '인증 취소 후 버튼을 다시 확인',
+      );
+      await press(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('QA XML 생성'),
+        ),
+      );
+      await until(find.text('QA를 저장했습니다'));
+      await press(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('보드로 돌아가기'),
+        ),
+      );
+      await until(find.text('전체 스토리보드'));
+      expect(opened.value!.documents, hasLength(2));
+      expect(ai.requests, 2);
       expect(engine.runs, 0);
       expect(tester.takeException(), isNull);
     },

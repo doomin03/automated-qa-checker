@@ -250,14 +250,16 @@ void main() {
       await press(find.text('링크 추가'));
       await tester.enterText(
         find.byKey(const ValueKey('story-link-url')),
-        'https://example.test/frame',
+        'https://www.figma.com/design/test/frame',
       );
+      await tester.pump();
+      expect(find.textContaining('Figma 링크는 출처로 저장됩니다'), findsOneWidget);
       await press(find.text('적용'));
       final create = find.widgetWithText(FilledButton, '스토리보드 생성');
       expect(tester.widget<FilledButton>(create).onPressed, isNull);
       expect(find.textContaining('링크에 발췌문'), findsOneWidget);
       await press(find.text('선택한 자료 1개'));
-      await press(find.text('https://example.test/frame'));
+      await press(find.text('https://www.figma.com/design/test/frame'));
       await tester.enterText(
         find.byKey(const ValueKey('story-link-excerpt')),
         '체크아웃 성공',
@@ -317,7 +319,7 @@ void main() {
         find.byKey(const ValueKey('session-execution-target')),
         'https://qa.example.test',
       );
-      await press(find.text('QA 자동 생성'));
+      await press(find.text('스토리보드 생성'));
       expect(vm.lastTc, 'TC-123 로그인');
       expect(vm.session!.inputs['executionTarget'], 'https://qa.example.test');
       expect(callbacks, hasLength(1));

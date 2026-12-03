@@ -1,5 +1,6 @@
 import 'package:automated_qa_desktop/app/workbench/views/storyboard_diagram.dart';
 import 'package:automated_qa_desktop/app/workbench/views/storyboard_flow.dart';
+import 'package:automated_qa_desktop/app/workbench/views/storyboard_review_path.dart';
 import 'package:automated_qa_desktop/features/project_workspace/models/storyboard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,49 @@ Storyboard boardWith(
 }
 
 void main() {
+  test('continues through repeated TC steps and the next journey; review order leaves graph edges intact', () {
+    final board = boardWith(
+      [
+        row('A', 'Ready'),
+        row('B', 'Ready'),
+        row('C', 'Ready'),
+        row('D', 'Ready'),
+      ],
+      [
+        [0, 1, 0, 2],
+        [1],
+      ],
+    );
+    final flow = StoryboardFlow.fromBoard(board);
+    final journeys = board.plan!.journeys;
+    StoryboardContinuation next(int state, {QaJourney? journey, int? step}) =>
+        StoryboardContinuation.from(
+          board,
+          board.states[state],
+          flow,
+          journey: journey,
+          step: step,
+        );
+    expect(next(0).positions.map((s) => s.key), [
+      board.states[1].key,
+      board.states[2].key,
+    ]);
+    expect(next(0, journey: journeys.first, step: 0).positions.single.step, 1);
+    expect(
+      next(0, journey: journeys.first, step: 2).positions.single.key,
+      board.states[2].key,
+    );
+    expect(next(2, journey: journeys.first, step: 3).positions.single, (
+      key: board.states[1].key,
+      journey: journeys.last.name,
+      step: 0,
+    ));
+    expect(next(1, journey: journeys.last, step: 0).positions, isEmpty);
+    expect(next(2).label, '다음 검토 행');
+    expect(next(2).positions.single.key, board.states[3].key);
+    expect(flow.nextStates(board.states[2].key), isEmpty);
+  });
+
   test('shares states across journeys, preserves branches and returns, keeps unlinked states separate', () {
     final board = boardWith(
       [

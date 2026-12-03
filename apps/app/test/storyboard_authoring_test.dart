@@ -179,6 +179,86 @@ void main() {
           (await file.read()).projects.single.storyboard!.states.first.choice,
           1,
         );
+        final row = vm.board!.states.first;
+        final oldId = storyDigest([
+          stored.id,
+          row.key,
+          'web',
+          'functional',
+          'https://qa.test',
+          row.options[row.choice!].toJson(),
+        ]);
+        expect(stored.documents.map((q) => q.id), contains(oldId));
+        Future<int> addCheck(String request, {String kind = 'functional'}) =>
+            vm.generate(
+              StoryScope.state,
+              row,
+              'web',
+              kind,
+              'https://qa.test',
+              () => true,
+              request: request,
+            );
+        const firstCheck = '입력 직후\n오류 표시', secondCheck = '제출 후 오류 유지';
+        expect(await addCheck(' \n  '), 0);
+        expect(await addCheck(firstCheck), 1);
+        expect(ai.payload!['requestedCheck'], firstCheck);
+        expect(ai.payload!['acceptedEvidence']['expected'], 'Error');
+        final requests = ai.requests;
+        expect(await addCheck(' 입력 직후\r\n오류 표시 '), 0);
+        expect(ai.requests, requests);
+        expect(await addCheck(secondCheck), 1);
+        await expectLater(
+          addCheck(firstCheck, kind: 'design'),
+          throwsStateError,
+        );
+        engine.blueprint['flow']['nodes'].last['action'] = 'assertLayout';
+        expect(await addCheck(firstCheck, kind: 'design'), 1);
+        expect(await addCheck(secondCheck, kind: 'design'), 1);
+        final reopened = (await file.read()).projects.single;
+        expect(reopened.documents.map((q) => q.id).toSet(), hasLength(6));
+        expect(
+          reopened.documents.firstWhere((q) => q.id == oldId).source,
+          stored.documents.firstWhere((q) => q.id == oldId).source,
+        );
+        final additions = reopened.documents.skip(stored.documents.length);
+        for (final doc in additions) {
+          expect(doc.hasStoryboardState(row.key), isTrue);
+          expect(doc.hasStoryboardState(vm.board!.states[1].key), isFalse);
+        }
+        expect(
+          additions.map((doc) => jsonDecode(doc.storyEvidence!)['qaRequest']),
+          [firstCheck, secondCheck, firstCheck, secondCheck],
+        );
+        expect(additions.first.name, contains('입력 직후 오류 표시'));
+        final refreshed = Storyboard.parse([
+          sources('figma').first,
+          StorySource('figma', 'design/frame', 'Show inline error (revised)'),
+        ], rows('figma')).review(row.key, 1);
+        expect(
+          await ws.saveStoryboard(
+            stored.id,
+            ws.workspace.revision,
+            refreshed,
+            isCurrent: () => true,
+          ),
+          isTrue,
+        );
+        final oldDoc = vm.documents.singleWhere((doc) => doc.id == oldId);
+        expect(oldDoc.evidenceStatus(refreshed), QaEvidenceStatus.previous);
+        expect(await addCheck(''), 1);
+        expect(await addCheck(''), 0);
+        final saved = (await file.read()).projects.single;
+        expect(saved.documents, hasLength(7));
+        expect(saved.documents.last.id, isNot(oldId));
+        expect(
+          saved.documents.last.evidenceStatus(refreshed),
+          QaEvidenceStatus.current,
+        );
+        expect(
+          saved.documents.singleWhere((doc) => doc.id == oldId).toJson(),
+          oldDoc.toJson(),
+        );
       });
     },
   );

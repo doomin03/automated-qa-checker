@@ -60,6 +60,21 @@ class _StoryboardLinkDialogState extends State<StoryboardLinkDialog> {
                 ),
               ),
             ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: address,
+              builder: (context, value, _) {
+                final host = Uri.tryParse(value.text.trim())?.host
+                    .toLowerCase();
+                if (host != 'figma.com' &&
+                    host?.endsWith('.figma.com') != true) {
+                  return const SizedBox.shrink();
+                }
+                return Text(
+                  'Figma 링크는 출처로 저장됩니다. AI에 제공할 발췌문에 프레임에서 내보낸 텍스트를 붙여넣으세요.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                );
+              },
+            ),
             FieldCaption(
               '자료 종류',
               child: DropdownButtonFormField<String>(
