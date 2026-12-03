@@ -7,7 +7,7 @@ const labels = {
 };
 const lowerRoles = ['viewer', 'qa_tester', 'qa_editor'];
 
-function Directory({ api, projectId, actorId, actorRole }) {
+function Directory({ api, projectId, actorId, actorRole, onAccessLost }) {
   const [directory, setDirectory] = useState(null);
   const [change, setChange] = useState(null);
   const [message, setMessage] = useState('');
@@ -31,7 +31,7 @@ function Directory({ api, projectId, actorId, actorRole }) {
       setDirectory(null);
       setChange(null);
       if (cause.status === 401 || cause.status === 403) {
-        setError('현재 계정의 프로젝트 관리 권한을 확인하고 다시 연결하세요.');
+        onAccessLost();
       } else if (cause.status === 409) {
         setError('서버가 변경 요청을 거절했습니다. 목록을 새로 고쳐 현재 역할과 변경 가능 여부를 확인하세요.');
       } else {

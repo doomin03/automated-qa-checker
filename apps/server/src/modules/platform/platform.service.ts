@@ -90,11 +90,14 @@ export class PlatformService {
   }
   private draft(project: string, id: string): any {
     const row = this.repo.get('SELECT * FROM drafts WHERE id=? AND project_id=?', id, project) ?? missing();
+    return this.draftResponse(row);
+  }
+  private draftResponse(row: Row): any {
     return { id: row.id, projectId: row.project_id, packageId: row.package_id, title: row.title, xml: row.xml, sha256: row.hash, dependencies: JSON.parse(row.dependencies), authorId: row.author_id, state: row.state, reviewerId: row.reviewer_id, createdAt: row.created_at };
   }
   listDrafts(user: string, project: string, query: PageQuery): any {
     this.authorize(user, project);
-    return this.page(this.repo.all('SELECT rowid,* FROM drafts WHERE project_id=? AND rowid>? ORDER BY rowid LIMIT ?', project, this.offset(query), (query.limit ?? 50) + 1), query, row => this.draft(project, row.id));
+    return this.page(this.repo.all('SELECT rowid,* FROM drafts WHERE project_id=? AND rowid>? ORDER BY rowid LIMIT ?', project, this.offset(query), (query.limit ?? 50) + 1), query, row => this.draftResponse(row));
   }
   review(user: string, project: string, id: string): any {
     this.authorize(user, project, 'qa_manager');

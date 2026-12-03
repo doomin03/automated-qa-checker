@@ -26,9 +26,13 @@ test('actual web Registry publishing and cursor progress replay consume Desktop 
  for(let i=0;i<100;i++){try{if((await fetch(webOrigin)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(webOrigin);
  const share=page.getByRole('region',{name:'공용 시나리오 서버'});
- async function login(id){await share.getByLabel('공유 서버 주소',{exact:true}).fill(origin);await share.getByLabel('공유 사용자 token',{exact:true}).fill(tokens[id]);await share.getByLabel('공유 프로젝트',{exact:true}).fill('demo');await share.getByRole('button',{name:'공유 연결',exact:true}).click();await share.getByRole('status').filter({hasText:`identity: ${id}`}).waitFor();await share.getByRole('button',{name:'현재 XML 초안 저장'}).waitFor({state:'visible'});}
- await page.getByRole('textbox',{name:'Blueprint JSON 편집'}).fill(JSON.stringify(blueprint));await login('author');
+ async function login(id){await share.getByLabel('공유 서버 주소',{exact:true}).fill(origin);await share.getByLabel('공유 사용자 token',{exact:true}).fill(tokens[id]);await share.getByLabel('공유 프로젝트',{exact:true}).fill('demo');await share.getByRole('button',{name:'공유 연결',exact:true}).click();await share.getByRole('status').filter({hasText:`identity: ${id}`}).waitFor();}
+ const editor=page.getByRole('textbox',{name:'Blueprint JSON 편집'});
+ const localDraft=JSON.stringify(blueprint);
+ await editor.fill(localDraft);await login('author');
  await share.getByRole('button',{name:'현재 XML 초안 저장'}).click();await share.getByRole('button',{name:'검수 승인'}).waitFor();
+ assert.equal(await share.getByRole('button',{name:'검수 승인'}).isEnabled(),false,'The author cannot approve their own draft');
+ assert.match(await share.getByRole('listitem').filter({hasText:'사용자 시나리오'}).innerText(), /검수 대기/);
  await login('reviewer');await share.getByRole('button',{name:'검수 승인'}).click();await page.waitForTimeout(300);await share.getByRole('button',{name:'버전 발행',exact:true}).click();await share.getByRole('button',{name:'user-scenario · 1.0.0'}).waitFor();
  await login('tester');await share.getByRole('button',{name:'user-scenario · 1.0.0'}).click();await share.getByRole('button',{name:'변경 확인 후 버전 고정'}).click();
  const client=new PlatformClient(origin,tokens.tester);t.after(()=>client.close());const first=JSON.parse(events[0]);
@@ -40,5 +44,19 @@ test('actual web Registry publishing and cursor progress replay consume Desktop 
  await share.getByRole('button',{name:'진행 재연결'}).click();
  await page.waitForFunction(()=>document.querySelector('[data-testid="shared-run-status"]')?.textContent.includes('evidence: verified'));
  assert.equal(await page.getByTestId('run-outcome').innerText(),'passed');await share.getByRole('button',{name:'검증된 증거 이미지 보기'}).click();await share.locator('img').first().waitFor();assert(await share.locator('img').first().evaluate(img=>img.complete&&img.naturalWidth>0));
- assert.deepEqual(errors,[]);await writeFile('artifacts/shared-web-verification.json',JSON.stringify({engineVersion:result.executed.engineVersion,sourceRun:first.runId,serverRun:run.id,webRegistry:true,authenticatedCursorReplay:true,verifiedPngRendered:true,realDeviceVerified:false}));
+ await login('viewer');
+ assert.equal(await editor.inputValue(),localDraft,'The local draft must survive replaying another project run');
+ assert.notEqual(await page.getByTestId('run-outcome').innerText(),'passed','Previous account replay is closed');
+ assert.equal(await share.getByRole('button',{name:'현재 XML 초안 저장'}).count(),0);
+ assert.equal(await share.getByRole('button',{name:'Suite 초안 저장'}).count(),0);
+ assert.equal(await share.getByRole('button',{name:'주간 예약 저장'}).count(),0);
+ await share.getByRole('button',{name:'user-scenario · 1.0.0'}).click();
+ await share.getByRole('button',{name:'고정 XML 다운로드'}).waitFor();
+ assert.equal(await share.getByRole('button',{name:'변경 확인 후 버전 고정'}).count(),0);
+ await page.context().setOffline(true);
+ await share.getByRole('button',{name:'user-scenario · 1.0.0'}).click();
+ await share.getByRole('alert').waitFor();
+ assert.equal(await share.getByRole('button',{name:'고정 XML 다운로드'}).count(),0);
+ await page.context().setOffline(false);
+ assert.deepEqual(errors,[]);await writeFile('artifacts/shared-web-verification.json',JSON.stringify({engineVersion:result.executed.engineVersion,sourceRun:first.runId,serverRun:run.id,webRegistry:true,authenticatedCursorReplay:true,verifiedPngRendered:true,localDraftRestored:true,viewerReadOnly:true,failedSelectionCleared:true,realDeviceVerified:false}));
 });

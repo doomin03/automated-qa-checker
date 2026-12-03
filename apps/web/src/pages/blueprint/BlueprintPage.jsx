@@ -9,12 +9,36 @@ const initial=JSON.stringify(engineContract.example,null,2);
 export function BlueprintPage({section='blueprint'}) {
  const [blueprint,setBlueprint]=useState(()=>readBlueprint(initial)),[text,setText]=useState(initial),[events,setEvents]=useState([]),[cursor,setCursor]=useState(0),[selected,setSelected]=useState('start'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[playing,setPlaying]=useState(false),[following,setFollowing]=useState(false);
  const handle=useRef(null),generation=useRef(0),alive=useRef(false),controllers=useRef(new Set()),downloads=useRef(new Map());
+ const beforeReplay=useRef(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;handle.current=null;for(const controller of controllers.current)controller.abort();controllers.current.clear();for(const [url,timer] of downloads.current){clearTimeout(timer);URL.revokeObjectURL(url);}downloads.current.clear();};},[]);
  function invalidate(){generation.current++;for(const controller of controllers.current)controller.abort();controllers.current.clear();return generation.current;}
  const current=token=>alive.current&&token===generation.current;
  const state=useMemo(()=>replay(blueprint,events,cursor),[blueprint,events,cursor]),graph=useMemo(()=>layout(blueprint),[blueprint]);
+ function receiveReplay(document,records,stop){
+  if(!beforeReplay.current){
+   beforeReplay.current={blueprint,text,events,cursor,selected,notice,error,handle:handle.current,following,playing,displayedText:text};
+  }
+  const prior=beforeReplay.current;
+  const previousText=prior.displayedText;
+  const nextText=JSON.stringify(document,null,2);
+  prior.stop=stop;prior.displayedText=nextText;
+  invalidate();handle.current=null;setFollowing(false);setPlaying(false);
+  setBlueprint(document);setText(value=>value===previousText?nextText:value);
+  setEvents(records);setCursor(records.length);setSelected(document.flow.entryNode);setError('');
+  setNotice('서버에서 받은 실행 기록을 불러왔습니다.');
+ }
+ function restoreLocal(){
+  const prior=beforeReplay.current;
+  if(!prior)return;
+  beforeReplay.current=null;
+  invalidate();handle.current=prior.handle;setFollowing(prior.following);setPlaying(prior.playing);
+  setBlueprint(prior.blueprint);setText(value=>value===prior.displayedText?prior.text:value);
+  setEvents(prior.events);setCursor(prior.cursor);setSelected(prior.selected);setNotice(prior.notice);setError(prior.error);
+ }
  function apply(source) {
-  const b=readBlueprint(source);invalidate();handle.current=null;setFollowing(false);setPlaying(false);setBlueprint(b);setText(JSON.stringify(b,null,2));setEvents([]);setCursor(0);setSelected(b.flow.entryNode);setError('');setNotice('문서를 불러왔습니다. 자동으로 실행하지 않습니다. 최종 실행 검증은 aqa validate로 진행합니다.');return b;
+  const local=readBlueprint(source);
+  beforeReplay.current?.stop();beforeReplay.current=null;
+  invalidate();handle.current=null;setFollowing(false);setPlaying(false);setBlueprint(local);setText(JSON.stringify(local,null,2));setEvents([]);setCursor(0);setSelected(local.flow.entryNode);setError('');setNotice('문서를 불러왔습니다. 자동으로 실행하지 않습니다. 최종 실행 검증은 aqa validate로 진행합니다.');return local;
  }
  async function guard(fn) {try{setError('');await fn();}catch(e){if(alive.current&&e.name!=='AbortError'){setError(e.message);setPlaying(false);}}}
  async function readFile(file,kind){const token=invalidate();try{const content=await file.text();if(!current(token))return;if(kind==='blueprint')apply(content);else{setFollowing(false);setPlaying(false);await loadEvents(content);}}catch(e){if(current(token))throw e;}}
@@ -50,7 +74,7 @@ export function BlueprintPage({section='blueprint'}) {
  }
  const node=blueprint.flow.nodes.find(n=>n.id===selected);
  const sharedFirst=section==='shared';
- const registry=<section id="shared-scenarios" className="panel"><SharedScenarios renderAdministration={props=><ProjectAdministration {...props}/>} sourceXml={()=>exportBlueprintXml(readBlueprint(text))} onRemote={(b,ev)=>{invalidate();handle.current=null;setFollowing(false);setPlaying(false);setBlueprint(b);setText(JSON.stringify(b,null,2));setEvents(ev);setCursor(ev.length);setSelected(b.flow.entryNode);setNotice('서버에서 받은 실행 기록을 불러왔습니다.');}}/></section>;
+ const registry=<section id="shared-scenarios" className="panel"><SharedScenarios renderAdministration={props=><ProjectAdministration {...props}/>} sourceXml={()=>exportBlueprintXml(readBlueprint(text))} onRemote={receiveReplay} onDisconnect={restoreLocal}/></section>;
  return <main>
   <header className="page-head"><div><h1>{sharedFirst?'Automated QA · 공용 시나리오':'Automated QA · Blueprint'}</h1><p>{sharedFirst?'프로젝트에 게시된 QA와 Suite를 조회하고 데스크톱에서 받을 버전을 확인합니다.':'테스트 원문을 편집하고 실행 기록에서 실패한 단계를 확인합니다.'}</p></div><a href="#handoff">데스크톱으로 받는 방법</a></header>
   {sharedFirst&&registry}

@@ -8,12 +8,13 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
 import {PlatformClient} from '../packages/api-client/dist/platform-client.js';
+import {fixtureRuntime} from '../apps/server/test/runtime-fixture.mjs';
 test('web work state and baseline consume actual design run evidence without changing outcomes',{timeout:120000},async t=>{
  const meta=JSON.parse(await readFile('artifacts/flutter-design/verification.json')),token=randomUUID()+randomUUID(),webOrigin='http://127.0.0.1:4327';
  const identities={users:[{id:'manager',token,active:true}],projects:[{id:'demo',name:'Demo'}],memberships:[{userId:'manager',projectId:'demo',role:'qa_manager'}]};
  const deliveries=[];const sink=createServer(async(req,res)=>{let raw='';for await(const c of req)raw+=c;deliveries.push(JSON.parse(raw));res.end('{}');});await new Promise(r=>sink.listen(0,'127.0.0.1',r));t.after(()=>sink.close());
  const data=await mkdtemp(join(tmpdir(),'qa-work-ui-'));
- const api=spawn(process.execPath,[resolve('apps/server/dist/src/main.js')],{windowsHide:true,stdio:'pipe',env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'0',QA_AUTH_MODE:'test',QA_DATA_DIR:data,QA_ENGINE_CLI:resolve('.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'),QA_ENGINE_MANIFEST:resolve('apps/app/assets/engine-runtime.json'),QA_LOCAL_IDENTITIES_JSON:JSON.stringify(identities),CORS_ORIGINS:webOrigin,QA_NOTIFICATION_MODE:'local-test',QA_NOTIFICATION_URL:`http://127.0.0.1:${sink.address().port}/fixture`}});t.after(()=>api.kill());api.stderr.resume();let output='';api.stdout.on('data',c=>output+=c);let origin;
+ const api=spawn(process.execPath,[resolve('apps/server/dist/src/main.js')],{windowsHide:true,stdio:'pipe',env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'0',QA_AUTH_MODE:'test',QA_DATA_DIR:data,QA_ENGINE_CLI:fixtureRuntime.engineCli,QA_ENGINE_MANIFEST:fixtureRuntime.engineManifest,QA_LOCAL_IDENTITIES_JSON:JSON.stringify(identities),CORS_ORIGINS:webOrigin,QA_NOTIFICATION_MODE:'local-test',QA_NOTIFICATION_URL:`http://127.0.0.1:${sink.address().port}/fixture`}});t.after(()=>api.kill());api.stderr.resume();let output='';api.stdout.on('data',c=>output+=c);let origin;
  for(let i=0;i<100;i++){const line=output.split('\n').find(l=>l.startsWith('{"event":"listening"'));if(line){origin=JSON.parse(line).url;break;}await new Promise(r=>setTimeout(r,100));}assert(origin);
  const client=new PlatformClient(origin,token);t.after(()=>client.close());const runs={};
  for(const kind of ['pass','fail']){
