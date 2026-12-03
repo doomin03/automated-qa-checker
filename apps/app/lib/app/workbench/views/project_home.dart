@@ -5,6 +5,7 @@ import '../view_models/project_home_view_model.dart';
 import '../view_models/desktop_workspace_view_model.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import 'adaptive_workbench.dart';
+import 'storyboard_agent_fields.dart';
 import 'project_folder_dialog.dart';
 import 'workbench_style.dart';
 import 'receive_qa_dialog.dart';
@@ -17,6 +18,8 @@ class ProjectHome extends StatelessWidget {
     super.key,
     required this.onCreate,
     required this.onStoryboard,
+    this.onNewSession,
+    this.onSession,
     required this.onOpen,
     required this.onReceived,
   });
@@ -24,14 +27,15 @@ class ProjectHome extends StatelessWidget {
   final Future<void> Function(String? project, String? qa) onOpen;
   final VoidCallback onReceived;
   final VoidCallback onStoryboard;
+  final VoidCallback? onNewSession;
+  final ValueChanged<String>? onSession;
   @override
   Widget build(BuildContext context) {
     final home = context.watch<ProjectHomeViewModel>();
     final desktop = context.watch<DesktopWorkspaceViewModel>(),
         ws = desktop.workspace;
     final locked = home.busy || desktop.busy || !ws.ready;
-    final needsStoryboard =
-        ws.project != null && ws.project!.storyboard == null;
+
     return LayoutBuilder(
       builder: (context, bounds) {
         final compact =
@@ -267,12 +271,13 @@ class ProjectHome extends StatelessWidget {
                                   OutlinedButton(
                                     onPressed: locked
                                         ? null
-                                        : needsStoryboard
-                                        ? () => onCreate(false)
-                                        : onStoryboard,
-                                    child: Text(
-                                      needsStoryboard ? '빈 QA 직접 작성' : '스토리보드',
-                                    ),
+                                        : () => onCreate(false),
+                                    child: const Text('빈 QA 직접 작성'),
+                                  ),
+                                if (ws.project?.storyboard != null)
+                                  OutlinedButton(
+                                    onPressed: locked ? null : onStoryboard,
+                                    child: const Text('스토리보드'),
                                   ),
                                 if (ws.project != null)
                                   TextButton(
@@ -285,9 +290,9 @@ class ProjectHome extends StatelessWidget {
                                   icon: const Icon(Icons.add, size: 16),
                                   onPressed: locked
                                       ? null
-                                      : needsStoryboard
-                                      ? onStoryboard
-                                      : () => onCreate(ws.project == null),
+                                      : ws.project == null
+                                      ? () => onCreate(true)
+                                      : (onNewSession ?? onStoryboard),
                                   label: Text(
                                     ws.project == null ? '새 프로젝트' : '새 QA',
                                   ),
@@ -486,21 +491,62 @@ class ProjectHome extends StatelessWidget {
     }
     final project = ws.project!;
     final docs = project.documents.where((q) => home.matches(q.name)).toList();
+    final sessions = project.sessions.reversed
+        .where(
+          (s) =>
+              home.matches(s.title) ||
+              home.matches('QA 세션 ${s.number}') ||
+              home.matches(agentName(s.profile.provider)),
+        )
+        .toList();
     final selected = docs
         .where((q) => q.id == home.selectedLocalQa)
         .firstOrNull;
     return WorkbenchMasterDetail(
-      primary: docs.isEmpty
+      primary: docs.isEmpty && sessions.isEmpty
           ? _empty(
               context,
-              ws.project!.documents.isEmpty
+              project.documents.isEmpty && project.sessions.isEmpty
                   ? '아직 QA가 없습니다. 새 QA를 만들거나 서버에서 가져오세요.'
                   : '검색 결과가 없습니다.',
             )
           : ListView.builder(
-              itemCount: docs.length,
-              itemBuilder: (_, i) =>
-                  _qaRow(context, home, project, docs[i], disabled),
+              itemCount: sessions.length + docs.length,
+              itemBuilder: (_, i) {
+                if (i >= sessions.length) {
+                  return _qaRow(
+                    context,
+                    home,
+                    project,
+                    docs[i - sessions.length],
+                    disabled,
+                  );
+                }
+                final session = sessions[i];
+                return ListTile(
+                  key: ValueKey('open-session-${session.id}'),
+                  leading: AuthoringAgentIcon(
+                    session.profile.provider,
+                    size: 34,
+                  ),
+                  title: Text(
+                    session.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      if (session.board != null) 'QA 세션 ${session.number}',
+                      agentName(session.profile.provider),
+                      session.board == null ? '자료 입력 중' : '스토리보드',
+                    ].join(' · '),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: disabled || onSession == null
+                      ? null
+                      : () => onSession!(session.id),
+                );
+              },
             ),
       detail: selected == null
           ? null

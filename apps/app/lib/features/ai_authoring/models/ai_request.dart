@@ -5,8 +5,21 @@ class AiSettings {
     this.provider = 'codex',
     this.executable = '',
     this.model = '',
+    this.sessionId,
+    this.createSession = false,
   });
   final String provider, executable, model;
+  final String? sessionId;
+  final bool createSession;
+
+  AiSettings forAuthoringSession(String id, {bool create = false}) =>
+      AiSettings(
+        provider: provider,
+        executable: executable,
+        model: model,
+        sessionId: id,
+        createSession: create,
+      );
 
   AuthoringProfile get profile =>
       AuthoringProfile(provider, AuthoringProfile.normalizeModel(model));

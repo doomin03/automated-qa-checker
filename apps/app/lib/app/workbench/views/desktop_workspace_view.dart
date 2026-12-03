@@ -92,6 +92,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
   set _composition(bool value) =>
       context.read<XmlBlockWorkbenchViewModel>().setEnabled(value);
   AppLifecycleListener? _lifecycle;
+  Future<AppExitResponse>? _pendingExit;
+  GlobalKey<StoryboardWorkspaceState>? _activeStoryboard;
   @override
   void initState() {
     super.initState();
@@ -99,36 +101,44 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
       if (mounted) context.read<DesktopWorkspaceViewModel>().initialize();
     });
     _lifecycle = AppLifecycleListener(
-      onExitRequested: () async {
-        if (!await _leave() || !mounted) return AppExitResponse.cancel;
-        final terminals = context.read<TerminalWorkbenchViewModel>();
-        if (terminals.active) {
-          final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('앱 종료'),
-              content: const Text('이 앱의 모든 터미널 세션을 종료하고 작업실을 닫습니다.'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('취소'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('모두 종료'),
-                ),
-              ],
-            ),
-          );
-          if (confirmed != true) return AppExitResponse.cancel;
-        }
-        await terminals.closeAll();
-        if (terminals.sessions.any((s) => s.service.cleanupUnknown)) {
-          return AppExitResponse.cancel;
-        }
-        return AppExitResponse.exit;
-      },
+      onExitRequested: () => _pendingExit ??= _prepareForExit().whenComplete(
+        () => _pendingExit = null,
+      ),
     );
+  }
+
+  Future<AppExitResponse> _prepareForExit() async {
+    final storyboard = _activeStoryboard?.currentState;
+    if (storyboard != null && !await storyboard.prepareToLeave()) {
+      return AppExitResponse.cancel;
+    }
+    if (!mounted || !await _leave() || !mounted) return AppExitResponse.cancel;
+    final terminals = context.read<TerminalWorkbenchViewModel>();
+    if (terminals.active) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('앱 종료'),
+          content: const Text('이 앱의 모든 터미널 세션을 종료하고 작업실을 닫습니다.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('모두 종료'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return AppExitResponse.cancel;
+    }
+    await terminals.closeAll();
+    if (terminals.sessions.any((s) => s.service.cleanupUnknown)) {
+      return AppExitResponse.cancel;
+    }
+    return AppExitResponse.exit;
   }
 
   @override
@@ -293,7 +303,10 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     if (mounted) setState(() => _compiledPreview = false);
   }
 
-  Future<void> _openStoryboard() async {
+  Future<void> _openStoryboard({
+    String? sessionId,
+    bool newSession = false,
+  }) async {
     final vm = context.read<DesktopWorkspaceViewModel>();
     final project = vm.workspace.project;
     if (project == null || !await _leave() || !mounted) return;
@@ -309,16 +322,29 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
         ? previous.stateKey
         : qa?.storyboardStateKey;
     if (vm.workspace.qa != null) vm.select(project.id, null);
-    final destination = await Navigator.push<StoryboardDestination>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StoryboardWorkspace(
-          authoring: StoryboardAuthoring(vm),
-          initialStateKey: initial,
-          onToggleTheme: widget.onToggleTheme,
-        ),
-      ),
+    final authoring = StoryboardAuthoring(
+      vm,
+      sessionId: newSession ? null : (sessionId ?? qa?.sessionId),
     );
+    final key = GlobalKey<StoryboardWorkspaceState>();
+    _activeStoryboard = key;
+    final StoryboardDestination? destination;
+    try {
+      destination = await Navigator.push<StoryboardDestination>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StoryboardWorkspace(
+            key: key,
+            authoring: authoring,
+            newSession: newSession,
+            initialStateKey: initial,
+            onToggleTheme: widget.onToggleTheme,
+          ),
+        ),
+      );
+    } finally {
+      if (identical(_activeStoryboard, key)) _activeStoryboard = null;
+    }
     if (!mounted ||
         destination == null ||
         vm.workspace.projectId != project.id) {
@@ -853,6 +879,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 child: ws.qa == null
                     ? ProjectHome(
                         onStoryboard: _openStoryboard,
+                        onNewSession: () => _openStoryboard(newSession: true),
+                        onSession: (id) => _openStoryboard(sessionId: id),
                         onCreate: _create,
                         onOpen: _select,
                         onReceived: () {

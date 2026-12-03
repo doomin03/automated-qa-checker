@@ -150,10 +150,45 @@ class WorkspaceViewModel extends ChangeNotifier {
       });
   String newReceiptId() => _id();
 
+  Future<bool> saveAuthoringSession(
+    String destination,
+    int revision,
+    QaAuthoringSession session, {
+    required bool create,
+    required bool Function() isCurrent,
+  }) => _operation(() async {
+    final p = project;
+    bool current() =>
+        !_disposed &&
+        isCurrent() &&
+        projectId == destination &&
+        _workspace.revision == revision;
+    if (p == null || !current() || (p.session(session.id) == null) != create) {
+      throw const FormatException('QA 세션이 변경되었습니다. 다시 열어 주세요.');
+    }
+    final updated = p.copyWith(
+      sessions: create
+          ? [...p.sessions, session]
+          : [for (final s in p.sessions) s.id == session.id ? session : s],
+    );
+    final value = await repository.save(
+      _workspace.copyWith(
+        projects: [
+          for (final item in _workspace.projects)
+            item.id == p.id ? updated : item,
+        ],
+      ),
+      projectId: destination,
+      canCommit: current,
+    );
+    if (!_disposed) _workspace = value;
+  });
+
   Future<bool> saveStoryboard(
     String destination,
     int revision,
     Storyboard board, {
+    String? sessionId,
     List<QaDocument> generated = const [],
     required bool Function() isCurrent,
   }) => _operation(() async {
@@ -163,15 +198,23 @@ class WorkspaceViewModel extends ChangeNotifier {
         isCurrent() &&
         projectId == destination &&
         _workspace.revision == revision;
-    if (p == null || !current()) {
+    if (p == null ||
+        !current() ||
+        (sessionId != null && p.session(sessionId) == null)) {
       throw const FormatException('프로젝트가 변경되었습니다. 다시 열어 주세요.');
     }
     final ids = p.documents.map((d) => d.id).toSet();
-    if (generated.any((d) => !ids.add(d.id))) {
+    if (generated.any((d) => d.sessionId != sessionId || !ids.add(d.id))) {
       throw const FormatException('이미 생성된 QA입니다.');
     }
     final updated = p.copyWith(
-      storyboard: board,
+      storyboard: sessionId == null ? board : null,
+      sessions: sessionId == null
+          ? p.sessions
+          : [
+              for (final s in p.sessions)
+                s.id == sessionId ? s.copyWith(board: board) : s,
+            ],
       documents: [...p.documents, ...generated],
     );
     final value = await repository.save(

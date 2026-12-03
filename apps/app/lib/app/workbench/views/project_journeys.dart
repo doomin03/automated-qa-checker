@@ -160,6 +160,24 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
                     '사용한 자료 ${board.sources.length} / 후보 ${plan.available}',
                   ),
                   children: [
+                    if (widget.authoring.session?.guidance case final guide?
+                        when guide.mode != 'none')
+                      ExpansionTile(
+                        leading: const Icon(Icons.menu_book_outlined),
+                        title: Text(
+                          guide.mode == 'internal'
+                              ? '적용한 프로젝트 지침'
+                              : '적용한 외부 지침서',
+                        ),
+                        subtitle: Text(guide.reference),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          12,
+                        ),
+                        children: [SelectableText(guide.content)],
+                      ),
                     for (final s in board.sources.where(
                       (s) => !links.containsKey(s.reference),
                     ))

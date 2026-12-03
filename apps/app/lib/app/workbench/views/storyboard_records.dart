@@ -85,7 +85,11 @@ class _RecordsDialogState extends State<_RecordsDialog> {
                   children: [
                     Expanded(
                       child: Text(
-                        block == null ? '프로젝트 기획 기록' : '블록 기획 기록',
+                        block != null
+                            ? '블록 기획 기록'
+                            : widget.authoring.sessionId == null
+                            ? '프로젝트 기획 기록'
+                            : '세션 기획 기록',
                         style: theme.textTheme.titleLarge,
                       ),
                     ),

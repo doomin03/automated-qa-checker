@@ -10,6 +10,8 @@ import 'storyboard_authoring_test.dart' show rows, sources;
 
 class _Editor extends Fake implements StoryboardAuthoring {
   @override
+  String? sessionId;
+  @override
   Storyboard board = Storyboard.parse(sources('mockup'), rows('mockup'));
   bool fail = false;
 
@@ -138,8 +140,14 @@ void main() {
       await tester.tap(find.byTooltip('닫기'));
       await tester.pumpAndSettle();
       await tap('전체');
+      expect(find.text('프로젝트 기획 기록'), findsOneWidget);
       expect(find.text('앱 복귀 후 로그인 유지'), findsOneWidget);
       expect(find.textContaining('이전 블록'), findsOneWidget);
+      await tester.tap(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
+      vm.sessionId = 'session-for-history';
+      await tap('전체');
+      expect(find.text('세션 기획 기록'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

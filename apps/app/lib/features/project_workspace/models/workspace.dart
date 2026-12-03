@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'storyboard.dart';
+import 'qa_authoring_session.dart';
+export 'qa_authoring_session.dart';
 
 class QaDocument {
   const QaDocument({
@@ -10,6 +12,7 @@ class QaDocument {
     this.prompt = '',
     this.updatedAt = '',
     this.storyEvidence,
+    this.sessionId,
     this.lastRun,
     this.appiumConfig,
   });
@@ -17,6 +20,7 @@ class QaDocument {
   final LastRun? lastRun;
   final String? appiumConfig;
   final String? storyEvidence;
+  final String? sessionId;
   String? get storyboardStateKey {
     final evidence = storyEvidence;
     if (evidence == null) return null;
@@ -66,6 +70,7 @@ class QaDocument {
     lastRun: lastRun ?? this.lastRun,
     appiumConfig: appiumConfig ?? this.appiumConfig,
     storyEvidence: storyEvidence,
+    sessionId: sessionId,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -76,6 +81,7 @@ class QaDocument {
     if (lastRun != null) 'lastRun': lastRun!.toJson(),
     'appiumConfig': ?appiumConfig,
     if (storyEvidence != null) 'storyEvidence': storyEvidence,
+    'sessionId': ?sessionId,
   };
   factory QaDocument.fromJson(Map<String, dynamic> j) {
     keys(j, {
@@ -87,9 +93,11 @@ class QaDocument {
       'lastRun',
       'appiumConfig',
       'storyEvidence',
+      'sessionId',
     });
     return QaDocument(
       id: text(j, 'id', 128),
+      sessionId: j['sessionId'] == null ? null : text(j, 'sessionId', 32),
       name: text(j, 'name', 512),
       source: text(j, 'source', 1024 * 1024),
       prompt: text(j, 'prompt', 65536),
@@ -138,22 +146,29 @@ class QaProject {
     required this.name,
     this.instructions = '',
     this.storyboard,
+    List<QaAuthoringSession> sessions = const [],
     List<QaDocument> documents = const [],
-  }) : documents = List.unmodifiable(documents);
+  }) : documents = List.unmodifiable(documents),
+       sessions = List.unmodifiable(sessions);
   final String id, name, instructions;
   final List<QaDocument> documents;
   final Storyboard? storyboard;
+  final List<QaAuthoringSession> sessions;
+  QaAuthoringSession? session(String id) =>
+      sessions.where((s) => s.id == id).firstOrNull;
   QaProject copyWith({
     String? name,
     String? instructions,
     List<QaDocument>? documents,
     Storyboard? storyboard,
+    List<QaAuthoringSession>? sessions,
   }) => QaProject(
     id: id,
     name: name ?? this.name,
     instructions: instructions ?? this.instructions,
     documents: documents ?? this.documents,
     storyboard: storyboard ?? this.storyboard,
+    sessions: sessions ?? this.sessions,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -161,14 +176,33 @@ class QaProject {
     'instructions': instructions,
     'documents': documents.map((q) => q.toJson()).toList(),
     if (storyboard != null) 'storyboard': storyboard!.toJson(),
+    if (sessions.isNotEmpty)
+      'sessions': sessions.map((s) => s.toJson()).toList(),
   };
   factory QaProject.fromJson(Map<String, dynamic> j) {
-    keys(j, {'id', 'name', 'instructions', 'documents', 'storyboard'});
+    keys(j, {
+      'id',
+      'name',
+      'instructions',
+      'documents',
+      'storyboard',
+      'sessions',
+    });
+    final sessions = objects(j['sessions'] ?? [])
+        .map(QaAuthoringSession.read)
+        .toList();
+    final ids = sessions.map((s) => s.id).toSet();
+    final docs = objects(j['documents']).map(QaDocument.fromJson).toList();
+    if (ids.length != sessions.length ||
+        docs.any((q) => q.sessionId != null && !ids.contains(q.sessionId))) {
+      throw const FormatException('QA 세션의 식별자와 연결을 확인하세요.');
+    }
     return QaProject(
       id: text(j, 'id', 128),
       name: text(j, 'name', 512),
       instructions: text(j, 'instructions', 65536),
-      documents: objects(j['documents']).map(QaDocument.fromJson).toList(),
+      documents: docs,
+      sessions: sessions,
       storyboard: j['storyboard'] == null
           ? null
           : Storyboard.read(j['storyboard']),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/ai_request.dart';
+import 'provider_conversation.dart';
 
 abstract interface class AiCliService {
   Future<String> diagnose(AiSettings settings);
@@ -56,17 +57,25 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     'required': ['summary', 'xml'],
     'additionalProperties': false,
   };
-  static List<String> arguments(Directory session, {String model = ''}) => [
+  static List<String> arguments(
+    Directory session, {
+    String model = '',
+    bool persistent = false,
+    String? resumeId,
+  }) => [
     '-a',
     'never',
     'exec',
+    '--sandbox',
+    'read-only',
+    '--color',
+    'never',
+    if (resumeId != null) 'resume',
     if (model.isNotEmpty) ...['--model', model],
     '--ignore-user-config',
     '--ignore-rules',
-    '--ephemeral',
+    if (!persistent) '--ephemeral',
     '--skip-git-repo-check',
-    '--sandbox',
-    'read-only',
     '--disable',
     'shell_tool',
     '--disable',
@@ -79,15 +88,15 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     'remote_plugin',
     '-c',
     'agents.enabled=false',
+    if (persistent) ...['-c', 'project_doc_max_bytes=0'],
     '-c',
     'web_search="disabled"',
     '--json',
-    '--color',
-    'never',
     '--output-schema',
     '${session.path}${Platform.pathSeparator}schema.json',
     '--output-last-message',
     '${session.path}${Platform.pathSeparator}answer.json',
+    ?resumeId,
     '-',
   ];
   Future<void> _check(AiSettings settings) async {
@@ -245,6 +254,33 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     if (utf8.encode(prompt).length > 2 * 1024 * 1024) {
       throw const AiFailure('AI 요청이 2 MiB 제한을 초과했습니다.');
     }
+    return ProviderConversation.withSession(
+      settings,
+      sessionRoot,
+      (conversation) => _runTurn(
+        settings,
+        sessionRoot,
+        prompt,
+        onProgress,
+        token,
+        schema,
+        model,
+        conversation,
+      ),
+    );
+  }
+
+  Future<(Directory, Map<String, dynamic>)> _runTurn(
+    AiSettings settings,
+    Directory sessionRoot,
+    String prompt,
+    void Function(String) onProgress,
+    int token,
+    Map<String, dynamic> schema,
+    String model,
+    ProviderConversation? conversation,
+  ) async {
+    sessionRoot = conversation?.directory ?? sessionRoot;
     await sessionRoot.create(recursive: true);
     _guard(token);
     final session = await sessionRoot.createTemp('request-');
@@ -253,6 +289,8 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
         .writeAsString(jsonEncode(schema), flush: true);
     _guard(token);
     final answer = File('${session.path}${Platform.pathSeparator}answer.json');
+    Object? nativeId;
+    final workingDirectory = conversation?.directory ?? session;
     if (settings.provider == 'claude') {
       final raw = await _command(
         settings,
@@ -263,7 +301,8 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
           '--restricted',
           '--strict-mcp-config',
           '--disable-slash-commands',
-          '--no-session-persistence',
+          if (conversation == null) '--no-session-persistence',
+          if (conversation?.previousId case final id?) ...['--resume', id],
           '--tools',
           '',
           '--output-format',
@@ -271,7 +310,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
           '--json-schema',
           jsonEncode(schema),
         ],
-        session,
+        workingDirectory,
         prompt,
         onProgress,
         structured: false,
@@ -291,6 +330,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
           result['structured_output'] is! Map<String, dynamic>) {
         throw const AiFailure('Claude가 완성된 구조화 응답을 반환하지 않았습니다.');
       }
+      nativeId = result['session_id'];
       await answer.create(exclusive: true);
       await answer.writeAsString(
         jsonEncode(result['structured_output']),
@@ -299,10 +339,24 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     } else {
       await _command(
         settings,
-        arguments(session, model: model),
-        session,
+        arguments(
+          session,
+          model: model,
+          persistent: conversation != null,
+          resumeId: conversation?.previousId,
+        ),
+        workingDirectory,
         prompt,
         onProgress,
+        onThreadStarted: conversation == null
+            ? null
+            : (id) {
+                if (!ProviderConversation.validId(id) ||
+                    nativeId != null && nativeId != id) {
+                  throw const FormatException('AI 세션 ID가 일치하지 않습니다.');
+                }
+                nativeId = id;
+              },
       );
     }
     _guard(token);
@@ -329,6 +383,8 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     if (value is! Map<String, dynamic>) {
       throw const AiFailure('AI 응답에 JSON 객체가 필요합니다.');
     }
+    await conversation?.confirm(nativeId, session);
+    _guard(token);
     return (session, value);
   }
 
@@ -340,6 +396,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     void Function(String) progress, {
     bool structured = true,
     bool includeStderr = true,
+    void Function(Object?)? onThreadStarted,
     Duration? budget,
   }) async {
     if (_busy || _disposed) throw const AiFailure('다른 AI 요청이 진행 중입니다.');
@@ -365,11 +422,28 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
       try {
         final event = jsonDecode(line);
         final type = event['type'];
+        if (type == 'thread.started') onThreadStarted?.call(event['thread_id']);
         if (type == 'turn.failed' || type == 'error') {
           stop('AI 요청이 실패했습니다. CLI 인증/모델 가용성을 확인하세요.');
           return;
         }
         final item = event['item'];
+        // An uncatalogued custom model may complete successfully using fallback metadata.
+        // Codex reports that diagnostic as an "error" item before the turn starts.
+        if (type == 'item.completed' &&
+            item is Map &&
+            item['type'] == 'error') {
+          final message = item['message'];
+          if (message is String &&
+              message.startsWith('Model metadata for `') &&
+              message.contains(
+                '` not found. Defaulting to fallback metadata',
+              )) {
+            return;
+          }
+          stop('AI CLI에서 작성 오류를 보고했습니다. 모델 설정과 CLI 상태를 확인하세요.');
+          return;
+        }
         if (item is Map &&
             !['agent_message', 'reasoning'].contains(item['type'])) {
           stop('정의 생성 중 도구 이벤트가 발생하여 후보를 거절했습니다.');

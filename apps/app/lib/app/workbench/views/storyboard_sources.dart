@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/field_caption.dart';
@@ -6,16 +8,27 @@ import '../view_models/storyboard_authoring.dart';
 import '../../../features/project_workspace/services/project_story_sources.dart';
 import 'tc_storyboard_sources.dart';
 import 'storyboard_agent_fields.dart';
+import 'storyboard_guidance.dart';
+import 'storyboard_execution_target.dart';
 
 class StoryboardSources extends StatefulWidget {
-  const StoryboardSources(this.authoring, {super.key});
+  const StoryboardSources(
+    this.authoring, {
+    this.sessionMode = false,
+    this.onGenerateProject,
+    this.onBusy,
+    super.key,
+  });
+  final bool sessionMode;
+  final Future<void> Function(ProjectStorySources, String)? onGenerateProject;
+  final ValueChanged<bool>? onBusy;
   final StoryboardAuthoring authoring;
 
   @override
-  State<StoryboardSources> createState() => _StoryboardSourcesState();
+  State<StoryboardSources> createState() => StoryboardSourcesState();
 }
 
-class _StoryboardSourcesState extends State<StoryboardSources> {
+class StoryboardSourcesState extends State<StoryboardSources> {
   final paths = {
     for (final role in ['plan', 'mockup', 'figma'])
       role: TextEditingController(),
@@ -29,68 +42,107 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     text: '주요 사용자 여정의 시작부터 완료까지, 정상·오류·복구 흐름을 설계해 주세요.',
   );
   ProjectStorySources? projectSources;
-  late final model = TextEditingController(text: widget.authoring.model);
-  bool customModel = false, configuring = false;
-
   bool busy = false;
+  bool get sessionMode => widget.sessionMode;
+  late Map<String, dynamic> inputs;
+  final target = TextEditingController();
+  String platform = 'web';
+  int version = 0, savedVersion = 0;
+  Timer? timer;
+  Future<void>? pending;
+
+  @override
+  void initState() {
+    super.initState();
+    inputs = Map.of(
+      sessionMode
+          ? widget.authoring.session!.inputs
+          : const <String, dynamic>{},
+    );
+    platform = inputs['executionPlatform'] as String? ?? 'web';
+    target.text = inputs['executionTarget'] as String? ?? '';
+    target.addListener(markChanged);
+    final mode = inputs['mode'];
+    if (const ['tc', 'folder', 'mockup', 'figma'].contains(mode)) {
+      visual = mode as String;
+    }
+    for (final entry in paths.entries) {
+      entry.value.text = inputs['path-${entry.key}'] as String? ?? '';
+      entry.value.addListener(markChanged);
+    }
+    for (final entry in bodies.entries) {
+      entry.value.text = inputs['body-${entry.key}'] as String? ?? '';
+      entry.value.addListener(markChanged);
+    }
+    if (inputs['goal'] case final String value) goal.text = value;
+    goal.addListener(markChanged);
+  }
+
+  void setBusy(bool value) {
+    if (!mounted) return;
+    setState(() => busy = value);
+    widget.onBusy?.call(value);
+  }
+
+  void markChanged() {
+    if (!sessionMode) return;
+    version++;
+    timer?.cancel();
+    timer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        await flush();
+      } catch (e) {
+        if (mounted) setState(() => error = '세션 입력을 저장할 수 없습니다. $e');
+      }
+    });
+  }
+
+  Future<void> flush() async {
+    timer?.cancel();
+    if (!sessionMode) return;
+    while (savedVersion != version) {
+      final active = pending;
+      if (active != null) {
+        await active;
+        continue;
+      }
+      final revision = version;
+      final updated = {
+        ...inputs,
+        'mode': visual,
+        'executionPlatform': platform,
+        'executionTarget': target.text.trim(),
+        'goal': goal.text,
+        for (final entry in paths.entries)
+          'path-${entry.key}': entry.value.text,
+        for (final entry in bodies.entries)
+          'body-${entry.key}': entry.value.text,
+      };
+      final save = widget.authoring.updateSessionInputs(updated);
+      pending = save;
+      try {
+        await save;
+        savedVersion = revision;
+      } finally {
+        pending = null;
+      }
+    }
+  }
 
   @override
   void dispose() {
+    timer?.cancel();
     for (final controller in [...paths.values, ...bodies.values]) {
       controller.dispose();
     }
+    target.dispose();
     goal.dispose();
-    model.dispose();
     super.dispose();
   }
 
-  Future<void> chooseAgent(String value) async {
-    if (busy || configuring) return;
-    setState(() {
-      configuring = true;
-      error = '';
-    });
-    try {
-      await widget.authoring.selectProvider(value);
-      if (mounted) {
-        model.text = widget.authoring.model;
-        customModel = false;
-      }
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString());
-    } finally {
-      if (mounted) setState(() => configuring = false);
-    }
-  }
-
-  Future<void> configureAgent() async {
-    final vm = widget.authoring;
-    if (customModel && model.text.trim().isEmpty) {
-      throw const FormatException('모델 ID를 입력하거나 CLI 기본 모델을 선택하세요.');
-    }
-    await vm.selectProvider(vm.provider);
-    if (mounted && vm.model != model.text.trim()) {
-      await vm.selectModel(model.text.trim());
-    }
-  }
-
-  Widget agentFields() => StoryboardAgentFields(
-    provider: widget.authoring.provider,
-    savedModel: widget.authoring.model,
-    controller: model,
-    custom: customModel,
-    busy: busy || configuring,
-    onProvider: chooseAgent,
-    onModel: (value) => setState(() {
-      customModel = value == 'custom';
-      if (value == 'default') model.clear();
-      if (value == 'saved') model.text = widget.authoring.model;
-    }),
-  );
-
   Future<void> pick(String role) async {
+    setBusy(true);
     setState(() {
-      busy = true;
       error = '';
     });
     try {
@@ -102,77 +154,140 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) setBusy(false);
     }
   }
 
-  Future<void> draft() async {
+  bool generating = false, stopping = false;
+
+  Future<void> generate() async {
+    setBusy(true);
     setState(() {
-      busy = true;
       error = '';
+      progress = '';
+      generating = true;
+      stopping = false;
+    });
+    bool active() => mounted && !stopping;
+    try {
+      await flush();
+      if (!active()) return;
+      if (visual == 'folder' && widget.onGenerateProject != null) {
+        await widget.onGenerateProject!(projectSources!, goal.text);
+      } else if (visual == 'folder') {
+        await widget.authoring.draftProject(
+          projectSources!,
+          goal.text,
+          active,
+          (v) {
+            if (active()) setState(() => progress = v);
+          },
+        );
+      } else {
+        await widget.authoring.draft([
+          for (final role in ['plan', visual])
+            StorySource(role, paths[role]!.text, bodies[role]!.text),
+        ], active);
+      }
+    } catch (e) {
+      if (active()) setState(() => error = e.toString());
+    } finally {
+      if (mounted) {
+        setBusy(false);
+        setState(() {
+          generating = false;
+          progress = '';
+        });
+      }
+    }
+  }
+
+  Future<void> cancel() async {
+    setState(() {
+      stopping = true;
+      progress = '생성을 중단하는 중…';
     });
     try {
-      await configureAgent();
-      if (!mounted) return;
-      await widget.authoring.draft([
-        for (final role in ['plan', visual])
-          StorySource(role, paths[role]!.text, bodies[role]!.text),
-      ], () => mounted);
+      await widget.authoring.cancelDraft();
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
-    } finally {
-      if (mounted) setState(() => busy = false);
     }
   }
 
   Future<void> chooseFolder() async {
+    setBusy(true);
     setState(() {
-      busy = true;
       error = '';
       progress = '폴더에서 문서와 슬라이드 텍스트를 읽는 중…';
     });
     try {
       final next = await widget.authoring.pickProjectSources();
-      if (mounted && next != null) setState(() => projectSources = next);
+      if (mounted && next != null) {
+        setState(() => projectSources = next);
+        inputs['folder'] = next.folder;
+        markChanged();
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
       if (mounted) {
+        setBusy(false);
         setState(() {
-          busy = false;
           progress = '';
         });
       }
     }
   }
 
-  Future<void> planProject() async {
-    setState(() {
-      busy = true;
-      error = '';
-    });
+  Future<void> restoreFolder(String path) async {
+    setBusy(true);
     try {
-      await configureAgent();
-      if (!mounted) return;
-      await widget.authoring.draftProject(
-        projectSources!,
-        goal.text,
-        () => mounted,
-        (v) {
-          if (mounted) setState(() => progress = v);
-        },
-      );
+      final folder = await widget.authoring.collectSources(roots: [path]);
+      if (mounted) setState(() => projectSources = folder);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          progress = '';
-        });
-      }
+      if (mounted) setBusy(false);
     }
   }
+
+  Widget generationOptions() => Column(
+    children: [
+      StoryboardGuidance(
+        widget.authoring,
+        busy: busy,
+        beforeSave: flush,
+        onBusy: setBusy,
+      ),
+      if (widget.onGenerateProject != null &&
+          (visual == 'tc' || visual == 'folder'))
+        ExpansionTile(
+          key: const ValueKey('session-execution-options'),
+          title: const Text('테스트 실행 대상'),
+          subtitle: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: target,
+            builder: (context, v, _) => Text(
+              v.text.trim().isEmpty ? '지금 지정하면 여정별 테스트도 함께 생성합니다.' : v.text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          children: [
+            StoryboardExecutionTarget(
+              platform: platform,
+              controller: target,
+              enabled: !busy,
+              onPlatform: (p) => setState(() {
+                platform = p;
+                target.clear();
+                markChanged();
+              }),
+            ),
+          ],
+        ),
+    ],
+  );
 
   Widget folderForm() {
     final folder = projectSources;
@@ -188,6 +303,13 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
             label: Text(folder == null ? '기획 폴더 선택' : '다른 폴더 선택'),
           ),
         ),
+        if (folder == null && inputs['folder'] is String)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => restoreFolder(inputs['folder'] as String),
+            child: Text('선택한 폴더 다시 읽기 · ${inputs['folder']}'),
+          ),
         if (folder != null) ...[
           SelectableText(folder.folder),
           ExpansionTile(
@@ -336,12 +458,14 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
+              constraints: BoxConstraints(
+                maxWidth: visual == 'tc' ? 800 : 1100,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'AI로 스토리보드 만들기',
+                    '자료와 작성 지침',
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -353,7 +477,26 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                         : '기획과 화면 자료를 연결해 화면별 상태와 기대 결과를 만듭니다.',
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 24),
+                  if (sessionMode)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Row(
+                        children: [
+                          AuthoringAgentIcon(
+                            widget.authoring.provider,
+                            size: 24,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '${agentName(widget.authoring.provider)} · ${widget.authoring.model.isEmpty ? 'CLI 기본 모델' : widget.authoring.model}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 18),
                   FieldCaption(
                     '작성 방식',
                     child: DropdownButtonFormField<String>(
@@ -372,13 +515,14 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                             child: Text(pair.$2),
                           ),
                       ],
-                      onChanged: busy || configuring
+                      onChanged: busy
                           ? null
                           : (mode) {
                               if (mode != null) {
                                 setState(() {
                                   visual = mode;
                                   error = '';
+                                  markChanged();
                                 });
                               }
                             },
@@ -388,18 +532,21 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                   // Keep a partially entered TC if the user previews another source mode.
                   Offstage(
                     offstage: visual != 'tc',
-                    child: AbsorbPointer(
-                      absorbing: configuring,
-                      child: TcStoryboardSources(
-                        widget.authoring,
-                        agentFields: visual == 'tc'
-                            ? agentFields()
-                            : const SizedBox.shrink(),
-                        configureAgent: configureAgent,
-                        onBusy: (v) {
-                          if (mounted) setState(() => busy = v);
-                        },
-                      ),
+                    child: TcStoryboardSources(
+                      widget.authoring,
+                      onBusy: setBusy,
+                      blocked: busy,
+                      initial:
+                          (inputs['tc'] as Map?)?.cast<String, dynamic>() ?? {},
+                      onChanged: (value) {
+                        inputs['tc'] = value;
+                        markChanged();
+                      },
+                      beforeGenerate: flush,
+                      onGenerateProject: widget.onGenerateProject,
+                      guidelines: sessionMode && visual == 'tc'
+                          ? generationOptions()
+                          : const SizedBox.shrink(),
                     ),
                   ),
                   if (visual == 'tc' && error.isNotEmpty)
@@ -425,7 +572,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                       panel(visual),
                     ],
                     const SizedBox(height: 20),
-                    agentFields(),
+                    if (sessionMode) generationOptions(),
                     const SizedBox(height: 20),
                     if (error.isNotEmpty)
                       Padding(
@@ -438,6 +585,15 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                     if (busy) ...[
                       const LinearProgressIndicator(),
                       if (progress.isNotEmpty) Text(progress),
+                      if (generating)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: stopping ? null : cancel,
+                            icon: const Icon(Icons.stop_circle_outlined),
+                            label: const Text('생성 중단'),
+                          ),
+                        ),
                     ],
                     Wrap(
                       alignment: WrapAlignment.spaceBetween,
@@ -452,15 +608,17 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                           style: theme.textTheme.bodySmall,
                         ),
                         FilledButton.icon(
-                          onPressed: ready && !busy && !configuring
-                              ? (folderMode ? planProject : draft)
-                              : null,
+                          onPressed: ready && !busy ? generate : null,
                           icon: const Icon(
                             Icons.auto_awesome_outlined,
                             size: 18,
                           ),
                           label: Text(
-                            folderMode ? '스토리보드·QA 흐름 생성' : 'AI 초안 생성',
+                            folderMode
+                                ? (widget.onGenerateProject != null
+                                      ? 'QA 자동 생성'
+                                      : '스토리보드·QA 흐름 생성')
+                                : 'AI 초안 생성',
                           ),
                         ),
                       ],

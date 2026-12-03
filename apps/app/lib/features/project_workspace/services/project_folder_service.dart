@@ -28,7 +28,7 @@ class ProjectFolderService {
         .toFilePath();
   }
 
-  Future<void> _directory(Directory dir, {bool create = false}) async {
+  static Future<void> _directory(Directory dir, {bool create = false}) async {
     var type = await FileSystemEntity.type(dir.path, followLinks: false);
     if (type == FileSystemEntityType.notFound && create) {
       await dir.create();
@@ -43,7 +43,7 @@ class ProjectFolderService {
     }
   }
 
-  Future<String> _read(File file, int limit) async {
+  static Future<String> _read(File file, int limit) async {
     if (await FileSystemEntity.type(file.path, followLinks: false) !=
         FileSystemEntityType.file) {
       throw FormatException('일반 파일을 확인하세요. ${file.path}');
@@ -175,6 +175,17 @@ class ProjectFolderService {
     } finally {
       if (await stage.exists()) await stage.delete(recursive: true);
     }
+  }
+
+  static Future<String?> readProjectGuideAt(String root) async {
+    final file = File('$root/docs/PROJECT.md');
+    if (await FileSystemEntity.type(file.path, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return null;
+    }
+    await _directory(Directory(root));
+    await _directory(file.parent);
+    return _read(file, 256 * 1024);
   }
 
   Future<Map<String, String>> guides(String id) async {

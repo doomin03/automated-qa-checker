@@ -18,7 +18,19 @@ import 'package:automated_qa_desktop/features/project_workspace/models/workspace
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
 
 import 'desktop_workspace_test.dart' show WorkspaceEngine, FakeDefaults;
-import 'storyboard_authoring_test.dart' show rows, sources;
+import 'storyboard_authoring_test.dart' show rows, sources, StoryAi;
+
+import 'package:automated_qa_desktop/features/ai_authoring/models/ai_request.dart';
+
+class ReadySessionUiAi extends StoryAi {
+  @override
+  Future<Map<String, dynamic>> generateObject(
+    AiSettings settings,
+    Directory sessions,
+    String prompt,
+    Map<String, dynamic> schema,
+  ) async => {'ready': true};
+}
 
 void main() {
   test(
@@ -56,6 +68,7 @@ void main() {
       await tester.pumpWidget(
         AppProviders(
           engineService: engine,
+          aiService: ReadySessionUiAi(),
           desktopDefaultsService: FakeDefaults(),
           workspaceFileService: file,
           child: Builder(
@@ -134,6 +147,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '새 QA'));
       await tester.pumpAndSettle();
+      expect(find.text('새 QA 세션'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('create-agent-session')));
+      for (
+        var i = 0;
+        i < 200 &&
+            find.byKey(const ValueKey('story-source-mode')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+      }
+      expect(ws.project!.sessions.length, 1);
+      final created = ws.project!.sessions.single.id;
       Future<void> mode(String label) async {
         await tester.tap(find.byKey(const ValueKey('story-source-mode')));
         await tester.pumpAndSettle();
@@ -173,6 +201,44 @@ void main() {
       tester.platformDispatcher.clearTextScaleFactorTestValue();
       tester.view.physicalSize = const Size(1440, 900);
       await tester.pumpAndSettle();
+      // A native close can arrive before the typing debounce fires.
+      await tester.enterText(mock, 'design/final-edit.html');
+      List<ui.AppExitResponse>? exitResults;
+      Future.wait([
+        tester.binding.handleRequestAppExit(),
+        tester.binding.handleRequestAppExit(),
+      ]).then((value) => exitResults = value);
+      for (var i = 0; i < 200 && exitResults == null; i++) {
+        await tester.pump(const Duration(milliseconds: 15));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+      }
+      expect(exitResults, [ui.AppExitResponse.exit, ui.AppExitResponse.exit]);
+      final onDisk = await tester.runAsync(() => file.read());
+      expect(
+        onDisk!.projects.single.session(created)!.inputs['path-mockup'],
+        'design/final-edit.html',
+      );
+      await tester.tap(find.byTooltip('QA 목록'));
+      for (
+        var i = 0;
+        i < 200 &&
+            find.byKey(ValueKey('open-session-$created')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('open-session-$created')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(mock).controller!.text,
+        'design/final-edit.html',
+      );
       await tester.tap(find.byTooltip('QA 목록'));
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
