@@ -1,6 +1,6 @@
 # Portable Desktop 실행 안내
 
-2026-11-13: 새 portable Release의 파일 전수 대조·기동과 상대 runtime Windows 인수를 마쳤다. 기존 alpha.9 배포는 보존하며 이 문서의 새 배포와 구분한다.
+Android용 ZIP을 받았으면 [Windows에서 Android QA 시작하기](android-windows-release.md)에 따라 압축을 풀고 실행한다. 아래 경로와 수치는 11월 13일 웹용 Portable Release의 기록이다.
 
 ## 실행 폴더
 
@@ -16,10 +16,21 @@
 
 AI 터미널은 별도 설치된 Codex/Claude의 기존 인증을 사용한다. 앱에 API 키를 넣지 않는다. `새 터미널`에서 공급자와 실행 파일을 선택하고 진단한다. 경로 기억은 프로그램 위치만 저장하며 인증정보는 저장하지 않는다. `작성 환경`에서 준비한 가이드/문맥을 확인할 수 있지만 파일 준비가 CLI의 실제 발견·모델 사용을 뜻하지 않는다. PowerShell/cmd는 일반 셸이며 AI 준비 상태를 표시하지 않는다.
 
-현재 Codex 실제 모델 시험은 사용량 제한으로 파일 편집에 도달하지 못했다. Claude는 로컬 미설치다. 다른 프로그램·계정을 설치/로그인 완료한 것처럼 표시하지 않는다. 터미널을 닫는 UI와 세션 종료를 구분하고, `정리 미확인`이면 작성자 재지정을 막는다.
+12월 3일 실제 Codex가 세션에서 XML과 JSON을 편집한 뒤 앱에서 저장·검증·실행하는 경로를 확인했다. Claude 계정과 실제 Windows 한글 IME 인수는 남아 있다. [대화형 Codex 인수 기록](editor-terminal-qa.md)
 
 ## 배포 검증 범위
 
 같은 PC에서 한글·공백이 있는 다른 절대 경로로 복사하고 child PATH를 Windows/System32로 제한하여 실제 웹 PASS/FAIL/cancel 및 PNG를 확인했다. 앱의 초기 설정과 명시 실행·PNG 표시도 Windows native에서 확인했다. 새 물리 PC, 별도 Windows/VC runtime 설치 상태, 조직 보안 정책, 실제 Android/iOS 기기 인수는 별도다. 누락된 OS DLL이 있다면 운영체제에 맞는 공식 prerequisite를 관리자가 준비해야 하며 앱이 전역 설치를 임의 실행하지 않는다.
 
-재현 근거와 실패 기록은 [준비 진단/portable 인수 기록](validation-desktop-readiness-portable.md)을 따른다. 저장소 재빌드는 `node scripts/prepare-portable-runtime.mjs` 후 관리 동결된 소스에서 `node scripts/build-portable-desktop.mjs`, `node scripts/record-portable-tooling.mjs`, `powershell -NoProfile -File scripts/smoke-portable-release.ps1` 순서다. 새 Release 경로가 이미 존재하면 덮어쓰지 않으므로 후속 배포는 별도 승인된 이름을 정해야 한다. 기존 배포와 개발용 installation receipt는 보존한다.
+재현 근거와 실패 기록은 [준비 진단/portable 인수 기록](validation-desktop-readiness-portable.md)에 있다. 배포 담당자는 검증한 Windows SDK·Flutter·Node 24.18과 고정 엔진을 설치한 체크아웃에서 다음 순서로 빌드한다. `QA_PORTABLE_RELEASE_ID`는 새 결과 폴더 이름이다. Android ZIP은 잠긴 npm 의존성을 설치해 번들에 넣으며 사용자 PC에서는 npm 설치가 필요 없다.
+
+```powershell
+$env:QA_PORTABLE_RELEASE_ID = 'android-qa-20261204'
+node scripts/prepare-portable-runtime.mjs
+node scripts/build-portable-desktop.mjs
+node scripts/record-portable-tooling.mjs
+powershell -NoProfile -File scripts/smoke-portable-release.ps1
+node scripts/package-android-qa.mjs
+```
+
+이미 Flutter 의존성을 준비한 체크아웃에서는 `build-portable-desktop.mjs --no-pub`로 빌드할 수 있다. `artifacts/releases/<이름>/Android-QA-Windows-x64.zip`과 마지막에 출력한 SHA-256을 배포한다.

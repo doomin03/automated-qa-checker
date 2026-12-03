@@ -42,12 +42,12 @@
     "test": "pnpm run check:packages",
     "test:suite-ui": "node --test tests/suite-ui.test.mjs",
     "test:routes-ui": "node --test tests/routes-ui.test.mjs",
-    "test:verification-gates": "node --test tests/api-compatibility.test.mjs tests/verify-propagation.test.mjs tests/flutter-wrapper.test.mjs",
+    "test:verification-gates": "node --test tests/api-compatibility.test.mjs tests/verify-propagation.test.mjs tests/flutter-wrapper.test.mjs tests/android-tool-bundle.test.mjs",
     "contract:compatibility": "node scripts/check-api-compatibility.mjs",
     "app:integration": "node scripts/flutter-integration.mjs",
     "app:release-record": "node scripts/record-desktop-release.mjs",
     "app:release-smoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-desktop-release.ps1",
-    "app:desktop-integration": "node scripts/flutter.mjs test integration_test/desktop_ai_test.dart -d windows --dart-define=QA_REPO=C:/workspace/QA/automated-qa-checker",
+    "app:desktop-integration": "node scripts/flutter-integration.mjs integration_test/desktop_ai_test.dart",
     "demo:desktop": "node scripts/desktop-demo.mjs"
   },
   "devDependencies": {
