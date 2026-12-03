@@ -31,7 +31,7 @@ class TerminalProfileService {
     if (label == null) throw ArgumentError.value(id);
     final found = executable?.trim().isNotEmpty == true
         ? executable!.trim()
-        : _find(id);
+        : findInstalled(id);
     // Dart's Windows cmd.exe dispatch requires the native executable spelling.
     final path = Platform.isWindows ? found?.replaceAll('/', '\\') : found;
     if (path == null || !File(path).isAbsolute || !await File(path).exists()) {
@@ -158,7 +158,7 @@ class TerminalProfileService {
     }
   }
 
-  String? _find(String id) {
+  static String? findInstalled(String id) {
     final name = id == 'powershell' ? 'powershell' : id;
     final candidates = <String>[
       if (id == 'cmd') '${Platform.environment['SystemRoot']}/System32/cmd.exe',
@@ -170,8 +170,11 @@ class TerminalProfileService {
         '${Platform.environment['USERPROFILE']}/.local/bin/claude.exe',
       for (final dir in (Platform.environment['PATH'] ?? '').split(
         Platform.isWindows ? ';' : ':',
-      ))
+      )) ...[
         '$dir/$name${Platform.isWindows ? '.exe' : ''}',
+        if (id == 'codex' && Platform.isWindows && dir.isNotEmpty)
+          '$dir/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe',
+      ],
     ];
     return candidates
         .where((p) => File(p).isAbsolute && File(p).existsSync())

@@ -91,14 +91,12 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
   ];
   Future<void> _check(AiSettings settings) async {
     if (_disposed) throw const AiFailure('AI 연결이 종료되었습니다.');
-    if (settings.provider != 'codex') {
-      throw const AiFailure(
-        'Claude는 이 앱에서 아직 실제 연결을 인수하지 않았습니다. 설치·로그인 후 지원 adapter 검증이 필요합니다.',
-      );
+    if (!const ['codex', 'claude'].contains(settings.provider)) {
+      throw const AiFailure('지원하지 않는 AI 작성 도구입니다.');
     }
     if (!File(settings.executable).isAbsolute ||
         !await File(settings.executable).exists()) {
-      throw const AiFailure('설치된 Codex CLI 실행 파일의 절대 경로를 지정하세요.');
+      throw AiFailure('설치된 ${settings.provider} 실행 파일의 절대 경로를 지정하세요.');
     }
   }
 
@@ -137,6 +135,31 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
       budget: const Duration(seconds: 15),
     );
     _guard(token);
+    if (settings.provider == 'claude') {
+      if (!version.contains('Claude Code')) {
+        throw const AiFailure('선택한 실행 파일이 Claude Code인지 확인하세요.');
+      }
+      final auth = await _command(
+        settings,
+        ['auth', 'status', '--json'],
+        Directory.systemTemp,
+        '',
+        (_) {},
+        structured: false,
+        includeStderr: false,
+        budget: const Duration(seconds: 15),
+      );
+      _guard(token);
+      try {
+        final status = jsonDecode(auth);
+        if (status is Map && status['loggedIn'] == true) {
+          return '${version.trim()} · 기존 CLI 로그인 확인';
+        }
+      } on FormatException {
+        throw const AiFailure('Claude 로그인 응답을 확인할 수 없습니다.');
+      }
+      throw const AiFailure('Claude Code에서 로그인한 뒤 다시 시도하세요.');
+    }
     if (!version.trim().startsWith('codex-cli ')) {
       throw const AiFailure('지원되는 Codex CLI가 아닙니다.');
     }
@@ -227,9 +250,53 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     await File('${session.path}${Platform.pathSeparator}schema.json')
         .writeAsString(jsonEncode(schema), flush: true);
     _guard(token);
-    await _command(settings, arguments(session), session, prompt, onProgress);
-    _guard(token);
     final answer = File('${session.path}${Platform.pathSeparator}answer.json');
+    if (settings.provider == 'claude') {
+      final raw = await _command(
+        settings,
+        [
+          '-p',
+          '--safe-mode',
+          '--restricted',
+          '--strict-mcp-config',
+          '--disable-slash-commands',
+          '--no-session-persistence',
+          '--tools',
+          '',
+          '--output-format',
+          'json',
+          '--json-schema',
+          jsonEncode(schema),
+        ],
+        session,
+        prompt,
+        onProgress,
+        structured: false,
+        includeStderr: false,
+      );
+      _guard(token);
+      dynamic result;
+      try {
+        result = jsonDecode(raw);
+      } on FormatException {
+        throw const AiFailure('Claude 응답을 읽을 수 없습니다.');
+      }
+      if (result is! Map ||
+          result['type'] != 'result' ||
+          result['subtype'] != 'success' ||
+          result['is_error'] == true ||
+          result['structured_output'] is! Map<String, dynamic>) {
+        throw const AiFailure('Claude가 완성된 구조화 응답을 반환하지 않았습니다.');
+      }
+      await answer.create(exclusive: true);
+      await answer.writeAsString(
+        jsonEncode(result['structured_output']),
+        flush: true,
+      );
+    } else {
+      await _command(settings, arguments(session), session, prompt, onProgress);
+    }
+    _guard(token);
     if (await FileSystemEntity.type(answer.path, followLinks: false) !=
         FileSystemEntityType.file) {
       throw const AiFailure('AI 최종 응답 파일이 없습니다.');
@@ -263,6 +330,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     String input,
     void Function(String) progress, {
     bool structured = true,
+    bool includeStderr = true,
     Duration? budget,
   }) async {
     if (_busy || _disposed) throw const AiFailure('다른 AI 요청이 진행 중입니다.');
@@ -368,7 +436,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
             stop('AI 진단 출력 제한을 초과했습니다.');
             return;
           }
-          if (!structured) errors.addAll(bytes);
+          if (!structured && includeStderr) errors.addAll(bytes);
         },
         onError: (_) {
           if (!doneErr.isCompleted) doneErr.complete();

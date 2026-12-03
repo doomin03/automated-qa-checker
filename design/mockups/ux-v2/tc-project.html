@@ -1,0 +1,164 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><title>QA Checker ? TC ?? ???? ??</title><style>:root{color-scheme:light dark}body{margin:0;background:light-dark(#efefec,#191918);padding:clamp(0px,3vw,38px)}#checker-project-demo{max-width:1100px;margin:auto}</style></head><body><div id="checker-project-demo" lang="ko" aria-label="QA Checker 프로젝트 생성 목업">
+  <header class="qc-top">
+    <div class="qc-brand"><span class="qc-mark" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span>QA Checker</div>
+    <span class="qc-divider"></span><span class="qc-muted">작업 공간</span>
+    <span class="qc-demo">대화형 목업</span>
+  </header>
+  <div class="qc-shell">
+    <aside class="qc-rail">
+      <div class="qc-eyebrow">프로젝트 생성</div>
+      <ol class="qc-stages"><li>TC와 근거</li><li>AI 초안</li><li>스토리보드 검토</li><li>QA 생성</li></ol>
+      <details class="qc-connection"><summary>공유 서버 · <span id="qc-netlabel">로컬</span></summary>
+        <p id="qc-netmsg" aria-live="polite">로컬에서 프로젝트를 만들 수 있습니다.</p>
+        <button type="button" data-act="net" id="qc-net">연결 시도</button>
+        <button type="button" data-act="offline" id="qc-offline" hidden>로컬로 계속</button>
+      </details>
+    </aside>
+    <main class="qc-main" id="qc-main"></main>
+  </div>
+  <div class="qc-sr" role="status" id="qc-status"></div>
+</div>
+<style>
+#checker-project-demo{--ink:light-dark(#1c1b19,#eeedea);--mut:light-dark(#625f59,#b9b5ad);--paper:light-dark(#fff,#262624);--bg:light-dark(#f5f5f2,#1b1b19);--line:light-dark(#deded7,#45443f);--blue:light-dark(#3352c8,#a6b6ff);--tint:light-dark(#eef1ff,#30364e);--green:light-dark(#21734c,#8eddb3);--warn:light-dark(#885707,#f0c77c);font:14px/1.5 Pretendard,"Malgun Gothic",system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere;container-type:inline-size}
+#checker-project-demo *{box-sizing:border-box}
+#checker-project-demo [hidden]{display:none!important}
+#checker-project-demo :is(h1,h2,h3,p,ol,ul){margin:0}
+#checker-project-demo h1{font-size:clamp(21px,3.4cqw,30px);line-height:1.35;letter-spacing:-.04em}
+#checker-project-demo h2{font-size:16px;letter-spacing:-.025em}
+#checker-project-demo h3{font-size:14px}
+#checker-project-demo button,#checker-project-demo :is(input,select){font:inherit;color:inherit}
+#checker-project-demo button,#checker-project-demo select{cursor:pointer}
+#checker-project-demo button{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 13px;text-align:center;white-space:normal}
+#checker-project-demo button:hover{border-color:var(--mut)}
+#checker-project-demo button.primary{color:var(--paper);background:var(--ink);border-color:var(--ink);font-weight:650}
+#checker-project-demo button.linkish{color:var(--blue);background:none;border:0;padding:6px 0}
+#checker-project-demo :is(input:not([type=checkbox]),select){width:100%;min-width:0;border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:9px 11px}
+#checker-project-demo input[type=checkbox]{accent-color:var(--blue)}
+#checker-project-demo :is(button,input,summary,select):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#checker-project-demo button:disabled{opacity:.5;cursor:default}
+#checker-project-demo .qc-top{padding:14px 20px;display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;background:var(--paper);border-radius:14px 14px 0 0;border-bottom:1px solid var(--line)}
+#checker-project-demo .qc-brand{display:flex;align-items:center;gap:9px;font-weight:750;letter-spacing:-.03em}
+#checker-project-demo .qc-mark{display:grid;grid-template-columns:repeat(3,6px);gap:1.5px;transform:rotate(-1deg)}
+#checker-project-demo .qc-mark b{height:6px;border-radius:1.5px;background:var(--ink)}
+#checker-project-demo .qc-mark b:nth-child(5){visibility:hidden}
+#checker-project-demo .qc-mark b:last-child{background:#3dae6e;transform:translate(1px,1px)}
+#checker-project-demo .qc-divider{height:15px;border-left:1px solid var(--line)}
+#checker-project-demo .qc-demo{margin-left:auto;font-size:12px;color:var(--mut)}
+#checker-project-demo .qc-shell{display:grid;grid-template-columns:minmax(140px,20%) minmax(0,1fr)}
+#checker-project-demo .qc-rail{padding:25px 15px;display:flex;flex-direction:column;gap:15px;border-right:1px solid var(--line)}
+#checker-project-demo .qc-eyebrow,#checker-project-demo .qc-muted{color:var(--mut);font-size:12px}
+#checker-project-demo .qc-eyebrow{font-weight:650;letter-spacing:.02em}
+#checker-project-demo .qc-stages{list-style:none;padding:0;display:grid;gap:5px;counter-reset:stage}
+#checker-project-demo .qc-stages li{display:flex;align-items:center;gap:8px;padding:8px 7px;font-weight:550;color:var(--mut);counter-increment:stage;border-radius:7px}
+#checker-project-demo .qc-stages li:before{content:counter(stage);font:12px monospace}
+#checker-project-demo .qc-stages li[aria-current=step]{background:var(--tint);color:var(--blue)}
+#checker-project-demo .qc-connection{margin-top:auto;font-size:12px;color:var(--mut)}
+#checker-project-demo details summary{cursor:pointer;font-weight:600}
+#checker-project-demo details[open]>:not(summary){margin-top:9px}
+#checker-project-demo .qc-main{min-width:0;display:flex;flex-direction:column;gap:18px;padding:clamp(17px,3cqw,36px)}
+#checker-project-demo .qc-heading{display:grid;gap:5px}
+#checker-project-demo .qc-heading p,#checker-project-demo .qc-note{color:var(--mut)}
+#checker-project-demo .qc-card{background:var(--paper);padding:18px;border:1px solid var(--line);border-radius:12px;display:grid;gap:13px;min-width:0}
+#checker-project-demo .qc-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+#checker-project-demo .qc-between{justify-content:space-between}
+#checker-project-demo .qc-field{display:grid;gap:6px;font-weight:600}
+#checker-project-demo .qc-field input,#checker-project-demo .qc-field select{font-weight:400}
+#checker-project-demo .qc-source{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+#checker-project-demo .qc-source>div{flex:1;min-width:0}
+#checker-project-demo .qc-source strong,#checker-project-demo .qc-source small{display:block}
+#checker-project-demo small{font-size:12px;color:var(--mut)}
+#checker-project-demo .qc-source i,#checker-project-demo .qc-source svg{color:var(--blue);flex:none}
+#checker-project-demo .qc-path{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#checker-project-demo .qc-tag{font:12px/1.45 ui-monospace,Consolas,monospace;color:var(--blue);padding:3px 6px;background:var(--tint);border-radius:4px}
+#checker-project-demo .qc-choice{display:flex;gap:8px;align-items:center}
+#checker-project-demo .qc-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+#checker-project-demo .qc-track{display:flex;gap:4px}
+#checker-project-demo .qc-track b{height:4px;flex:1;background:var(--line);border-radius:5px}
+#checker-project-demo .qc-track b.done{background:var(--blue)}
+#checker-project-demo .qc-list{display:grid;gap:10px;list-style:none;padding:0}
+#checker-project-demo .qc-list li{display:flex;align-items:flex-start;gap:9px}
+#checker-project-demo .qc-good{color:var(--green)}
+#checker-project-demo .qc-warn{color:var(--warn)}
+#checker-project-demo .qc-tabs{display:flex;gap:7px;flex-wrap:wrap}
+#checker-project-demo .qc-tabs button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:var(--tint)}
+#checker-project-demo .qc-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:10px}
+#checker-project-demo .qc-scene{display:grid;gap:7px;min-width:0}
+#checker-project-demo .qc-mini{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:112px;justify-content:center;text-align:center;align-items:center}
+#checker-project-demo .qc-mini small{font-size:11px}
+#checker-project-demo .qc-ui-btn{border-radius:5px;padding:3px 8px;background:var(--ink);color:var(--paper);font-size:11px}
+#checker-project-demo .qc-sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+@container(max-width:670px){#checker-project-demo .qc-shell{display:block}#checker-project-demo .qc-rail{padding:10px 14px;gap:7px;border:0;border-bottom:1px solid var(--line)}#checker-project-demo .qc-rail>.qc-eyebrow{display:none}#checker-project-demo .qc-stages{display:flex;flex-wrap:wrap}#checker-project-demo .qc-stages li{font-size:12px;padding:4px}#checker-project-demo .qc-connection{margin-top:0}#checker-project-demo .qc-top{padding:10px 14px}#checker-project-demo .qc-main{padding:15px}}
+@container(max-width:425px){#checker-project-demo .qc-demo{margin-left:0}#checker-project-demo .qc-card{padding:13px}#checker-project-demo .qc-board{grid-template-columns:1fr}#checker-project-demo .qc-mini{min-height:68px}#checker-project-demo .qc-rail{gap:3px}}
+</style>
+<style>
+#checker-project-demo textarea{display:block;resize:vertical;width:100%;min-height:94px;padding:11px 13px;font:inherit;line-height:1.6;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px}
+#checker-project-demo .qc-evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr));gap:8px}
+#checker-project-demo .qc-evidence div{padding:9px 12px;border-left:3px solid var(--line);background:var(--bg);min-width:0}
+#checker-project-demo .qc-evidence strong,#checker-project-demo .qc-evidence small{display:block}
+#checker-project-demo pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}
+#checker-project-demo label.qc-file{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:7px 12px;border:1px solid var(--line);border-radius:8px;position:relative}
+#checker-project-demo label.qc-file:focus-within{outline:2px solid var(--blue)}
+#checker-project-demo .qc-file input{position:absolute!important;width:1px!important;height:1px;opacity:0}
+#checker-project-demo .qc-alert{color:var(--warn)}
+</style>
+<script>
+(()=>{
+ const root=document.getElementById('checker-project-demo'), main=root.querySelector('main');
+ const example='TC-AUTH-011 | 소셜 로그인 성공\n사전조건: 로그아웃 상태\n절차: 로그인 화면에서 소셜 로그인을 선택하고 인증한다.\n기대 결과: 홈 화면에 오늘의 학습이 표시된다.';
+ const seedFiles={'기획':['frd/auth/FRD-AUTH-0006.md'],'목업':['design/SC-A-020.html'],'코드':['lib/features/auth/login_page.dart']};
+ const blank=()=>({'기획':[],'목업':[],'코드':[]});
+ const state={page:0,ai:'Codex',tc:example,tcFile:'',goal:'',demo:true,files:structuredClone(seedFiles),roots:['koreanssam'],step:0,paused:false,extra:false,revision:'',reviewNote:'',target:'',platform:'웹',finished:false,msg:''};
+ const enc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const btn=(a,t,p=false)=>'<button type="button" data-action="'+a+'" class="'+(p?'primary':'')+'">'+t+'</button>';
+ const heading=(t,s)=>'<div class="qc-heading"><div class="qc-eyebrow">QA Checker　/　'+enc(state.roots[0]||'로컬 프로젝트')+'</div><h1>'+t+'</h1><p>'+s+'</p></div>';
+ const pick=(id,label,folder=false)=>'<label class="qc-file">'+label+'<input aria-label="'+label+'" type="file" id="'+id+'" '+(folder?'webkitdirectory multiple':'accept=".txt,.md,.csv,.xlsx"')+'></label>';
+ const aiNames=['Codex','Claude Code'];const escapeValue=(id,text)=>'<textarea id="'+id+'">'+enc(text)+'</textarea>';
+ const filesSummary=()=>'<div class="qc-evidence">'+Object.keys(seedFiles).map(k=>'<div><strong>'+k+'</strong><small class="'+(state.files[k].length?'qc-good':'qc-warn')+'">'+(state.files[k].length?state.files[k].length+'개 후보':'자료 없음')+'</small></div>').join('')+'</div>';
+ const sourceDetails=()=>'<details><summary>참조한 파일 보기</summary>'+Object.entries(state.files).map(([k,a])=>'<p><b>'+k+'</b>　'+enc(a.slice(0,5).join(', ')||'연결할 자료가 없습니다.')+(a.length>5?' 외 '+(a.length-5)+'개':'')+'</p>').join('')+'</details>';
+ const fileInfo=()=>state.tcFile?'<small>선택한 TC · '+enc(state.tcFile)+'</small>':'';
+ const sourceRow=()=>'<div class="qc-row qc-between"><small>'+enc(state.roots.join(' · ')||'선택된 폴더 없음')+'</small>'+pick('qc-dir','참조 폴더 추가',true)+'</div>';
+ function setup(){return heading('어떤 TC를 자동화할까요?','TC와 프로젝트 상위 폴더를 연결하면 기획·목업·코드에서 근거를 찾습니다.')+
+ '<section class="qc-card"><div class="qc-row qc-between"><h2><label for="qc-text">테스트 케이스</label></h2>'+pick('qc-in','TC 파일 열기')+'</div>'+escapeValue('qc-text',state.tc)+fileInfo()+'<small>'+(state.demo?'소셜 로그인 예시가 입력돼 있습니다. 내 TC로 바꿀 수 있습니다.':'TC가 없으면 빈 칸으로 두고 자료에서 신규 TC를 제안받을 수 있습니다.')+'</small></section>'+
+ '<section class="qc-card"><div class="qc-row qc-between"><h2>프로젝트 근거</h2><small>'+(state.demo?'예시 프로젝트':'선택한 로컬 폴더')+'</small></div>'+filesSummary()+sourceRow()+sourceDetails()+'</section>'+
+ '<div class="qc-row"><label>작성 AI　<select id="qc-ai" style="width:auto">'+aiNames.map(n=>'<option '+(n===state.ai?'selected':'')+'>'+n+'</option>').join('')+'</select></label></div>'+
+ '<details '+(state.goal?'open':'')+'><summary>AI에 요청할 내용'+(state.goal?' · 작성됨':'')+'</summary><label class="qc-field">작성 지침'+escapeValue('qc-goal',state.goal)+'</label><small>예: 기존 TC 번호는 유지하고, 취소 뒤 재로그인 경로를 별도 TC로 제안해 줘.</small></details>'+
+ '<p aria-live="polite" class="qc-alert">'+enc(state.msg)+'</p><div class="qc-foot"><small>목업에서는 로컬 입력과 예시 결과만 표시합니다.</small>'+btn('start','근거 연결하고 초안 만들기 →',true)+'</div>'}
+ const steps=['TC 원문과 작성 지침 확인','기획·목업·코드 후보 연결','스토리보드와 TC 초안 정리'];
+ function drafting(){return heading(state.paused?'초안 생성을 중단했습니다':state.ai+' 초안 생성 예시',state.paused?'마지막으로 완료한 단계에서 이어갈 수 있습니다.':'TC 절차와 기대 결과를 기준으로 자료를 연결합니다.')+
+ '<section class="qc-card"><div class="qc-track">'+steps.map((_,i)=>'<b class="'+(i<state.step?'done':'')+'"></b>').join('')+'</div><ul class="qc-list">'+steps.map((s,i)=>'<li><span>'+(i<state.step?'✓':i===state.step?'●':'○')+'</span>'+s+'</li>').join('')+'</ul></section><div class="qc-foot">'+btn('back','자료 연결로')+(state.paused?btn('resume','이어서 생성',true):btn('pause','생성 중단'))+'</div>'}
+ function card(name,detail,action){return '<div class="qc-scene"><div class="qc-mini"><small>코리안쌤</small><strong>'+name+'</strong><span class="qc-ui-btn">'+action+'</span></div><small>'+detail+'</small></div>'}
+ function review(){const demo=state.tc===example&&state.demo;
+ return heading('스토리보드 검토',demo?'화면 전환과 원본 TC를 함께 검토합니다.':'내 TC와 연결 자료를 검토합니다. 실제 의미 분석과 스토리보드 작성은 데스크톱 앱에서 진행합니다.')+
+ '<section class="qc-card"><div class="qc-row qc-between"><h2>'+(demo?'소셜 로그인 성공':'입력한 TC')+'</h2><span class="qc-tag">'+(demo?'TC-AUTH-011':'원문')+'</span></div>'+
+ (demo?'<div class="qc-board">'+card('로그인','1. 소셜 로그인 선택','로그인')+card('인증','2. 계정 인증 완료','계속')+card('홈','3. 오늘의 학습 확인','오늘의 학습')+'</div>':'')+
+ '<details '+(demo?'':'open')+'><summary>TC 원문</summary><pre>'+enc(state.tc||state.tcFile||'신규 TC 제안 요청')+'</pre></details>'+sourceDetails()+'</section>'+
+ '<section class="qc-card"><h2>AI 작성·수정 요청</h2>'+(state.goal?'<p><strong>작성 지침</strong>　'+enc(state.goal)+'</p>':'')+'<label class="qc-field">바꾸고 싶은 부분'+escapeValue('qc-revision',state.revision)+'</label><div class="qc-row">'+btn('retry','취소·재시도 예시')+btn('note','검토 요청에 반영')+'</div>'+(state.reviewNote?'<p aria-live="polite"><b>반영할 요청</b>　'+enc(state.reviewNote)+'</p>':'')+
+ (state.extra?'<div class="qc-source"><div><strong>추가 TC 제안 · 인증 취소 후 재시도</strong><small>취소 → 로그인 화면 복귀 → 재인증. 원본 TC와 별도로 검토합니다.</small></div></div>':'')+'</section>'+
+ '<div class="qc-foot">'+btn('back','자료 연결로')+btn('run','실행용 QA 설정 →',true)+'</div>';}
+ function execution(){const runnable=state.tc===example&&state.demo,number=state.extra?2:1;
+ if(state.finished)return heading('QA 목록 · 예시 '+number+'건','검증과 실행은 실제 데스크톱 앱에서 진행합니다.')+'<div class="qc-card"><strong>TC-AUTH-011 · 소셜 로그인 성공</strong>'+(state.extra?'<p>추가 제안 · 인증 취소 후 재시도</p>':'')+'<small>'+enc(state.platform+' · '+state.target)+' · 실행 전</small></div><div>'+btn('review','검토로 돌아가기')+'</div>';
+ return heading('실행용 QA 설정','실행 대상은 프로젝트에서 한 번 지정합니다.')+'<section class="qc-card"><label class="qc-field">플랫폼<select id="qc-platform">'+['웹','Android','iOS'].map(n=>'<option '+(n===state.platform?'selected':'')+'>'+n+'</option>').join('')+'</select></label><label class="qc-field">'+(state.platform==='웹'?'실행 URL':'앱 식별자')+'<input id="qc-target" value="'+enc(state.target)+'"></label><div>'+btn('example','예시 실행 대상 사용')+'</div></section>'+
+ (!runnable?'<p class="qc-note">내 TC의 실행용 QA는 데스크톱 앱에서 AI 분석과 검증 후 생성합니다.</p>':'')+'<div class="qc-foot">'+btn('review','스토리보드로')+'<button type="button" class="primary" data-action="finish" '+(runnable&&validTarget()?'':'disabled')+'>QA 생성 예시 보기</button></div>';}
+ function validTarget(){return Boolean(state.target.trim())&&(state.platform!=='웹'||/^https?:\/\/[^\s/]+/i.test(state.target.trim()));}
+ let timer,netTimer,status='local',readTicket=0;
+ function render(){main.innerHTML=[setup,drafting,review,execution][state.page]();root.querySelectorAll('.qc-stages li').forEach((el,i)=>{if(i===state.page)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current')})}
+ function tick(){clearTimeout(timer);if(state.page!==1||state.paused)return;timer=setTimeout(()=>{state.step++;if(state.step===3)state.page=2;render();tick()},1000)}
+ function network(s){status=s;clearTimeout(netTimer);root.querySelector('#qc-netlabel').textContent={local:'로컬',wait:'연결 중',fail:'연결 실패'}[s];root.querySelector('#qc-netmsg').textContent={local:'로컬에서 프로젝트를 만들 수 있습니다.',wait:'예시 서버 연결 중입니다.',fail:'예시 서버가 응답하지 않습니다. 로컬 초안은 보존됩니다.'}[s];root.querySelector('#qc-net').textContent={local:'연결 시도',wait:'취소',fail:'재시도'}[s];root.querySelector('#qc-offline').hidden=s!=='fail';if(s==='wait')netTimer=setTimeout(()=>network('fail'),1800)}
+ function detachDemo(){if(!state.demo)return;state.demo=false;state.files=blank();state.roots=[];state.extra=false;state.finished=false}
+ function classify(path){const low=path.toLowerCase();if(/(^|\/)(\.|node_modules\/|build\/|dist\/|vendor\/|credentials\/)/.test(low))return;if(/\.(pptx|html?|fig|png|jpe?g|webp)$/.test(low))return '목업';if(/\.(dart|jsx?|tsx?|vue|svelte|swift|kt)$/.test(low))return '코드';if(/\.(md|docx|txt|csv)$/.test(low))return '기획'}
+ root.addEventListener('input',e=>{const el=e.target;if(el.id==='qc-text'){state.tc=el.value;state.tcFile='';++readTicket;if(state.demo){detachDemo();main.querySelector('.qc-evidence').outerHTML=filesSummary();const pos=el.selectionStart;render();const input=main.querySelector('#qc-text');input.focus();input.setSelectionRange(pos,pos)}}if(el.id==='qc-goal')state.goal=el.value;if(el.id==='qc-revision')state.revision=el.value;if(el.id==='qc-target'){state.target=el.value;main.querySelector('[data-action=finish]').disabled=!(validTarget()&&state.tc===example&&state.demo)}});
+ root.addEventListener('change',async e=>{const el=e.target;if(el.id==='qc-ai'){state.ai=el.value;return}if(el.id==='qc-platform'){state.platform=el.value;state.target='';render();return}
+ if(el.id==='qc-dir'&&el.files.length){detachDemo();const files=Array.from(el.files);const folder=files[0].webkitRelativePath.split('/')[0];if(!state.roots.includes(folder))state.roots.push(folder);for(const f of files){const p=f.webkitRelativePath,k=classify(p);if(k&&!state.files[k].includes(p))state.files[k].push(p)}state.msg='';render()}
+ if(el.id==='qc-in'&&el.files.length){const f=el.files[0],ticket=++readTicket;let body='',msg='';try{if(/\.xlsx$/i.test(f.name))msg='Excel 시트의 원문 추출은 데스크톱 앱에서 확인하세요.';else if(f.size>262144)msg='큰 TC 파일은 데스크톱 앱에서 확인하세요.';else body=await f.text()}catch{msg='파일을 읽지 못했습니다. TC를 붙여넣을 수 있습니다.'}if(ticket!==readTicket||state.page!==0)return;detachDemo();state.tcFile=f.name;state.tc=body;state.msg=msg;render()}});
+ root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.action||b.dataset.act;
+ switch(a){case 'net':network(status==='wait'?'local':'wait');return;case 'offline':network('local');return;
+ case 'start':if(!state.tc.trim()&&!state.tcFile&&!Object.values(state.files).some(a=>a.length)){state.msg='TC를 입력하거나 참조 폴더를 추가하세요.';break}state.msg='';state.page=1;state.paused=false;state.step=0;state.finished=false;tick();break;
+ case 'pause':clearTimeout(timer);state.paused=true;break;case 'resume':state.paused=false;tick();break;
+ case 'back':clearTimeout(timer);state.page=0;break;case 'retry':state.revision='인증 취소 후 로그인으로 돌아와 재시도하는 경로를 별도 TC로 제안해 줘.';break;
+ case 'note':if(state.revision.trim()){state.reviewNote=state.revision.trim();state.extra=state.tc===example&&state.demo&&/재시도/.test(state.reviewNote)}break;
+ case 'run':state.page=3;state.finished=false;break;case 'example':state.target=state.platform==='웹'?'https://qa.example.test':'com.example.koreanssam';break;case 'review':state.page=2;break;
+ case 'finish':if(validTarget()&&state.demo&&state.tc===example)state.finished=true;break;default:return}render()});
+ render();
+})();
+</script>
+</body></html>

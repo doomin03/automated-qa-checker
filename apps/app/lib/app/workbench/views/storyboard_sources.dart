@@ -4,6 +4,7 @@ import '../../../core/widgets/field_caption.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
 import '../../../features/project_workspace/services/project_story_sources.dart';
+import 'tc_storyboard_sources.dart';
 
 class StoryboardSources extends StatefulWidget {
   const StoryboardSources(this.authoring, {super.key});
@@ -22,7 +23,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     for (final role in ['plan', 'mockup', 'figma'])
       role: TextEditingController(),
   };
-  String visual = 'mockup', error = '', progress = '';
+  String visual = 'tc', error = '', progress = '';
   final goal = TextEditingController(
     text: '주요 사용자 여정의 시작부터 완료까지, 정상·오류·복구 흐름을 설계해 주세요.',
   );
@@ -294,85 +295,110 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '기획과 화면 자료를 연결해 화면별 상태와 기대 결과를 만듭니다.',
+                    visual == 'tc'
+                        ? '기존 TC의 절차와 기대 결과를 기획서, 화면 목업, 코드에 연결합니다.'
+                        : '기획과 화면 자료를 연결해 화면별 상태와 기대 결과를 만듭니다.',
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 24),
                   FieldCaption(
-                    '자료 조합',
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
+                    '작성 방식',
+                    child: DropdownButtonFormField<String>(
+                      key: const ValueKey('story-source-mode'),
+                      initialValue: visual,
+                      isExpanded: true,
+                      items: [
                         for (final pair in const [
+                          ('tc', '기존 TC로 시작'),
                           ('folder', '기획 폴더 · AI 자동 매핑'),
                           ('mockup', 'Git 기획 + 디자인 목업'),
                           ('figma', 'Git 기획 + Figma'),
                         ])
-                          ChoiceChip(
-                            label: Text(pair.$2),
-                            selected: visual == pair.$1,
-                            onSelected: busy
-                                ? null
-                                : (_) => setState(() {
-                                    visual = pair.$1;
-                                    error = '';
-                                  }),
+                          DropdownMenuItem(
+                            value: pair.$1,
+                            child: Text(pair.$2),
                           ),
                       ],
+                      onChanged: busy
+                          ? null
+                          : (mode) {
+                              if (mode != null) {
+                                setState(() {
+                                  visual = mode;
+                                  error = '';
+                                });
+                              }
+                            },
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (folderMode)
-                    folderForm()
-                  else if (wide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: panel('plan')),
-                        const SizedBox(width: 16),
-                        Expanded(child: panel(visual)),
-                      ],
-                    )
-                  else ...[
-                    panel('plan'),
-                    const SizedBox(height: 16),
-                    panel(visual),
-                  ],
-                  const SizedBox(height: 20),
-                  if (error.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: SelectableText(
-                        error,
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
+                  // Keep a partially entered TC if the user previews another source mode.
+                  Offstage(
+                    offstage: visual != 'tc',
+                    child: TcStoryboardSources(
+                      widget.authoring,
+                      onBusy: (v) {
+                        if (mounted) setState(() => busy = v);
+                      },
                     ),
-                  if (busy) ...[
-                    const LinearProgressIndicator(),
-                    if (progress.isNotEmpty) Text(progress),
-                  ],
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 16,
-                    runSpacing: 12,
-                    children: [
-                      Text(
-                        folderMode
-                            ? '자료 목록과 AI가 선택한 본문을 설정된 AI CLI에 전달합니다. 이미지 내부는 분석하지 않습니다.'
-                            : '선택한 두 본문을 설정된 AI CLI에 전달합니다.',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      FilledButton.icon(
-                        onPressed: ready && !busy
-                            ? (folderMode ? planProject : draft)
-                            : null,
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: Text(folderMode ? '스토리보드·QA 흐름 생성' : 'AI 초안 생성'),
-                      ),
-                    ],
                   ),
+                  if (visual != 'tc') ...[
+                    if (folderMode)
+                      folderForm()
+                    else if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: panel('plan')),
+                          const SizedBox(width: 16),
+                          Expanded(child: panel(visual)),
+                        ],
+                      )
+                    else ...[
+                      panel('plan'),
+                      const SizedBox(height: 16),
+                      panel(visual),
+                    ],
+                    const SizedBox(height: 20),
+                    if (error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: SelectableText(
+                          error,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
+                    if (busy) ...[
+                      const LinearProgressIndicator(),
+                      if (progress.isNotEmpty) Text(progress),
+                    ],
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 16,
+                      runSpacing: 12,
+                      children: [
+                        Text(
+                          folderMode
+                              ? '자료 목록과 AI가 선택한 본문을 설정된 AI CLI에 전달합니다. 이미지 내부는 분석하지 않습니다.'
+                              : '선택한 두 본문을 설정된 AI CLI에 전달합니다.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        FilledButton.icon(
+                          onPressed: ready && !busy
+                              ? (folderMode ? planProject : draft)
+                              : null,
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
+                          ),
+                          label: Text(
+                            folderMode ? '스토리보드·QA 흐름 생성' : 'AI 초안 생성',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

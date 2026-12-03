@@ -96,7 +96,10 @@ void makeSources(Directory folder) {
   File('${folder.path}/.git/hidden.md').writeAsStringSync('hidden');
 }
 
-class EmptyAuthor extends Fake implements StoryboardAuthoring {}
+class EmptyAuthor extends Fake implements StoryboardAuthoring {
+  @override
+  String get provider => 'codex';
+}
 
 void main() {
   test(
@@ -134,7 +137,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: StoryboardSources(EmptyAuthor()))),
       );
-      await tester.tap(find.text('기획 폴더 · AI 자동 매핑'));
+      await tester.tap(find.byKey(const ValueKey('story-source-mode')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('기획 폴더 · AI 자동 매핑').last);
       await tester.pumpAndSettle();
       expect(find.text('기획 폴더 선택'), findsOneWidget);
       expect(find.text('AI에 맡길 QA 목표'), findsOneWidget);

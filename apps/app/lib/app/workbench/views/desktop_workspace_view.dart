@@ -369,17 +369,12 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       ),
                       DropdownMenuItem(
                         value: 'claude',
-                        child: Text('Claude CLI · 실제 연결 미인수'),
+                        child: Text('Claude Code CLI'),
                       ),
                     ],
                     onChanged: vm.busy
                         ? null
-                        : (v) => vm.ai.configure(
-                            AiSettings(
-                              provider: v!,
-                              executable: vm.ai.settings.executable,
-                            ),
-                          ),
+                        : (v) => vm.selectAuthoringProvider(v!),
                   ),
                   ModelTextField(
                     value: vm.ai.settings.executable,

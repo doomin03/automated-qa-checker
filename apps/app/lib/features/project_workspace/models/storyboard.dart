@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -92,10 +93,112 @@ class StoryMapping {
 }
 
 class QaJourney {
-  const QaJourney(this.name, this.steps);
+  const QaJourney(
+    this.name,
+    this.steps, {
+    this.sourceCase,
+    this.evidence = const [],
+  });
   final String name;
   final List<String> steps;
-  Map<String, dynamic> toJson() => {'name': name, 'steps': steps};
+  final SourceTestCase? sourceCase;
+  final List<JourneyEvidence> evidence;
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'steps': steps,
+    if (sourceCase != null) 'sourceCase': sourceCase!.toJson(),
+    if (evidence.isNotEmpty)
+      'evidence': evidence.map((e) => e.toJson()).toList(),
+  };
+}
+
+/// An imported case remains a verbatim excerpt of an immutable source snapshot.
+class SourceTestCase {
+  const SourceTestCase(
+    this.id,
+    this.reference,
+    this.excerpt,
+    this.precondition,
+    this.procedure,
+    this.expected,
+  );
+  final String id, reference, excerpt, expected;
+  final String? precondition;
+  final List<String> procedure;
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'reference': reference,
+    'excerpt': excerpt,
+    'precondition': precondition,
+    'procedure': procedure,
+    'expected': expected,
+  };
+
+  static SourceTestCase read(
+    dynamic row,
+    Map<String, StorySource> sources,
+    List<String> inputs,
+    int stepCount,
+  ) {
+    if (row is! Map ||
+        row['procedure'] is! List ||
+        row['procedure'].length != stepCount) {
+      throw const FormatException('원본 TC 절차와 스토리보드 단계 수가 다릅니다.');
+    }
+    final id = _string(row['id'], 192),
+        ref = _string(row['reference'], 2048),
+        excerpt = _string(row['excerpt'], 65536),
+        expected = _string(row['expected'], 8192);
+    final precondition = row['precondition'] == null
+        ? null
+        : _string(row['precondition'], 8192);
+    // A short ID such as TC-1 must not match the beginning of TC-101.
+    final idPattern = RegExp(
+      '(?:^|[^A-Za-z0-9_-])${RegExp.escape(id)}(?=\$|[^A-Za-z0-9_-])',
+    );
+    if (!inputs.contains(ref) ||
+        !(sources[ref]?.content.contains(excerpt) ?? false) ||
+        !idPattern.hasMatch(excerpt) ||
+        !idPattern.hasMatch(sources[ref]!.content) ||
+        !excerpt.contains(expected) ||
+        (precondition != null && !excerpt.contains(precondition))) {
+      throw FormatException('입력한 TC [$id]의 식별자·조건·기대 결과·인용 구간을 원문과 대조하세요.');
+    }
+    final procedure = <String>[];
+    var offset = 0;
+    for (final text in row['procedure']) {
+      final action = _string(text, 8192);
+      final at = excerpt.indexOf(action, offset);
+      if (at == -1) throw FormatException('TC [$id]의 절차를 원문 순서대로 연결하세요.');
+      offset = at + action.length;
+      procedure.add(action);
+    }
+    return SourceTestCase(
+      id,
+      ref,
+      excerpt,
+      precondition,
+      List.unmodifiable(procedure),
+      expected,
+    );
+  }
+}
+
+class JourneyEvidence {
+  const JourneyEvidence(this.reference, this.quote);
+  final String reference, quote;
+  Map<String, dynamic> toJson() => {'reference': reference, 'quote': quote};
+  static JourneyEvidence read(
+    Map<String, dynamic> row,
+    Map<String, StorySource> sources,
+  ) {
+    final ref = _string(row['reference'], 2048),
+        quote = _string(row['quote'], 2048);
+    if (!(sources[ref]?.content.contains(quote) ?? false)) {
+      throw FormatException('자료 $ref 에서 여정 근거 인용을 찾을 수 없습니다.');
+    }
+    return JourneyEvidence(ref, quote);
+  }
 }
 
 class ProjectFlowPlan {
@@ -103,25 +206,87 @@ class ProjectFlowPlan {
     this.goal,
     this.available,
     this.journeys,
-    this.questions,
-  );
+    this.questions, {
+    this.tcReferences = const [],
+    this.categories = const {},
+  });
   final String goal;
   final int available;
   final List<QaJourney> journeys;
   final List<String> questions;
+  final List<String> tcReferences;
+  final Map<String, String> categories;
+
+  /// Conservative coverage check for free-form tables, Markdown and pasted TC text.
+  /// Includes titles/headers that the source owner may choose to ignore.
+  Map<int, String> unlinkedTcLines(StorySource source) {
+    final content = source.content;
+    final covered = Uint8List(content.length);
+    for (final j in journeys) {
+      final tc = j.sourceCase;
+      if (tc == null || tc.reference != source.reference) continue;
+      final start = content.indexOf(tc.excerpt);
+      void cover(String field, int at) =>
+          covered.fillRange(start + at, start + at + field.length, 1);
+      for (final field in [
+        tc.id,
+        if (tc.precondition != null) tc.precondition!,
+        tc.expected,
+      ]) {
+        cover(field, tc.excerpt.indexOf(field));
+      }
+      var offset = 0;
+      for (final step in tc.procedure) {
+        final at = tc.excerpt.indexOf(step, offset);
+        cover(step, at);
+        offset = at + step.length;
+      }
+    }
+    final missing = <int, String>{};
+    var offset = 0, number = 0;
+    final words = RegExp(r'[\p{L}\p{N}]', unicode: true);
+    for (final line in content.split('\n')) {
+      number++;
+      final remainder = String.fromCharCodes([
+        for (var i = 0; i < line.length; i++)
+          if (covered[offset + i] == 0) line.codeUnitAt(i),
+      ]);
+      if (words.hasMatch(remainder)) missing[number] = line;
+      offset += line.length + 1;
+    }
+    return missing;
+  }
+
   Map<String, dynamic> toJson() => {
     'goal': goal,
     'available': available,
     'journeys': journeys.map((j) => j.toJson()).toList(),
     'questions': questions,
+    if (tcReferences.isNotEmpty) 'tcReferences': tcReferences,
+    if (categories.isNotEmpty) 'categories': categories,
   };
-  static ProjectFlowPlan read(dynamic row, Set<String> states, int selected) {
+  static ProjectFlowPlan read(
+    dynamic row,
+    Set<String> states,
+    Map<String, StorySource> sources,
+  ) {
     if (row is! Map ||
         row['available'] is! int ||
-        row['available'] < selected) {
+        row['available'] < sources.length) {
       throw const FormatException('자료 목록 범위 오류');
     }
     final names = <String>{};
+    final tcRefs = row['tcReferences'] ?? [];
+    final categories = row['categories'] ?? {};
+    if (tcRefs is! List ||
+        !tcRefs.every(sources.containsKey) ||
+        tcRefs.toSet().length != tcRefs.length ||
+        categories is! Map ||
+        !categories.keys.every(sources.containsKey) ||
+        !categories.values.every({'tc', 'plan', 'mockup', 'code'}.contains)) {
+      throw const FormatException('프로젝트 원본 자료 참조 오류');
+    }
+    final inputRefs = List<String>.unmodifiable(tcRefs.cast<String>());
     final journeys = <QaJourney>[];
     for (final j in _items(row['journeys'], 64)) {
       final name = _string(j['name'], 192), steps = j['steps'];
@@ -132,7 +297,32 @@ class ProjectFlowPlan {
           !steps.every(states.contains)) {
         throw const FormatException('QA 흐름에 잘못된 단계가 있습니다.');
       }
-      journeys.add(QaJourney(name, List.unmodifiable(steps.cast<String>())));
+      final origins = j['evidence'] ?? [];
+      if (origins is! List ||
+          origins.length > 48 ||
+          origins.any((o) => o is! Map<String, dynamic>)) {
+        throw const FormatException('여정 근거 목록 오류');
+      }
+      final sourceCase = j['sourceCase'] == null
+          ? null
+          : SourceTestCase.read(
+              j['sourceCase'],
+              sources,
+              inputRefs,
+              steps.length,
+            );
+      journeys.add(
+        QaJourney(
+          name,
+          List.unmodifiable(steps.cast<String>()),
+          sourceCase: sourceCase,
+          evidence: List.unmodifiable(
+            origins.cast<Map<String, dynamic>>().map(
+              (o) => JourneyEvidence.read(o, sources),
+            ),
+          ),
+        ),
+      );
     }
     final questions = row['questions'];
     if (questions is! List || questions.length > 128) {
@@ -143,6 +333,8 @@ class ProjectFlowPlan {
       row['available'],
       List.unmodifiable(journeys),
       List.unmodifiable(questions.map((q) => _string(q, 2048))),
+      tcReferences: inputRefs,
+      categories: Map.unmodifiable(categories.cast<String, String>()),
     );
   }
 }
@@ -265,7 +457,7 @@ class Storyboard {
       List.unmodifiable(states),
       projectPlan == null
           ? null
-          : ProjectFlowPlan.read(projectPlan, seen, sources.length),
+          : ProjectFlowPlan.read(projectPlan, seen, documents),
     );
   }
   Storyboard connect(String stateKey, String? destination) {

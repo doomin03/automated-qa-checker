@@ -128,14 +128,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('스토리보드'));
       await tester.pumpAndSettle();
+      Future<void> mode(String label) async {
+        await tester.tap(find.byKey(const ValueKey('story-source-mode')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      await mode('Git 기획 + 디자인 목업');
       final plan = find.byKey(const ValueKey('source-path-plan'));
       final mock = find.byKey(const ValueKey('source-path-mockup'));
       expect(tester.getTopLeft(mock).dy, tester.getTopLeft(plan).dy);
       await tester.enterText(mock, 'design/login.html');
-      await tester.tap(find.text('Git 기획 + Figma'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Git 기획 + 디자인 목업'));
-      await tester.pumpAndSettle();
+      await mode('Git 기획 + Figma');
+      await mode('Git 기획 + 디자인 목업');
       expect(
         tester.widget<TextField>(mock).controller!.text,
         'design/login.html',

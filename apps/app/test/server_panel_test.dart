@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:api_client_dart/health_client.dart' show TransportFailure;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +10,57 @@ import 'package:automated_qa_desktop/features/server_connection/repositories/ser
 import 'package:automated_qa_desktop/features/server_connection/view_models/server_view_model.dart';
 import 'package:automated_qa_desktop/features/server_connection/views/server_panel.dart';
 
+class _DelayedServer extends ServerRepository {
+  final requests = <Completer<String>>[];
+  int cancellations = 0;
+
+  @override
+  Future<String> connect(String origin) {
+    final request = Completer<String>();
+    requests.add(request);
+    return request.future;
+  }
+
+  @override
+  void cancel() => cancellations++;
+}
+
 void main() {
+  testWidgets(
+    'cancel preserves local mode and an older response cannot finish the retry',
+    (tester) async {
+      final server = _DelayedServer();
+      final vm = ServerViewModel(server);
+      addTearDown(vm.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: vm,
+          child: const MaterialApp(home: Scaffold(body: ServerPanel())),
+        ),
+      );
+      await tester.tap(find.text('공유 서버 연결 (선택)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('api-connect')));
+      await tester.pump();
+      await tester.tap(find.text('연결 취소'));
+      await tester.pump();
+      expect(server.cancellations, 1);
+      expect(find.text('로컬 작업을 계속합니다.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('api-connect')));
+      server.requests.first.complete('취소된 요청');
+      await tester.pump();
+      expect(vm.busy, isTrue);
+      expect(find.text('연결 확인 중'), findsOneWidget);
+      server.requests.last.completeError(TransportFailure('timeout'));
+      await tester.pump();
+      expect(find.text('다시 연결'), findsOneWidget);
+      expect(find.text('서버 응답 시간이 초과되었습니다.'), findsOneWidget);
+      await tester.tap(find.text('로컬로 계속'));
+      await tester.pump();
+      expect(find.text('로컬 작업을 계속합니다.'), findsOneWidget);
+      expect(vm.busy, isFalse);
+    },
+  );
   testWidgets(
     'health loading/API error/transport/retry keeps one request per action',
     (tester) async {

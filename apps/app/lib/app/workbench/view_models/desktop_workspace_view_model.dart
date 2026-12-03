@@ -8,6 +8,8 @@ import '../../../features/project_workspace/models/workspace.dart';
 import '../../../features/project_workspace/services/desktop_defaults_service.dart';
 import '../../../features/ai_authoring/view_models/ai_authoring_view_model.dart';
 import '../../../features/ai_authoring/models/ai_request.dart';
+import '../../../features/interactive_terminal/services/terminal_profile_service.dart';
+import '../../../features/interactive_terminal/repositories/terminal_preferences_repository.dart';
 import '../../../features/scenario_editor/repositories/blueprint_catalog.dart';
 import '../../../features/run_review/services/jira_handoff_service.dart';
 import 'workbench_view_model.dart';
@@ -38,6 +40,36 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       _saving = false,
       _executing = false,
       _syncingFlow = false;
+  final _authoringPaths = <String, String>{};
+  int _providerSelection = 0;
+
+  Future<void> selectAuthoringProvider(String provider) async {
+    if (!const ['codex', 'claude'].contains(provider) || busy || _disposed) {
+      return;
+    }
+    final ticket = ++_providerSelection;
+    final current = ai.settings;
+    if (current.executable.isNotEmpty) {
+      _authoringPaths[current.provider] = current.executable;
+      if (current.provider == provider) return;
+    }
+    String? saved = _authoringPaths[provider];
+    if (saved == null) {
+      final paths = await TerminalPreferencesRepository(
+        workspace.repository.directory,
+      ).read();
+      saved = paths[provider];
+    }
+    if (_disposed || ticket != _providerSelection || busy) return;
+    ai.configure(
+      AiSettings(
+        provider: provider,
+        executable:
+            saved ?? TerminalProfileService.findInstalled(provider) ?? '',
+      ),
+    );
+  }
+
   final Set<String> _runBlocks = {};
   bool get externalRunBlocked => _runBlocks.isNotEmpty;
   // Existing terminal assignments affect only the terminal reason.
