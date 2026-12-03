@@ -1,9 +1,12 @@
 $ErrorActionPreference='Stop'
 $repository=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$release=Join-Path $repository 'artifacts/releases/desktop-ai-alpha8/Release'
+$manifestPath=& node (Join-Path $repository 'scripts/record-desktop-release.mjs') --manifest-path
+if ($LASTEXITCODE -ne 0 -or -not $manifestPath) { throw 'Record the current verified desktop Release before running its native smoke.' }
+$outputDirectory=Split-Path -Parent $manifestPath
+$release=Join-Path $outputDirectory 'Release'
 $executable=Join-Path $release 'automated_qa_desktop.exe'
 $pin=Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repository 'apps/app/engine-runtime-pin.json') | ConvertFrom-Json
-$manifest=Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repository 'artifacts/releases/desktop-ai-alpha8/manifest.json') | ConvertFrom-Json
+$manifest=Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath | ConvertFrom-Json
 Add-Type @'
 using System;
 using System.Text;
@@ -28,7 +31,10 @@ try {
   if($classes -contains 'FLUTTER_RUNNER_WIN32_WINDOW'){break}
  }
  if(!($classes -contains 'FLUTTER_RUNNER_WIN32_WINDOW')){throw 'Flutter native window was not initialized'}
- $record=@{engineVersion=$pin.engineVersion;executable=$executable;processAlive=$true;windowClasses=$classes;scope='Native Release process/window initialization; product interactions are covered by separate Windows integration_test and Provider tests';releaseManifest='artifacts/releases/desktop-ai-alpha8/manifest.json';releaseManifestSha256=$manifest.manifestSha256;timestamp=[DateTime]::UtcNow.ToString('o')}
- $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $repository 'artifacts/releases/desktop-ai-alpha8/launch.json') -Encoding UTF8
+ $record=@{engineVersion=$pin.engineVersion;executable=$executable;processAlive=$true;windowClasses=$classes;scope='Native Release process/window initialization; product interactions are covered by separate Windows integration_test and Provider tests';releaseManifest=$manifestPath;releaseManifestSha256=$manifest.manifestSha256;timestamp=[DateTime]::UtcNow.ToString('o')}
+ $launch=Join-Path $outputDirectory 'launch.json'
+ if (-not (Test-Path -LiteralPath $launch)) {
+   $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $launch -Encoding UTF8
+ }
  Write-Output "Release native startup passed; complete Release manifest $($manifest.manifestSha256)"
 } finally { $child.Refresh();if(!$child.HasExited){Stop-Process -Id $child.Id} }

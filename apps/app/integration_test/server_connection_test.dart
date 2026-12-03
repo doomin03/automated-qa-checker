@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:automated_qa_desktop/app/qa_app.dart';
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
+import 'package:automated_qa_desktop/features/project_workspace/models/workspace.dart';
+import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -17,6 +19,24 @@ void main() {
       if (root.isEmpty) {
         throw StateError('QA_REPO absolute repository path is required');
       }
+      final fixture = await Directory.systemTemp.createTemp(
+        'qa-native-health-',
+      );
+      final workspace = WorkspaceFileService(
+        directory: Directory('${fixture.path}/workspace'),
+      );
+      final projectId = '1' * 32, qaId = '2' * 32;
+      await workspace.write(
+        Workspace(
+          projects: [
+            QaProject(
+              id: projectId,
+              name: '연결 점검',
+              documents: [QaDocument(id: qaId, name: '서버 상태 확인', source: '{}')],
+            ),
+          ],
+        ),
+      );
       Process? server;
       var port = 0;
       Future<String> start() async {
@@ -29,6 +49,7 @@ void main() {
             'PORT': '$port',
             'HOST': '127.0.0.1',
             'QA_AUTH_MODE': 'disabled',
+            'QA_DATA_DIR': '${fixture.path}/server',
           },
         );
         unawaited(server!.stderr.drain<void>());
@@ -55,7 +76,23 @@ void main() {
 
       try {
         final origin = await start();
-        await tester.pumpWidget(const AppProviders(child: QaApp(legacyEditor: true)));
+        await tester.pumpWidget(
+          AppProviders(workspaceFileService: workspace, child: const QaApp()),
+        );
+        final project = find.byKey(Key('home-project-$projectId'));
+        final deadline = DateTime.now().add(const Duration(seconds: 40));
+        while (project.evaluate().isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.tap(project);
+        await tester.pumpAndSettle();
+        final row = find.byKey(Key('home-qa-$qaId'));
+        await tester.tap(find.descendant(of: row, matching: find.text('열기')));
+        await tester.pumpAndSettle();
+        final advanced = find.widgetWithText(TextButton, '고급 기능');
+        await tester.ensureVisible(advanced);
+        await tester.tap(advanced);
         await tester.pumpAndSettle();
         await tester.tap(find.text('공유 서버 연결 (선택)'));
         await tester.pumpAndSettle();
@@ -90,6 +127,7 @@ void main() {
         server?.kill();
         if (server != null) await server!.exitCode;
         await tester.pumpWidget(const SizedBox());
+        await fixture.delete(recursive: true);
       }
     },
   );
