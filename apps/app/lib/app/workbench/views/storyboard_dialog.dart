@@ -82,7 +82,14 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
                     spacing: 12,
                     children: [
                       if (current != null) ...[
-                        for (final s in board!.sources)
+                        for (final s in board!.sources.where(
+                          (s) =>
+                              board.plan == null ||
+                              current.mapping?.reference == s.reference ||
+                              current.options.any(
+                                (o) => o.reference == s.reference,
+                              ),
+                        ))
                           SelectableText(
                             '${s.role} · ${s.reference} · ${s.version.substring(0, 12)}',
                           ),
@@ -115,7 +122,9 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
                           ListTile(
                             selected: i == current.choice,
                             title: Text(o.expected),
-                            subtitle: SelectableText('${o.role} · ${o.quote}'),
+                            subtitle: SelectableText(
+                              '${o.reference ?? o.role} · ${o.quote}',
+                            ),
                             trailing: TextButton(
                               onPressed: () => perform(() async {
                                 await vm.review(current, i, () => mounted);

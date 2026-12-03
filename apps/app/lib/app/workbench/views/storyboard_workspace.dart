@@ -8,6 +8,7 @@ import '../view_models/storyboard_authoring.dart';
 import 'storyboard_dialog.dart';
 import 'storyboard_graph.dart';
 import 'storyboard_sources.dart';
+import 'project_journeys.dart';
 import 'storyboard_design.dart';
 
 class StoryboardWorkspace extends StatefulWidget {
@@ -37,6 +38,23 @@ class _StoryboardWorkspaceState extends State<StoryboardWorkspace> {
     if (mounted) setState(() {});
   }
 
+  Future<void> journeys() async {
+    final result = await showDialog<({String? document, String? state})>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ProjectJourneys(vm),
+    );
+    if (!mounted || result == null) return;
+    if (result.document != null) {
+      Navigator.pop(context, result.document);
+      return;
+    }
+    final state = vm.board?.states
+        .where((s) => s.key == result.state)
+        .firstOrNull;
+    if (state != null) pick(state);
+  }
+
   Future<void> change(Future<void> Function() write) async {
     if (saving) return;
     setState(() => saving = true);
@@ -61,7 +79,7 @@ class _StoryboardWorkspaceState extends State<StoryboardWorkspace> {
 
   void openState(StoryState s, List<QaDocument> docs) {
     pick(s);
-    final linked = docs.where((q) => q.storyboardStateKey == s.key).toList();
+    final linked = docs.where((q) => q.hasStoryboardState(s.key)).toList();
     if (linked.length == 1) Navigator.pop(context, linked.single.id);
   }
 
@@ -121,7 +139,7 @@ class _StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                     board.states.where((s) => s.key == selection).firstOrNull ??
                     board.states.first;
                 final docs = project.documents
-                    .where((d) => d.storyboardStateKey == selected.key)
+                    .where((d) => d.hasStoryboardState(selected.key))
                     .toList();
                 return LayoutBuilder(
                   builder: (context, b) {
@@ -156,6 +174,14 @@ class _StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                               Text(
                                 '검토 ${board.states.where((s) => s.choice != null).length} / ${board.states.length}',
                               ),
+                              if (board.plan != null)
+                                TextButton.icon(
+                                  onPressed: saving ? null : journeys,
+                                  icon: const Icon(Icons.route_outlined),
+                                  label: Text(
+                                    'QA 흐름 ${board.plan!.journeys.length}개',
+                                  ),
+                                ),
                               if (narrow)
                                 TextButton.icon(
                                   onPressed: () =>
@@ -258,6 +284,17 @@ class _StoryboardWorkspaceState extends State<StoryboardWorkspace> {
         children: [
           Text(state.screen, style: theme.textTheme.labelLarge),
           Text(state.state, style: theme.textTheme.titleLarge),
+          if (state.mapping case final mapping?)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                '${mapping.uncertain ? '확인 필요' : '기능 매핑'} · ${mapping.feature}',
+              ),
+              children: [
+                SelectableText(mapping.reference),
+                SelectableText(mapping.quote),
+              ],
+            ),
           const SizedBox(height: 12),
           SegmentedButton<bool>(
             segments: const [
@@ -313,9 +350,7 @@ class _StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                       const SizedBox(height: 4),
                       SelectableText(option.quote),
                       Text(
-                        board.sources
-                            .firstWhere((s) => s.role == option.role)
-                            .reference,
+                        board.sourceFor(option).reference,
                         style: theme.textTheme.bodySmall,
                       ),
                       TextButton.icon(

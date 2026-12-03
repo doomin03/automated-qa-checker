@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/widgets/field_caption.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
+import '../../../features/project_workspace/services/project_story_sources.dart';
 
 class StoryboardSources extends StatefulWidget {
   const StoryboardSources(this.authoring, {super.key});
@@ -21,7 +22,12 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     for (final role in ['plan', 'mockup', 'figma'])
       role: TextEditingController(),
   };
-  String visual = 'mockup', error = '';
+  String visual = 'mockup', error = '', progress = '';
+  final goal = TextEditingController(
+    text: '주요 사용자 여정의 시작부터 완료까지, 정상·오류·복구 흐름을 설계해 주세요.',
+  );
+  ProjectStorySources? projectSources;
+
   bool busy = false;
 
   @override
@@ -29,6 +35,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     for (final controller in [...paths.values, ...bodies.values]) {
       controller.dispose();
     }
+    goal.dispose();
     super.dispose();
   }
 
@@ -65,6 +72,102 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> chooseFolder() async {
+    setState(() {
+      busy = true;
+      error = '';
+      progress = '폴더에서 문서와 슬라이드 텍스트를 읽는 중…';
+    });
+    try {
+      final next = await widget.authoring.pickProjectSources();
+      if (mounted && next != null) setState(() => projectSources = next);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = '';
+        });
+      }
+    }
+  }
+
+  Future<void> planProject() async {
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await widget.authoring.draftProject(
+        projectSources!,
+        goal.text,
+        () => mounted,
+        (v) {
+          if (mounted) setState(() => progress = v);
+        },
+      );
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = '';
+        });
+      }
+    }
+  }
+
+  Widget folderForm() {
+    final folder = projectSources;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: busy ? null : chooseFolder,
+            icon: const Icon(Icons.folder_open),
+            label: Text(folder == null ? '기획 폴더 선택' : '다른 폴더 선택'),
+          ),
+        ),
+        if (folder != null) ...[
+          SelectableText(folder.folder),
+          ExpansionTile(
+            title: Text(
+              '자료 후보 ${folder.documents.length}개 · 제외 ${folder.skipped.length}개',
+            ),
+            children: [
+              SizedBox(
+                height: 180,
+                child: ListView.builder(
+                  itemCount: folder.documents.length + folder.skipped.length,
+                  itemBuilder: (context, i) => Text(
+                    i < folder.documents.length
+                        ? folder.documents.keys.elementAt(i)
+                        : folder.skipped[i - folder.documents.length],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        FieldCaption(
+          'AI에 맡길 QA 목표',
+          child: TextField(
+            controller: goal,
+            enabled: !busy,
+            minLines: 2,
+            maxLines: 5,
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget panel(String role) {
@@ -159,11 +262,14 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final ready = ['plan', visual].every(
-      (role) =>
-          paths[role]!.text.trim().isNotEmpty &&
-          bodies[role]!.text.trim().isNotEmpty,
-    );
+    final folderMode = visual == 'folder';
+    final ready = folderMode
+        ? projectSources != null && goal.text.trim().isNotEmpty
+        : ['plan', visual].every(
+            (role) =>
+                paths[role]!.text.trim().isNotEmpty &&
+                bodies[role]!.text.trim().isNotEmpty,
+          );
     return LayoutBuilder(
       builder: (context, bounds) {
         final wide =
@@ -199,6 +305,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                       runSpacing: 8,
                       children: [
                         for (final pair in const [
+                          ('folder', '기획 폴더 · AI 자동 매핑'),
                           ('mockup', 'Git 기획 + 디자인 목업'),
                           ('figma', 'Git 기획 + Figma'),
                         ])
@@ -216,7 +323,9 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (wide)
+                  if (folderMode)
+                    folderForm()
+                  else if (wide)
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -239,7 +348,10 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
                     ),
-                  if (busy) const LinearProgressIndicator(),
+                  if (busy) ...[
+                    const LinearProgressIndicator(),
+                    if (progress.isNotEmpty) Text(progress),
+                  ],
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -247,13 +359,17 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                     runSpacing: 12,
                     children: [
                       Text(
-                        '선택한 두 본문을 설정된 AI CLI에 전달합니다.',
+                        folderMode
+                            ? '자료 목록과 AI가 선택한 본문을 설정된 AI CLI에 전달합니다. 이미지 내부는 분석하지 않습니다.'
+                            : '선택한 두 본문을 설정된 AI CLI에 전달합니다.',
                         style: theme.textTheme.bodySmall,
                       ),
                       FilledButton.icon(
-                        onPressed: ready && !busy ? draft : null,
+                        onPressed: ready && !busy
+                            ? (folderMode ? planProject : draft)
+                            : null,
                         icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: const Text('AI 초안 생성'),
+                        label: Text(folderMode ? '스토리보드·QA 흐름 생성' : 'AI 초안 생성'),
                       ),
                     ],
                   ),

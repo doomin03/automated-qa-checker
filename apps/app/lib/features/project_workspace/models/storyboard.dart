@@ -29,7 +29,7 @@ class StorySource {
     : role = _string(role, 16),
       reference = _string(reference, 2048),
       content = _string(content, 262144) {
-    if (!['plan', 'mockup', 'figma'].contains(role)) {
+    if (!['plan', 'mockup', 'figma', 'document'].contains(role)) {
       throw const FormatException('지원하지 않는 자료 역할입니다.');
     }
     if (RegExp(r'^(?:https?://\S+|[A-Za-z]:[\\/][^\r\n]+)$')
@@ -55,13 +55,96 @@ class StorySource {
 }
 
 class StoryOption {
-  const StoryOption(this.expected, this.role, this.quote);
+  const StoryOption(this.expected, this.role, this.quote, [this.reference]);
   final String expected, role, quote;
+  final String? reference;
   Map<String, dynamic> toJson() => {
     'expected': expected,
     'role': role,
     'quote': quote,
+    if (reference != null) 'reference': reference,
   };
+}
+
+class StoryMapping {
+  const StoryMapping(this.feature, this.reference, this.quote, this.uncertain);
+  final String feature, reference, quote;
+  final bool uncertain;
+  Map<String, dynamic> toJson() => {
+    'feature': feature,
+    'reference': reference,
+    'quote': quote,
+    'uncertain': uncertain,
+  };
+  static StoryMapping read(dynamic row, Map<String, StorySource> documents) {
+    if (row is! Map || row['uncertain'] is! bool) {
+      throw const FormatException('매핑 형식 오류');
+    }
+    final feature = _string(row['feature'], 192),
+        ref = _string(row['reference'], 2048),
+        quote = _string(row['quote'], 2048);
+    if (!(documents[ref]?.content.contains(quote) ?? false) ||
+        !quote.contains(feature)) {
+      throw FormatException('자료 $ref 의 원문 인용과 기능명 [$feature]를 확인하세요.');
+    }
+    return StoryMapping(feature, ref, quote, row['uncertain'] as bool);
+  }
+}
+
+class QaJourney {
+  const QaJourney(this.name, this.steps);
+  final String name;
+  final List<String> steps;
+  Map<String, dynamic> toJson() => {'name': name, 'steps': steps};
+}
+
+class ProjectFlowPlan {
+  const ProjectFlowPlan(
+    this.goal,
+    this.available,
+    this.journeys,
+    this.questions,
+  );
+  final String goal;
+  final int available;
+  final List<QaJourney> journeys;
+  final List<String> questions;
+  Map<String, dynamic> toJson() => {
+    'goal': goal,
+    'available': available,
+    'journeys': journeys.map((j) => j.toJson()).toList(),
+    'questions': questions,
+  };
+  static ProjectFlowPlan read(dynamic row, Set<String> states, int selected) {
+    if (row is! Map ||
+        row['available'] is! int ||
+        row['available'] < selected) {
+      throw const FormatException('자료 목록 범위 오류');
+    }
+    final names = <String>{};
+    final journeys = <QaJourney>[];
+    for (final j in _items(row['journeys'], 64)) {
+      final name = _string(j['name'], 192), steps = j['steps'];
+      if (!names.add(name) ||
+          steps is! List ||
+          steps.isEmpty ||
+          steps.length > 128 ||
+          !steps.every(states.contains)) {
+        throw const FormatException('QA 흐름에 잘못된 단계가 있습니다.');
+      }
+      journeys.add(QaJourney(name, List.unmodifiable(steps.cast<String>())));
+    }
+    final questions = row['questions'];
+    if (questions is! List || questions.length > 128) {
+      throw const FormatException('확인 항목 형식 오류');
+    }
+    return ProjectFlowPlan(
+      _string(row['goal'], 4096),
+      row['available'],
+      List.unmodifiable(journeys),
+      List.unmodifiable(questions.map((q) => _string(q, 2048))),
+    );
+  }
 }
 
 class StoryState {
@@ -72,14 +155,23 @@ class StoryState {
     this.options,
     this.choice, [
     this.nextScreen,
+    this.mapping,
   ]);
   final String screen, state, transition;
   final List<StoryOption> options;
   final int? choice;
   final String? nextScreen;
+  final StoryMapping? mapping;
   String get key => storyDigest([screen, state]);
-  StoryState select(int? index) =>
-      StoryState(screen, state, transition, options, index, nextScreen);
+  StoryState select(int? index) => StoryState(
+    screen,
+    state,
+    transition,
+    options,
+    index,
+    nextScreen,
+    mapping,
+  );
   Map<String, dynamic> toJson() => {
     'screen': screen,
     'state': state,
@@ -87,21 +179,37 @@ class StoryState {
     'options': options.map((v) => v.toJson()).toList(),
     'choice': choice,
     if (nextScreen != null) 'nextScreen': nextScreen,
+    if (mapping != null) 'mapping': mapping!.toJson(),
   };
 }
 
 enum StoryScope { state, screen, project }
 
 class Storyboard {
-  Storyboard._(this.sources, this.states);
+  Storyboard._(this.sources, this.states, this.plan);
+  final ProjectFlowPlan? plan;
+  StorySource sourceFor(StoryOption option) => sources.firstWhere(
+    (s) =>
+        s.role == option.role &&
+        (option.reference == null || s.reference == option.reference),
+  );
   final List<StorySource> sources;
   final List<StoryState> states;
   factory Storyboard.parse(
     List<StorySource> sources,
     dynamic rows, {
     bool saved = false,
+    dynamic projectPlan,
   }) {
-    if (sources.length != 2 ||
+    final documents = {for (final source in sources) source.reference: source};
+    if (projectPlan != null) {
+      if (sources.isEmpty ||
+          sources.length > 48 ||
+          documents.length != sources.length ||
+          sources.any((s) => s.role != 'document')) {
+        throw const FormatException('프로젝트 자료 목록 오류');
+      }
+    } else if (sources.length != 2 ||
         sources.first.role != 'plan' ||
         !['mockup', 'figma'].contains(sources.last.role)) {
       throw const FormatException('기획과 시각 자료를 함께 선택하세요.');
@@ -112,11 +220,22 @@ class Storyboard {
       final options = <StoryOption>[];
       for (final o in _items(row['options'], 8)) {
         final role = _string(o['role'], 16), quote = _string(o['quote'], 2048);
-        if (!sources.any((s) => s.role == role && s.content.contains(quote))) {
+        final ref = projectPlan == null ? null : _string(o['reference'], 2048);
+        if (!sources.any(
+          (s) =>
+              s.role == role &&
+              (ref == null || s.reference == ref) &&
+              s.content.contains(quote),
+        )) {
           throw const FormatException('선택한 자료 원문에서 AI가 인용한 근거를 찾지 못했습니다.');
         }
-        options.add(StoryOption(_string(o['expected'], 2048), role, quote));
+        options.add(
+          StoryOption(_string(o['expected'], 2048), role, quote, ref),
+        );
       }
+      final mapping = projectPlan == null
+          ? null
+          : StoryMapping.read(row['mapping'], documents);
       final choice = saved ? row['choice'] : null;
       if (choice != null &&
           (choice is! int || choice < 0 || choice >= options.length)) {
@@ -129,6 +248,7 @@ class Storyboard {
         List.unmodifiable(options),
         choice,
         row['nextScreen'] == null ? null : _string(row['nextScreen'], 192),
+        mapping,
       );
       if (!seen.add(state.key)) throw const FormatException('중복 화면 상태입니다.');
       states.add(state);
@@ -140,7 +260,13 @@ class Storyboard {
     )) {
       throw const FormatException('이어지는 화면이 스토리보드에 없습니다.');
     }
-    return Storyboard._(List.unmodifiable(sources), List.unmodifiable(states));
+    return Storyboard._(
+      List.unmodifiable(sources),
+      List.unmodifiable(states),
+      projectPlan == null
+          ? null
+          : ProjectFlowPlan.read(projectPlan, seen, sources.length),
+    );
   }
   Storyboard connect(String stateKey, String? destination) {
     if (!states.any((s) => s.key == stateKey) ||
@@ -159,10 +285,12 @@ class Storyboard {
                   s.options,
                   s.choice,
                   destination,
+                  s.mapping,
                 )
               : s,
         ),
       ),
+      plan,
     );
   }
 
@@ -174,6 +302,7 @@ class Storyboard {
     return Storyboard._(
       sources,
       List.unmodifiable(states.map((s) => s.key == key ? s.select(choice) : s)),
+      plan,
     );
   }
 
@@ -187,12 +316,14 @@ class Storyboard {
       )
       .toList();
   Map<String, dynamic> toJson() => {
+    if (plan != null) 'projectPlan': plan!.toJson(),
     'sources': sources.map((v) => v.toJson()).toList(),
     'states': states.map((v) => v.toJson()).toList(),
   };
   factory Storyboard.read(Map<String, dynamic> j) => Storyboard.parse(
-    _items(j['sources'], 2).map(StorySource.read).toList(),
+    _items(j['sources'], 48).map(StorySource.read).toList(),
     j['states'],
     saved: true,
+    projectPlan: j['projectPlan'],
   );
 }

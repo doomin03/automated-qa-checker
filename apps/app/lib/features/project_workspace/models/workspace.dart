@@ -33,6 +33,24 @@ class QaDocument {
     return null;
   }
 
+  bool hasStoryboardState(String key) {
+    if (storyboardStateKey == key) return true;
+    if (storyEvidence == null) return false;
+    try {
+      final data = jsonDecode(storyEvidence!);
+      if (data is! Map || data['steps'] is! List) return false;
+      return (data['steps'] as List).any(
+        (v) =>
+            v is Map &&
+            v['screen'] is String &&
+            v['state'] is String &&
+            storyDigest([v['screen'], v['state']]) == key,
+      );
+    } on FormatException {
+      return false;
+    }
+  }
+
   QaDocument copyWith({
     String? name,
     String? source,
@@ -81,7 +99,7 @@ class QaDocument {
           : null,
       storyEvidence: j['storyEvidence'] == null
           ? null
-          : text(j, 'storyEvidence', 65536),
+          : text(j, 'storyEvidence', 2 * 1024 * 1024),
       lastRun: j['lastRun'] == null
           ? null
           : LastRun.fromJson(j['lastRun'] as Map<String, dynamic>),
