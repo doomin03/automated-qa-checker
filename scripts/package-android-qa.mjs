@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFile, link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fileHash } from './lib/android-tool-bundle.mjs';
 import { portableReleaseOutput } from './lib/portable-release-path.mjs';
@@ -14,7 +14,6 @@ const manifest = JSON.parse(await readFile(join(dirname(release), 'manifest.json
 assert.equal(manifest.archiveSha256, pin.sha256);
 const embedded = JSON.parse(await readFile(join(release, 'data/flutter_assets/assets/desktop-installation.json')));
 assert(embedded.portable && embedded.sha256 === pin.sha256, 'Build the portable desktop first');
-assert.equal(await fileHash(join(release, 'data/app.so')), manifest.files['data/app.so']);
 assert.equal(await fileHash(join(release, 'portable-runtime.json')), manifest.runtimeManifestSha256);
 const npm = join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
 await mkdir(dirname(output), { recursive: true });
@@ -40,8 +39,19 @@ try {
     await copyFile(join(root, file), join(overlay, file));
   }
   await copyFile(join(root, 'docs/android-windows-release.md'), join(overlay, 'README.md'));
+  const releaseFiles = Object.keys(manifest.files);
+  const canonical = await realpath(release);
+  for (const file of releaseFiles) {
+    assert(!/[\r\n\\:]/.test(file) && !file.startsWith('-') && file.split('/').every(part => part && part !== '.' && part !== '..'));
+    const source = join(release, file);
+    const rel = relative(canonical, await realpath(source));
+    assert(rel && !isAbsolute(rel) && !rel.startsWith('..') && (await lstat(source)).isFile());
+    assert.equal(await fileHash(source), manifest.files[file], 'Release file changed: ' + file);
+  }
+  const list = join(stage, 'files.txt');
+  await writeFile(list, releaseFiles.join('\n') + '\n');
   const archiveZip = join(stage, 'ready.zip');
-  execFileSync('tar.exe', ['-a', '-cf', archiveZip, '-C', release, '.', '-C', overlay, 'Android-QA.cmd', 'scripts', 'tools', 'README.md'], { windowsHide: true });
+  execFileSync('tar.exe', ['-a', '-cf', archiveZip, '-C', release, '-T', list, '-C', overlay, 'Android-QA.cmd', 'scripts', 'tools', 'README.md'], { windowsHide: true });
   // Both paths are on the same volume. Publish the complete ZIP without
   // replacing a previous release or exposing a partially written archive.
   await link(archiveZip, output);
