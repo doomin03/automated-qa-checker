@@ -5,8 +5,9 @@ import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
 
 class ProjectJourneys extends StatefulWidget {
-  const ProjectJourneys(this.authoring, {super.key});
+  const ProjectJourneys(this.authoring, {this.initialJourney = 0, super.key});
   final StoryboardAuthoring authoring;
+  final int initialJourney;
   @override
   State<ProjectJourneys> createState() => _ProjectJourneysState();
 }
@@ -16,7 +17,7 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
   final revision = TextEditingController();
   String platform = 'web', error = '', revisionStatus = '';
   bool busy = false;
-  int selected = 0;
+  late int selected = widget.initialJourney;
   Map<String, Map<int, String>> get sourceGaps => {
     for (final s in widget.authoring.board!.sources)
       if (widget.authoring.board!.plan!.tcReferences.contains(s.reference))
@@ -75,7 +76,7 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
         () => mounted,
       );
       if (mounted) {
-        Navigator.pop(context, (document: id, state: null as String?));
+        Navigator.pop(context, (document: id, state: j.steps.first));
       }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -91,6 +92,7 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
         journey = plan.journeys[selected];
     final states = {for (final s in board.states) s.key: s};
     final original = journey.sourceCase;
+    final links = {for (final link in plan.referenceLinks) link.url: link};
     const kinds = {
       'plan': '기획',
       'mockup': '목업',
@@ -158,8 +160,18 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
                     '사용한 자료 ${board.sources.length} / 후보 ${plan.available}',
                   ),
                   children: [
-                    for (final s in board.sources)
+                    for (final s in board.sources.where(
+                      (s) => !links.containsKey(s.reference),
+                    ))
                       ListTile(title: SelectableText(s.reference)),
+                    for (final link in links.values)
+                      ListTile(
+                        leading: const Icon(Icons.link),
+                        title: SelectableText(link.url),
+                        subtitle: Text(
+                          '${kinds[link.category] ?? '문서'} · ${link.hasExcerpt ? '발췌문 포함' : '링크만 기록'}',
+                        ),
+                      ),
                   ],
                 ),
                 if (plan.questions.isNotEmpty)
@@ -244,25 +256,31 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
                         ),
                     ],
                   ),
-                for (final (i, key) in journey.steps.indexed)
-                  ListTile(
-                    leading: Text('${i + 1}'),
-                    title: Text(
-                      '${states[key]!.screen} / ${states[key]!.state}',
-                    ),
-                    subtitle: Text(
-                      original == null
-                          ? '${states[key]!.mapping!.feature} · ${states[key]!.transition}'
-                          : '원본 절차 · ${original.procedure[i]}\n${states[key]!.mapping!.feature} · ${states[key]!.transition}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: busy
-                        ? null
-                        : () => Navigator.pop(context, (
-                            document: null as String?,
-                            state: key,
-                          )),
-                  ),
+                ExpansionTile(
+                  key: ObjectKey(journey),
+                  title: Text('여정 단계 ${journey.steps.length}개'),
+                  children: [
+                    for (final (i, key) in journey.steps.indexed)
+                      ListTile(
+                        leading: Text('${i + 1}'),
+                        title: Text(
+                          '${states[key]!.screen} / ${states[key]!.state}',
+                        ),
+                        subtitle: Text(
+                          original == null
+                              ? '${states[key]!.mapping!.feature} · ${states[key]!.transition}'
+                              : '원본 절차 · ${original.procedure[i]}\n${states[key]!.mapping!.feature} · ${states[key]!.transition}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: busy
+                            ? null
+                            : () => Navigator.pop(context, (
+                                document: null,
+                                state: key,
+                              )),
+                      ),
+                  ],
+                ),
                 if (pending > 0)
                   Text(
                     '근거 검토가 필요한 상태 $pending개가 있습니다. 해당 단계를 열어 기대 결과를 선택하세요.',

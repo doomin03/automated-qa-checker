@@ -99,6 +99,8 @@ void makeSources(Directory folder) {
 class EmptyAuthor extends Fake implements StoryboardAuthoring {
   @override
   String get provider => 'codex';
+  @override
+  String get model => '';
 }
 
 void main() {

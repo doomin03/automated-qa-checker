@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../../../core/authoring_profile.dart';
+
 String _string(dynamic value, int max) {
   if (value is! String ||
       value.trim().isEmpty ||
@@ -201,6 +203,37 @@ class JourneyEvidence {
   }
 }
 
+class StoryReferenceLink {
+  const StoryReferenceLink(this.url, this.category, this.hasExcerpt);
+  final String url, category;
+  final bool hasExcerpt;
+  Map<String, dynamic> toJson() => {
+    'url': url,
+    'category': category,
+    'hasExcerpt': hasExcerpt,
+  };
+  factory StoryReferenceLink.read(dynamic row) {
+    if (row is! Map ||
+        row['hasExcerpt'] is! bool ||
+        !{'tc', 'plan', 'mockup', 'code'}.contains(row['category'])) {
+      throw const FormatException('저장한 참고 링크 정보를 확인하세요.');
+    }
+    final url = _string(row['url'], 2048), uri = Uri.tryParse(url);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        RegExp(r'\s').hasMatch(url)) {
+      throw const FormatException('저장한 참고 링크의 주소를 확인하세요.');
+    }
+    return StoryReferenceLink(
+      url,
+      row['category'] as String,
+      row['hasExcerpt'] as bool,
+    );
+  }
+}
+
 class ProjectFlowPlan {
   const ProjectFlowPlan(
     this.goal,
@@ -209,6 +242,7 @@ class ProjectFlowPlan {
     this.questions, {
     this.tcReferences = const [],
     this.categories = const {},
+    this.referenceLinks = const [],
   });
   final String goal;
   final int available;
@@ -216,6 +250,7 @@ class ProjectFlowPlan {
   final List<String> questions;
   final List<String> tcReferences;
   final Map<String, String> categories;
+  final List<StoryReferenceLink> referenceLinks;
 
   /// Conservative coverage check for free-form tables, Markdown and pasted TC text.
   /// Includes titles/headers that the source owner may choose to ignore.
@@ -264,6 +299,8 @@ class ProjectFlowPlan {
     'questions': questions,
     if (tcReferences.isNotEmpty) 'tcReferences': tcReferences,
     if (categories.isNotEmpty) 'categories': categories,
+    if (referenceLinks.isNotEmpty)
+      'referenceLinks': referenceLinks.map((link) => link.toJson()).toList(),
   };
   static ProjectFlowPlan read(
     dynamic row,
@@ -287,6 +324,21 @@ class ProjectFlowPlan {
       throw const FormatException('프로젝트 원본 자료 참조 오류');
     }
     final inputRefs = List<String>.unmodifiable(tcRefs.cast<String>());
+    final links = row['referenceLinks'] ?? [];
+    if (links is! List) throw const FormatException('저장한 참고 링크 목록을 확인하세요.');
+    final referenceLinks = List<StoryReferenceLink>.unmodifiable(
+      links.map(StoryReferenceLink.read),
+    );
+    if (referenceLinks.map((l) => l.url).toSet().length !=
+        referenceLinks.length) {
+      throw const FormatException('참고 링크 주소가 중복됩니다.');
+    }
+    for (final link in referenceLinks) {
+      if (link.hasExcerpt != sources.containsKey(link.url) ||
+          (link.hasExcerpt && categories[link.url] != link.category)) {
+        throw const FormatException('참고 링크와 저장한 원문 또는 자료 종류가 일치하지 않습니다.');
+      }
+    }
     final journeys = <QaJourney>[];
     for (final j in _items(row['journeys'], 64)) {
       final name = _string(j['name'], 192), steps = j['steps'];
@@ -335,6 +387,7 @@ class ProjectFlowPlan {
       List.unmodifiable(questions.map((q) => _string(q, 2048))),
       tcReferences: inputRefs,
       categories: Map.unmodifiable(categories.cast<String, String>()),
+      referenceLinks: referenceLinks,
     );
   }
 }
@@ -377,8 +430,122 @@ class StoryState {
 
 enum StoryScope { state, screen, project }
 
+enum StoryRecordKind {
+  note('기획 결정'),
+  review('기대 결과 검토'),
+  connection('화면 연결'),
+  revision('AI 초안 수정'),
+  generated('QA 생성');
+
+  const StoryRecordKind(this.label);
+  final String label;
+}
+
+/// Labels and source version are snapshots, so an AI rename cannot erase history.
+class StoryRecord {
+  const StoryRecord._(
+    this.kind,
+    this.text,
+    this.at,
+    this.screen,
+    this.state,
+    this.reference,
+    this.version,
+    this.quote,
+    this.qaId,
+  );
+
+  final StoryRecordKind kind;
+  final String text;
+  final DateTime at;
+  final String? screen, state, reference, version, quote, qaId;
+  String? get stateKey => screen == null ? null : storyDigest([screen, state]);
+
+  factory StoryRecord.create(
+    StoryRecordKind kind,
+    String text, {
+    StoryState? block,
+    StorySource? source,
+    String? quote,
+    String? qaId,
+  }) {
+    if (quote != null &&
+        source?.content.contains(_string(quote, 2048)) != true) {
+      throw const FormatException('기록의 인용을 원본 자료에서 확인할 수 없습니다.');
+    }
+    return StoryRecord._(
+      kind,
+      _string(text.trim(), 8192),
+      DateTime.now().toUtc(),
+      block?.screen,
+      block?.state,
+      source?.reference,
+      source?.version,
+      quote,
+      qaId == null ? null : _string(qaId, 128),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.name,
+    'text': text,
+    'at': at.toIso8601String(),
+    if (screen != null) 'screen': screen,
+    if (state != null) 'state': state,
+    if (reference != null) 'reference': reference,
+    if (version != null) 'version': version,
+    if (quote != null) 'quote': quote,
+    if (qaId != null) 'qaId': qaId,
+  };
+
+  factory StoryRecord.read(Map<String, dynamic> row) {
+    String? field(String key, int limit) =>
+        row[key] == null ? null : _string(row[key], limit);
+    final kind = StoryRecordKind.values
+        .where((k) => k.name == row['kind'])
+        .firstOrNull;
+    final at = DateTime.tryParse(_string(row['at'], 64));
+    final screen = field('screen', 192), state = field('state', 192);
+    final reference = field('reference', 2048),
+        version = field('version', 64),
+        quote = field('quote', 2048);
+    if (kind == null ||
+        at == null ||
+        !at.isUtc ||
+        (screen == null) != (state == null) ||
+        (reference == null) != (version == null) ||
+        (quote != null && reference == null) ||
+        (version != null && !RegExp(r'^[0-9a-f]{64}$').hasMatch(version))) {
+      throw const FormatException('저장된 기획 기록을 읽을 수 없습니다.');
+    }
+    return StoryRecord._(
+      kind,
+      _string(row['text'], 8192),
+      at,
+      screen,
+      state,
+      reference,
+      version,
+      quote,
+      field('qaId', 128),
+    );
+  }
+}
+
 class Storyboard {
-  Storyboard._(this.sources, this.states, this.plan);
+  Storyboard._(
+    this.sources,
+    this.states,
+    this.plan, [
+    this.records = const [],
+    this.authoring,
+  ]);
+  final AuthoringProfile? authoring;
+  Storyboard withAuthoring(AuthoringProfile profile) =>
+      Storyboard._(sources, states, plan, records, profile);
+  final List<StoryRecord> records;
+  Storyboard withRecords(Iterable<StoryRecord> value) =>
+      Storyboard._(sources, states, plan, List.unmodifiable(value), authoring);
   final ProjectFlowPlan? plan;
   StorySource sourceFor(StoryOption option) => sources.firstWhere(
     (s) =>
@@ -483,6 +650,8 @@ class Storyboard {
         ),
       ),
       plan,
+      records,
+      authoring,
     );
   }
 
@@ -495,6 +664,8 @@ class Storyboard {
       sources,
       List.unmodifiable(states.map((s) => s.key == key ? s.select(choice) : s)),
       plan,
+      records,
+      authoring,
     );
   }
 
@@ -509,13 +680,28 @@ class Storyboard {
       .toList();
   Map<String, dynamic> toJson() => {
     if (plan != null) 'projectPlan': plan!.toJson(),
+    if (authoring != null) 'authoring': authoring!.toJson(),
+    if (records.isNotEmpty) 'records': records.map((r) => r.toJson()).toList(),
     'sources': sources.map((v) => v.toJson()).toList(),
     'states': states.map((v) => v.toJson()).toList(),
   };
-  factory Storyboard.read(Map<String, dynamic> j) => Storyboard.parse(
-    _items(j['sources'], 48).map(StorySource.read).toList(),
-    j['states'],
-    saved: true,
-    projectPlan: j['projectPlan'],
-  );
+  factory Storyboard.read(Map<String, dynamic> j) {
+    var board = Storyboard.parse(
+      _items(j['sources'], 48).map(StorySource.read).toList(),
+      j['states'],
+      saved: true,
+      projectPlan: j['projectPlan'],
+    );
+    final records = j['records'];
+    if (j['authoring'] != null) {
+      board = board.withAuthoring(AuthoringProfile.read(j['authoring']));
+    }
+    if (records == null) return board;
+    if (records is! List || records.any((r) => r is! Map<String, dynamic>)) {
+      throw const FormatException('저장된 기획 기록 목록을 확인하세요.');
+    }
+    return board.withRecords(
+      records.cast<Map<String, dynamic>>().map(StoryRecord.read),
+    );
+  }
 }

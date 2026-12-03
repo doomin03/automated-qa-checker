@@ -94,7 +94,8 @@ class AiAuthoringViewModel extends ChangeNotifier {
   void configure(AiSettings value) {
     if (busy || _disposed) return;
     if (value.provider == settings.provider &&
-        value.executable == settings.executable) {
+        value.executable == settings.executable &&
+        value.model == settings.model) {
       return;
     }
     settings = value;

@@ -38,6 +38,7 @@ class DesktopWorkspaceView extends StatefulWidget {
 
 class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
   bool _flow = true, _navigation = false, _assistant = false, _results = false;
+  ({String projectId, String documentId, String? stateKey})? _storyboardReturn;
   bool get _inlineResults =>
       _results && MediaQuery.sizeOf(context).height >= 700;
 
@@ -296,9 +297,19 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     final vm = context.read<DesktopWorkspaceViewModel>();
     final project = vm.workspace.project;
     if (project == null || !await _leave() || !mounted) return;
-    final initial = vm.workspace.qa?.storyboardStateKey;
+    final qa = vm.workspace.qa;
+    final previous = _storyboardReturn;
+    final initial =
+        qa != null &&
+            previous != null &&
+            previous.projectId == project.id &&
+            previous.documentId == qa.id &&
+            previous.stateKey != null &&
+            qa.hasStoryboardState(previous.stateKey!)
+        ? previous.stateKey
+        : qa?.storyboardStateKey;
     if (vm.workspace.qa != null) vm.select(project.id, null);
-    final id = await Navigator.push<String>(
+    final destination = await Navigator.push<StoryboardDestination>(
       context,
       MaterialPageRoute(
         builder: (_) => StoryboardWorkspace(
@@ -308,7 +319,17 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
         ),
       ),
     );
-    if (!mounted || id == null || vm.workspace.projectId != project.id) return;
+    if (!mounted ||
+        destination == null ||
+        vm.workspace.projectId != project.id) {
+      return;
+    }
+    final id = destination.documentId;
+    _storyboardReturn = (
+      projectId: project.id,
+      documentId: id,
+      stateKey: destination.stateKey,
+    );
     vm.select(project.id, id);
     setState(() {
       _compiledPreview = false;
@@ -382,6 +403,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       AiSettings(
                         provider: vm.ai.settings.provider,
                         executable: v,
+                        model: vm.ai.settings.model,
                       ),
                     ),
                     enabled: !vm.busy,

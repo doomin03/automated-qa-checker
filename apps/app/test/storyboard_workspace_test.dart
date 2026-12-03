@@ -11,7 +11,8 @@ import 'package:automated_qa_desktop/app/qa_app.dart';
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
 import 'package:automated_qa_desktop/app/workbench/views/blueprint_workspace.dart';
-import 'package:automated_qa_desktop/app/workbench/views/storyboard_graph.dart';
+import 'package:automated_qa_desktop/app/workbench/views/storyboard_diagram.dart';
+import 'package:automated_qa_desktop/app/workbench/views/storyboard_inspector.dart';
 import 'package:automated_qa_desktop/features/project_workspace/models/storyboard.dart';
 import 'package:automated_qa_desktop/features/project_workspace/models/workspace.dart';
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
@@ -123,10 +124,15 @@ void main() {
         ],
       });
       await tester.runAsync(() async {
-        expect(await ws.createProject('Checkout'), isTrue);
+        expect(await ws.createProject('Checkout', parent: root.path), isTrue);
       });
       await tester.pumpAndSettle();
-      await tester.tap(find.text('스토리보드'));
+      await tester.tap(find.text('빈 QA 직접 작성'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '새 QA'));
       await tester.pumpAndSettle();
       Future<void> mode(String label) async {
         await tester.tap(find.byKey(const ValueKey('story-source-mode')));
@@ -174,7 +180,9 @@ void main() {
           await ws.saveStoryboard(
             ws.projectId!,
             ws.workspace.revision,
-            board.connect(current.key, 'Settings'),
+            board
+                .connect(board.states.first.key, 'Login')
+                .connect(current.key, 'Settings'),
             isCurrent: () => true,
             generated: [
               QaDocument(
@@ -182,8 +190,12 @@ void main() {
                 name: 'Login check',
                 source: input,
                 storyEvidence: jsonEncode({
-                  'screen': current.screen,
-                  'state': current.state,
+                  'screen': board.states.first.screen,
+                  'state': board.states.first.state,
+                  'steps': [
+                    for (final state in board.states.take(2))
+                      {'screen': state.screen, 'state': state.state},
+                  ],
                 }),
               ),
               QaDocument(id: 'unrelated', name: 'Other check', source: input),
@@ -195,9 +207,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('스토리보드'));
       await tester.pumpAndSettle();
-      expect(find.byType(StoryboardGraph), findsOneWidget);
-      await tester.tap(find.byKey(ValueKey('graph-state-${current.key}')));
+      expect(find.byType(StoryboardDiagram), findsOneWidget);
+      expect(find.byType(StoryboardInspector), findsNothing);
+      await tester.tap(
+        find.byKey(ValueKey('graph-state-${board.states.first.key}')),
+      );
       await tester.pumpAndSettle();
+      final next = find.byKey(const ValueKey('story-next'));
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(SubmenuButton, 'Login · 상태 선택'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MenuItemButton, current.state));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(current.key)), findsOneWidget);
       expect(find.text('Login check'), findsOneWidget);
       expect(find.text('Other check'), findsNothing);
       await tester.tap(find.text('디자인 기준'));
@@ -205,6 +228,8 @@ void main() {
       expect(find.text('original-logo'), findsOneWidget);
       expect(find.textContaining('320 ± 1'), findsOneWidget);
       Future<void> toggleImage() async {
+        await tester.ensureVisible(find.byTooltip('기준 PNG 미리보기'));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('기준 PNG 미리보기'));
         for (var i = 0; i < 60; i++) {
           await tester.pump(const Duration(milliseconds: 20));
@@ -223,7 +248,10 @@ void main() {
       await toggleImage();
       expect(find.textContaining('해시가 다릅니다'), findsOneWidget);
       await toggleImage();
-      await tester.tap(find.text('Login check'));
+      final linked = find.byKey(const ValueKey('story-open-qa-linked'));
+      await tester.ensureVisible(linked);
+      await tester.pumpAndSettle();
+      await tester.tap(linked);
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 30));
         await tester.runAsync(
@@ -238,14 +266,21 @@ void main() {
       expect(vm.work.run.result, isNull);
       await tester.tap(find.text('스토리보드'));
       await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(current.key)), findsOneWidget);
       expect(find.text('Login check'), findsOneWidget);
       tester.view.physicalSize = const Size(640, 720);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       await tester.pumpAndSettle();
-      await tester.tap(find.text('상태 상세'));
+      expect(find.byType(StoryboardDiagram), findsNothing);
+      await tester.tap(next);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('디자인 기준'));
+      expect(find.byKey(ValueKey(board.states.last.key)), findsOneWidget);
+      expect(find.text('다음 단계 연결 없음'), findsOneWidget);
+      await tester.tap(find.byTooltip('전체 흐름 보기'));
       await tester.pumpAndSettle();
-      expect(find.text('Login check'), findsOneWidget);
+      expect(find.byType(StoryboardDiagram), findsOneWidget);
+      expect(find.byType(StoryboardInspector), findsNothing);
+      expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('QA 목록'));
       await tester.pumpAndSettle();
       expect(ws.qa, isNull);

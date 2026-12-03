@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/authoring_profile.dart';
+
 import '../../../features/project_workspace/view_models/workspace_view_model.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import '../../../features/project_workspace/services/desktop_defaults_service.dart';
@@ -41,7 +43,29 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       _executing = false,
       _syncingFlow = false;
   final _authoringPaths = <String, String>{};
+  final _authoringModels = <String, String>{};
   int _providerSelection = 0;
+
+  Future<AiSettings> settingsForAuthoring(String provider, String model) async {
+    final current = ai.settings;
+    String? path = current.provider == provider && current.executable.isNotEmpty
+        ? current.executable
+        : _authoringPaths[provider];
+    if (path == null) {
+      final saved = await TerminalPreferencesRepository(
+        workspace.repository.directory,
+      ).read();
+      path =
+          saved[provider] ??
+          TerminalProfileService.findInstalled(provider) ??
+          '';
+    }
+    return AiSettings(
+      provider: provider,
+      executable: path,
+      model: AuthoringProfile.normalizeModel(model),
+    );
+  }
 
   Future<void> selectAuthoringProvider(String provider) async {
     if (!const ['codex', 'claude'].contains(provider) || busy || _disposed) {
@@ -49,23 +73,28 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     }
     final ticket = ++_providerSelection;
     final current = ai.settings;
+    _authoringModels[current.provider] = current.model;
     if (current.executable.isNotEmpty) {
       _authoringPaths[current.provider] = current.executable;
       if (current.provider == provider) return;
     }
-    String? saved = _authoringPaths[provider];
-    if (saved == null) {
-      final paths = await TerminalPreferencesRepository(
-        workspace.repository.directory,
-      ).read();
-      saved = paths[provider];
-    }
+    final settings = await settingsForAuthoring(
+      provider,
+      _authoringModels[provider] ?? '',
+    );
     if (_disposed || ticket != _providerSelection || busy) return;
+    ai.configure(settings);
+  }
+
+  void selectAuthoringModel(String input) {
+    if (_disposed || busy) throw StateError('진행 중인 작업이 끝난 후 모델을 선택하세요.');
+    final current = ai.settings, model = AuthoringProfile.normalizeModel(input);
+    _authoringModels[current.provider] = model;
     ai.configure(
       AiSettings(
-        provider: provider,
-        executable:
-            saved ?? TerminalProfileService.findInstalled(provider) ?? '',
+        provider: current.provider,
+        executable: current.executable,
+        model: model,
       ),
     );
   }
@@ -152,10 +181,14 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       }
       if (_disposed) return;
       final s = {...initial, ...workspace.workspace.settings};
+      for (final provider in ['codex', 'claude']) {
+        _authoringModels[provider] = s['${provider}Model'] ?? '';
+      }
       ai.configure(
         AiSettings(
           provider: s['aiProvider'] ?? 'codex',
           executable: s['aiExecutable'] ?? '',
+          model: _authoringModels[s['aiProvider'] ?? 'codex'] ?? '',
         ),
       );
       work.settings.restore(initial, workspace.workspace.settings);
@@ -245,6 +278,11 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     ...work.settings.runtimeProvenance,
     'aiProvider': ai.settings.provider,
     'aiExecutable': ai.settings.executable,
+    for (final entry in {
+      ..._authoringModels,
+      ai.settings.provider: ai.settings.model,
+    }.entries)
+      if (entry.value.isNotEmpty) '${entry.key}Model': entry.value,
     'nodePath': work.settings.value.nodePath,
     'cliPath': work.settings.value.cliPath,
     'reportRoot': work.settings.value.reportRoot,

@@ -38,6 +38,19 @@ final tc = StorySource(
 
 class TcAuthor extends StoryAi {
   bool dropOriginal = false;
+  List<dynamic>? receivedDecisions;
+  @override
+  Future<AiAnswer> generate(
+    AiSettings settings,
+    Directory sessions,
+    String prompt,
+    void Function(String) progress,
+  ) {
+    expect(settings.provider, 'claude');
+    expect(settings.model, 'fixture[1m]');
+    return super.generate(settings, sessions, prompt, progress);
+  }
+
   @override
   Future<Map<String, dynamic>> generateObject(
     AiSettings settings,
@@ -45,6 +58,8 @@ class TcAuthor extends StoryAi {
     String prompt,
     Map<String, dynamic> schema,
   ) async {
+    expect(settings.provider, 'claude');
+    expect(settings.model, 'fixture[1m]');
     final body = jsonDecode(prompt);
     expect(body['goal'], 'Android 로그인 흐름');
     if (body['inventory'] != null) {
@@ -54,10 +69,17 @@ class TcAuthor extends StoryAi {
       };
     }
     expect(body['inputTCReferences'], [tcRef]);
+    if (body['revisionRequest'] != null) {
+      receivedDecisions = body['planningDecisions'];
+    }
     expect(body['sources'].map((s) => s['reference']), contains(tcRef));
     return {
       'states': [
-        for (final name in ['Open', 'Choose'])
+        for (final name in [
+          'Open',
+          'Choose',
+          if (body['revisionRequest'] == null) 'Fallback',
+        ])
           {
             'screen': name,
             'state': 'Ready',
@@ -165,8 +187,31 @@ void main() {
         );
         desktop.contract = {'schema': {}, 'example': {}};
         final vm = StoryboardAuthoring(desktop);
+        await vm.selectModel('codex-fixture');
+        await vm.selectProvider('claude');
+        expect(vm.model, isEmpty);
+        await vm.selectModel('  fixture[1m]  ');
+        await vm.selectProvider('codex');
+        expect(vm.model, 'codex-fixture');
+        await vm.selectProvider('claude');
+        expect(vm.model, 'fixture[1m]');
         await vm.draftProject(bundle, 'Android 로그인 흐름', () => true, (_) {});
+        await desktop.selectAuthoringProvider('codex');
+        expect(vm.provider, 'claude');
+        expect(vm.model, 'fixture[1m]');
+        final removed = vm.board!.states.last;
+        final ref = vm.board!.sources.firstWhere((s) => s.reference == codeRef);
+        await vm.addPlanningNote(
+          '리다이렉트 후 복귀',
+          () => true,
+          state: removed,
+          source: ref,
+        );
+        await vm.addPlanningNote('QA 계정으로 검토', () => true);
         await vm.review(vm.board!.states.first, 0, () => true);
+        await vm.review(vm.board!.states.first, 0, () => true);
+        final before = vm.board!.records.map((r) => r.toJson()).toList();
+        expect(before, hasLength(3));
         const revision = '취소 시 복귀 화면 확인';
         ai.dropOriginal = true;
         await expectLater(
@@ -177,12 +222,31 @@ void main() {
           (await file.read()).projects.single.storyboard!.plan!.questions,
           isEmpty,
         );
+        expect(vm.board!.records.map((r) => r.toJson()), before);
         ai.dropOriginal = false;
         await vm.reviseProject(revision, () => true, (_) {});
         final stored = (await file.read()).projects.single.storyboard!;
+        expect(stored.authoring!.toJson(), {
+          'provider': 'claude',
+          'model': 'fixture[1m]',
+        });
+        expect(ai.receivedDecisions!.map((d) => d['text']), [
+          '리다이렉트 후 복귀',
+          'QA 계정으로 검토',
+        ]);
+        expect(stored.states.any((s) => s.key == removed.key), isFalse);
+        expect(stored.records.first.stateKey, removed.key);
+        expect(stored.records.first.version, ref.version);
+        expect(stored.records[2].quote, 'Welcome');
+        expect(stored.records.last.kind, StoryRecordKind.revision);
+        expect(stored.records.last.text, revision);
         expect(stored.plan!.questions, [revision]);
         expect(stored.states.first.choice, 0);
         final journey = stored.plan!.journeys.single;
+        await vm.connect(stored.states.first, 'Choose', () => true);
+        final connected = vm.board!.records.last;
+        expect(connected.kind, StoryRecordKind.connection);
+        expect(connected.text, '연결 없음 → Choose');
         expect(journey.sourceCase!.procedure, ['Tap login', 'Choose account']);
         expect(stored.plan!.categories[codeRef], 'code');
         expect(stored.plan!.unlinkedTcLines(tc).values, [
@@ -215,7 +279,20 @@ void main() {
             ],
           },
         };
+        final id = await vm.generateJourney(
+          journey,
+          'android',
+          'org.fixture',
+          () => true,
+        );
         await vm.generateJourney(journey, 'android', 'org.fixture', () => true);
+        expect(
+          vm.board!.records
+              .where((r) => r.kind == StoryRecordKind.generated)
+              .single
+              .qaId,
+          id,
+        );
         await expectLater(
           vm.reviseProject(revision, () => true, (_) {}),
           throwsStateError,

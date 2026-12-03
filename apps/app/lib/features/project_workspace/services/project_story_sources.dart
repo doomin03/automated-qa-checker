@@ -39,16 +39,37 @@ const _ignoredDirectories = {
 };
 const _maxTextBytes = 256 * 1024;
 const _maxXmlBytes = 2 * 1024 * 1024;
+const _sourceKinds = {'tc', 'plan', 'mockup', 'code'};
+const _sourceExtensions = {
+  'docx',
+  'pptx',
+  'html',
+  ..._tcExtensions,
+  ..._codeExtensions,
+};
 
-String _basename(String path) => path.replaceAll('\\', '/').split('/').last;
+String _slashPath(String path) => path.replaceAll('\\', '/');
+String _basename(String path) => _slashPath(path).split('/').last;
 String _key(String path) {
-  final normalized = path.replaceAll('\\', '/');
+  final normalized = _slashPath(path);
   return Platform.isWindows ? normalized.toLowerCase() : normalized;
 }
 
 bool _contains(String parent, String child) {
   final base = _key(parent), path = _key(child);
   return path == base || path.startsWith(base.endsWith('/') ? base : '$base/');
+}
+
+// Show the shortest recognizable path that distinguishes same-named attachments.
+String _standaloneReference(File file, Iterable<String> paths) {
+  final path = _key(file.path);
+  final parts = _slashPath(file.path).split('/');
+  var suffix = parts.last;
+  for (var i = parts.length - 2; i >= 0; i--) {
+    if (!paths.any((p) => p != path && p.endsWith('/${_key(suffix)}'))) break;
+    suffix = '${parts[i]}/$suffix';
+  }
+  return 'file:$suffix';
 }
 
 String _category(String reference) {
@@ -69,6 +90,17 @@ String _category(String reference) {
   return 'plan';
 }
 
+class StoryLinkInput {
+  const StoryLinkInput(this.url, {this.category = 'plan', this.excerpt = ''});
+  final String url, category, excerpt;
+  bool get hasExcerpt => excerpt.trim().isNotEmpty;
+  Map<String, dynamic> get metadata => {
+    'url': url,
+    'category': category,
+    'hasExcerpt': hasExcerpt,
+  };
+}
+
 class ProjectStorySources {
   ProjectStorySources(
     this.folder,
@@ -76,6 +108,8 @@ class ProjectStorySources {
     this.skipped, {
     this.tcReferences = const [],
     this.roots = const [],
+    this.explicitCategories = const {},
+    this.links = const [],
   });
   final String folder;
   final Map<String, StorySource> documents;
@@ -84,8 +118,28 @@ class ProjectStorySources {
   /// Explicit inputs only. Data from these sources must survive AI selection.
   final List<String> tcReferences;
   final List<String> roots;
+  final Map<String, String> explicitCategories;
+  final List<StoryLinkInput> links;
+  Set<String> get requiredReferences => {
+    ...tcReferences,
+    ...explicitCategories.keys,
+  };
 
   static Future<String?> chooseRoot() => getDirectoryPath();
+  static Future<List<String>> chooseFiles({String? category}) async {
+    final files = await openFiles(
+      acceptedTypeGroups: [
+        XTypeGroup(
+          label: '스토리보드 자료',
+          extensions: category == 'tc'
+              ? _tcExtensions
+              : _sourceExtensions.toList(),
+        ),
+      ],
+    );
+    return files.map((file) => file.path).toList();
+  }
+
   static Future<String?> chooseTcFile() async {
     final choice = await openFile(
       acceptedTypeGroups: [
@@ -107,11 +161,15 @@ class ProjectStorySources {
     List<String> roots = const [],
     String? tcFile,
     String? tcText,
-  }) =>
-      Isolate.run(() => _ProjectSourceReader().collect(roots, tcFile, tcText));
+    Map<String, String> files = const {},
+    List<StoryLinkInput> links = const [],
+  }) => Isolate.run(
+    () => _ProjectSourceReader().collect(roots, tcFile, tcText, files, links),
+  );
 
   String categoryOf(String ref) =>
-      tcReferences.contains(ref) ? 'tc' : _category(ref);
+      explicitCategories[ref] ??
+      (tcReferences.contains(ref) ? 'tc' : _category(ref));
 
   Map<String, int> get categoryCounts {
     final counts = {'tc': 0, 'plan': 0, 'mockup': 0, 'code': 0};
@@ -142,13 +200,16 @@ class ProjectStorySources {
 class _ProjectSourceReader {
   final files = <String, StorySource>{};
   final skipped = <String>[];
-  final tcReferences = <String>[];
+  final explicitCategories = <String, String>{};
+  final selectedPaths = <String>{};
   int total = 0;
 
   Future<ProjectStorySources> collect(
     List<String> paths,
     String? tcPath,
     String? pasted,
+    Map<String, String> selected,
+    List<StoryLinkInput> linkInputs,
   ) async {
     final rawRoots = <String>[];
     for (final path in paths.where((p) => p.trim().isNotEmpty)) {
@@ -161,30 +222,47 @@ class _ProjectSourceReader {
         rawRoots.add(root);
       }
     }
-    String? tc;
-    if (tcPath != null && tcPath.trim().isNotEmpty) {
-      tc = await File(tcPath.trim()).resolveSymbolicLinks();
-      if (!_tcExtensions.contains(
-        _basename(tc).toLowerCase().split('.').last,
-      )) {
-        throw const FormatException(
-          'TC 파일은 Markdown, TXT, CSV, TSV 또는 XLSX를 선택하세요.',
-        );
+    final primaryTc = (tcPath?.trim().isNotEmpty ?? false)
+        ? await File(tcPath!.trim()).resolveSymbolicLinks()
+        : null;
+    final selections = <String, (File, String)>{};
+    for (final entry in {...selected, ?primaryTc: 'tc'}.entries) {
+      final file = File(await File(entry.key.trim()).resolveSymbolicLinks());
+      final path = _key(file.path);
+      if (!await file.exists()) {
+        throw FormatException('자료 파일을 찾을 수 없습니다. ${entry.key}');
       }
-      final inferred = await _projectFor(File(tc).parent);
-      if (inferred != null &&
-          !rawRoots.any(
-            (r) => _contains(r, inferred.path) || _contains(inferred.path, r),
-          )) {
-        rawRoots.insert(0, inferred.path);
+      final name = _basename(file.path);
+      final category = entry.value == 'auto' ? _category(name) : entry.value;
+      if (!_sourceKinds.contains(category)) {
+        throw FormatException('지원하지 않는 자료 종류 · $category');
+      }
+      final old = selections[path];
+      if (old != null) {
+        if (entry.value == 'auto') continue;
+        if (old.$2 != 'auto' && old.$2 != category) {
+          throw FormatException('같은 파일에 서로 다른 자료 종류가 지정되었습니다. $name');
+        }
+      }
+      selections[path] = (file, entry.value);
+      if (category == 'tc') {
+        if (primaryTc != null &&
+            path == _key(primaryTc) &&
+            !_tcExtensions.contains(name.toLowerCase().split('.').last)) {
+          throw const FormatException(
+            'TC 파일은 Markdown, TXT, CSV, TSV 또는 XLSX를 선택하세요.',
+          );
+        }
+        final inferred = await _projectFor(file.parent);
+        if (inferred != null &&
+            !rawRoots.any(
+              (r) => _contains(r, inferred.path) || _contains(inferred.path, r),
+            )) {
+          rawRoots.insert(0, inferred.path);
+        }
       }
     }
-    if (pasted != null && pasted.trim().isNotEmpty) {
-      // The reserved namespace cannot collide with a scanned relative path.
-      add('tc:pasted', pasted, explicit: true);
-    }
-    final prefixes = <String>{};
-    var tcRead = false;
+    final prefixes = <String>{}, rootPrefixes = <String, String>{};
     for (final (i, root) in rawRoots.indexed) {
       var prefix = '';
       if (rawRoots.length > 1) {
@@ -195,25 +273,75 @@ class _ProjectSourceReader {
         }
         prefix = '$prefix/';
       }
-      await walk(
-        Directory(root),
-        prefix,
-        tc,
-        (read) => tcRead = tcRead || read,
+      rootPrefixes[root] = prefix;
+    }
+    if (pasted != null && pasted.trim().isNotEmpty) {
+      add('tc:pasted', pasted, category: 'tc');
+    }
+    for (final (file, category) in selections.values) {
+      final path = _key(file.path), name = _basename(file.path);
+      selectedPaths.add(path);
+      final root = rawRoots.where((r) => _contains(r, file.path)).firstOrNull;
+      final String ref;
+      if (root != null) {
+        final relative = _slashPath(file.path.substring(root.length))
+            .replaceFirst(RegExp('^/+'), '');
+        ref = '${rootPrefixes[root]}$relative';
+      } else if (primaryTc != null && _key(primaryTc) == path) {
+        ref = 'tc:file/$name';
+      } else {
+        ref = _standaloneReference(file, selections.keys);
+      }
+      await read(
+        file,
+        ref,
+        category == 'auto' ? _category(root == null ? name : ref) : category,
       );
     }
-    if (tc != null && !tcRead) {
-      await read(File(tc), 'tc:file/${_basename(tc)}', true);
+    for (final entry in rootPrefixes.entries) {
+      await walk(Directory(entry.key), entry.value);
     }
-    if (files.isEmpty) {
+    final links = <String, StoryLinkInput>{};
+    for (final link in linkInputs) {
+      final validated = StoryReferenceLink.read({
+        ...link.metadata,
+        'url': link.url.trim(),
+      });
+      final key = Uri.parse(validated.url).toString();
+      final previous = links[key];
+      final reference = previous?.url ?? validated.url;
+      if (previous != null) {
+        if (previous.category != link.category ||
+            (previous.hasExcerpt &&
+                link.hasExcerpt &&
+                previous.excerpt != link.excerpt)) {
+          throw FormatException('같은 링크에 서로 다른 종류 또는 본문이 있습니다. $reference');
+        }
+        if (!link.hasExcerpt) continue;
+      }
+      links[key] = StoryLinkInput(
+        reference,
+        category: link.category,
+        excerpt: link.excerpt,
+      );
+    }
+    for (final link in links.values.where((l) => l.hasExcerpt)) {
+      add(link.url, link.excerpt, category: link.category);
+    }
+    if (files.isEmpty && links.isEmpty) {
       throw const FormatException('읽을 수 있는 TC, 기획, 목업 또는 코드 자료가 없습니다.');
     }
     return ProjectStorySources(
-      rawRoots.isEmpty ? 'TC 원본' : rawRoots.join(' · '),
+      rawRoots.isEmpty ? '직접 선택한 자료' : rawRoots.join(' · '),
       files,
       skipped,
-      tcReferences: List.unmodifiable(tcReferences),
+      tcReferences: [
+        for (final e in explicitCategories.entries)
+          if (e.value == 'tc') e.key,
+      ],
       roots: List.unmodifiable(rawRoots),
+      explicitCategories: Map.unmodifiable(explicitCategories),
+      links: List.unmodifiable(links.values),
     );
   }
 
@@ -261,11 +389,11 @@ class _ProjectSourceReader {
     return null;
   }
 
-  void add(String ref, String content, {required bool explicit}) {
+  void add(String ref, String content, {String? category}) {
     final size = utf8.encode(content).length;
     if (content.trim().isEmpty || size > _maxTextBytes) {
       final reason = content.trim().isEmpty ? '텍스트 없음' : '256 KiB 초과';
-      if (explicit) throw FormatException('$ref · $reason');
+      if (category != null) throw FormatException('$ref · $reason');
       skipped.add('$ref · $reason');
       return;
     }
@@ -275,15 +403,10 @@ class _ProjectSourceReader {
     }
     if (files.containsKey(ref)) throw FormatException('자료 경로 중복 · $ref');
     files[ref] = StorySource('document', ref, content);
-    if (explicit) tcReferences.add(ref);
+    if (category != null) explicitCategories[ref] = category;
   }
 
-  Future<void> walk(
-    Directory dir,
-    String prefix,
-    String? tc,
-    void Function(bool) tcRead,
-  ) async {
+  Future<void> walk(Directory dir, String prefix) async {
     final entries = await dir.list(followLinks: false).toList();
     entries.sort((a, b) => a.path.compareTo(b.path));
     for (final entry in entries) {
@@ -295,38 +418,37 @@ class _ProjectSourceReader {
       }
       if (entry is Directory) {
         if (!_ignoredDirectories.contains(name)) {
-          await walk(entry, '$ref/', tc, tcRead);
+          await walk(entry, '$ref/');
         }
       } else if (entry is File) {
-        final explicit = tc != null && _key(tc) == _key(entry.path);
-        if (!explicit &&
-            (RegExp(
-                  r'(^|[_.-])(secrets?|credentials?|passwords?|private[-_]?keys?|service[-_]?account|tokens?)([_.-]|$)|\.(?:min\.js|d\.ts|g\.dart|freezed\.dart|bundle\.js)$',
-                ).hasMatch(name) ||
-                {
-                  'agents.md',
-                  'claude.md',
-                  'key.properties',
-                  'google-services.json',
-                }.contains(name))) {
+        if (selectedPaths.contains(_key(entry.path))) continue;
+        if (RegExp(
+              r'(^|[_.-])(secrets?|credentials?|passwords?|private[-_]?keys?|service[-_]?account|tokens?)([_.-]|$)|\.(?:min\.js|d\.ts|g\.dart|freezed\.dart|bundle\.js)$',
+            ).hasMatch(name) ||
+            {
+              'agents.md',
+              'claude.md',
+              'key.properties',
+              'google-services.json',
+            }.contains(name)) {
           continue;
         }
-        await read(entry, ref, explicit);
-        if (explicit) tcRead(true);
+        await read(entry, ref, null);
       }
     }
   }
 
-  Future<void> read(File file, String ref, bool explicit) async {
+  Future<void> read(File file, String ref, String? category) async {
+    final explicit = category != null;
     final ext = _basename(file.path).toLowerCase().split('.').last;
     final office = {'pptx', 'docx', 'xlsx'}.contains(ext);
-    if (!office &&
-        !{'html', ..._tcExtensions, ..._codeExtensions}.contains(ext)) {
+    if (!_sourceExtensions.contains(ext)) {
+      if (explicit) throw FormatException('$ref · 미지원 파일 형식');
       skipped.add('$ref · 미지원 형식');
       return;
     }
     if (await file.length() > (office ? 32 * 1024 * 1024 : _maxTextBytes)) {
-      if (explicit) throw FormatException('$ref · TC 파일 크기 초과');
+      if (explicit) throw FormatException('$ref · 파일 크기 초과');
       skipped.add('$ref · 파일 크기 초과');
       return;
     }
@@ -334,7 +456,7 @@ class _ProjectSourceReader {
     try {
       final bytes = await file.readAsBytes();
       if (!office) {
-        add(ref, utf8.decode(bytes), explicit: explicit);
+        add(ref, utf8.decode(bytes), category: category);
         return;
       }
       final zip = ZipDecoder().decodeBytes(bytes);
@@ -376,17 +498,17 @@ class _ProjectSourceReader {
           skipped.add('$address · 텍스트 없음');
           continue;
         }
-        add(address, content, explicit: explicit);
+        add(address, content, category: category);
       }
       if (before == files.length) {
-        if (explicit) throw FormatException('$ref · TC 본문 없음');
+        if (explicit) throw FormatException('$ref · 본문 없음');
         skipped.add('$ref · 본문 없음');
       }
     } on FormatException catch (e) {
-      if (explicit) throw FormatException('TC 파일을 읽을 수 없습니다. ${e.message}');
+      if (explicit) throw FormatException('$ref 파일을 읽을 수 없습니다. ${e.message}');
       skipped.add('$ref · 텍스트를 읽을 수 없음');
     } on XmlException {
-      if (explicit) throw FormatException('$ref · 읽을 수 없는 TC 파일 구조');
+      if (explicit) throw FormatException('$ref · 읽을 수 없는 문서 구조');
       skipped.add('$ref · 읽을 수 없는 문서 구조');
     }
   }

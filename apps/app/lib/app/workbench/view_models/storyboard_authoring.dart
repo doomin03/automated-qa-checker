@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/ai_authoring/models/storyboard_request.dart';
 
 import '../../../features/ai_authoring/services/ai_cli_service.dart';
@@ -23,11 +24,54 @@ class StoryboardAuthoring {
     StoryState state,
     String? destination,
     bool Function() active,
-  ) => _save(
-    board!.connect(state.key, destination),
-    desktop.workspace.workspace.revision,
-    active,
-  );
+  ) async {
+    final current = board!;
+    final block = current.states.firstWhere((s) => s.key == state.key);
+    if (block.nextScreen == destination) return;
+    final changed = current.connect(block.key, destination);
+    await _save(
+      changed.withRecords([
+        ...current.records,
+        StoryRecord.create(
+          StoryRecordKind.connection,
+          '${block.nextScreen ?? '연결 없음'} → ${destination ?? '연결 없음'}',
+          block: block,
+        ),
+      ]),
+      desktop.workspace.workspace.revision,
+      active,
+    );
+  }
+
+  Future<void> addPlanningNote(
+    String text,
+    bool Function() active, {
+    StoryState? state,
+    StorySource? source,
+  }) async {
+    final current = board!;
+    if ((state != null && !current.states.any((s) => s.key == state.key)) ||
+        (source != null &&
+            !current.sources.any(
+              (s) =>
+                  s.reference == source.reference &&
+                  s.role == source.role &&
+                  s.version == source.version,
+            ))) {
+      throw StateError('기록 대상이 변경되었습니다. 블록을 다시 선택하세요.');
+    }
+    final entry = StoryRecord.create(
+      StoryRecordKind.note,
+      text,
+      block: state,
+      source: source,
+    );
+    await _save(
+      current.withRecords([...current.records, entry]),
+      desktop.workspace.workspace.revision,
+      active,
+    );
+  }
 
   Future<List<dynamic>> references(QaDocument document) async {
     final prepared = await desktop.ai.engine.validate(
@@ -43,6 +87,19 @@ class StoryboardAuthoring {
     bool Function() active, {
     List<QaDocument> docs = const [],
   }) async {
+    if (docs.isNotEmpty) {
+      final byKey = {for (final s in value.states) s.key: s};
+      value = value.withRecords([
+        ...value.records,
+        for (final d in docs)
+          StoryRecord.create(
+            StoryRecordKind.generated,
+            d.name,
+            block: byKey[d.storyboardStateKey],
+            qaId: d.id,
+          ),
+      ]);
+    }
     if (!await desktop.workspace.saveStoryboard(
       projectId,
       revision,
@@ -62,14 +119,18 @@ class StoryboardAuthoring {
     if (service is! StructuredAiCliService) {
       throw StateError('구조화 출력을 제공하는 AI 연결이 필요합니다.');
     }
+    final settings = desktop.ai.settings;
     final response = await (service as StructuredAiCliService).generateObject(
-      desktop.ai.settings,
+      settings,
       _sessions,
       storyDraftPrompt(sources),
       storyDraftSchema,
     );
     await _save(
-      Storyboard.parse(sources, response['states']),
+      Storyboard.parse(
+        sources,
+        response['states'],
+      ).withAuthoring(settings.profile),
       revision,
       () => active() && stamp == desktop.stamp,
     );
@@ -79,15 +140,42 @@ class StoryboardAuthoring {
       ProjectStorySources.pick();
   Future<String?> chooseTcFile() => ProjectStorySources.chooseTcFile();
   Future<String?> chooseSourceRoot() => ProjectStorySources.chooseRoot();
+  Future<List<String>> chooseSourceFiles({String? category}) =>
+      ProjectStorySources.chooseFiles(category: category);
+  Future<ProjectStorySources> collectSources({
+    List<String> roots = const [],
+    Map<String, String> files = const {},
+    List<StoryLinkInput> links = const [],
+    String? tcFile,
+    String? tcText,
+  }) => ProjectStorySources.collect(
+    roots: roots,
+    files: files,
+    links: links,
+    tcFile: tcFile,
+    tcText: tcText,
+  );
   Future<ProjectStorySources> collectTcSources({
     List<String> roots = const [],
     String? tcFile,
     String? tcText,
   }) =>
       ProjectStorySources.collect(roots: roots, tcFile: tcFile, tcText: tcText);
-  String get provider => desktop.ai.settings.provider;
+  String get provider =>
+      board?.authoring?.provider ?? desktop.ai.settings.provider;
+  String get model => board?.authoring?.model ?? desktop.ai.settings.model;
   Future<void> selectProvider(String provider) =>
       desktop.selectAuthoringProvider(provider);
+  Future<void> selectModel(String value) async =>
+      desktop.selectAuthoringModel(value);
+
+  Future<AiSettings> _authoringSettings() async {
+    final profile = board?.authoring;
+    return profile == null
+        ? desktop.ai.settings
+        : desktop.settingsForAuthoring(profile.provider, profile.model);
+  }
+
   bool _draftAwaitingCli = false;
   Future<T> _draftCliCall<T>(Future<T> Function() call) async {
     _draftAwaitingCli = true;
@@ -132,10 +220,15 @@ class StoryboardAuthoring {
     final service = ai as StructuredAiCliService,
         settings = desktop.ai.settings;
     final tcRefs = folder.tcReferences;
-    if (tcRefs.length > 48) {
-      throw const FormatException('원본 TC 자료가 48개를 초과합니다. TC 파일을 나누어 선택하세요.');
+    if (folder.documents.isEmpty) {
+      throw const FormatException('파일을 선택하거나 링크에 근거 본문을 추가하세요.');
     }
-    final refs = tcRefs.toSet();
+    final refs = folder.requiredReferences;
+    if (refs.length > 48) {
+      throw FormatException(
+        '직접 지정한 자료 본문이 ${refs.length}개입니다. 최대 48개까지 포함할 수 있습니다. 문서·슬라이드·시트 범위를 줄여 주세요.',
+      );
+    }
     final inventory = folder.inventory;
     if (refs.length < folder.documents.length && refs.length < 48) {
       progress('목표와 관련된 기획·목업·구현 자료를 고르는 중…');
@@ -147,6 +240,7 @@ class StoryboardAuthoring {
             goal,
             inventory,
             originalCases: [for (final ref in tcRefs) folder.documents[ref]!],
+            requiredReferences: refs.toList(),
           ),
           projectSelectionSchema,
         ),
@@ -159,7 +253,13 @@ class StoryboardAuthoring {
           !extras.every(folder.documents.containsKey)) {
         throw const FormatException('AI가 선택한 자료 참조를 확인하세요.');
       }
-      refs.addAll(extras.cast<String>());
+      refs.addAll(
+        extras
+            .cast<String>()
+            .where((r) => !refs.contains(r))
+            .take(48 - refs.length)
+            .toList(),
+      );
     }
     if (refs.isEmpty || refs.length > 48) {
       throw const FormatException('원본 TC와 관련 자료를 합쳐 1~48개까지 사용할 수 있습니다.');
@@ -173,16 +273,19 @@ class StoryboardAuthoring {
         ? tcRefs
         : refs.where((r) => categories[r] == 'tc').toList();
     final sources = [for (final ref in refs) folder.documents[ref]!];
+    final referenceLinks = folder.links.map((link) => link.metadata).toList();
     progress('선택한 자료 ${sources.length}개에서 매핑과 QA 흐름을 작성하는 중…');
     final prompt = projectPlanPrompt(
       goal,
       sources,
       tcReferences: inputCases,
       categories: categories,
+      referenceLinks: referenceLinks,
     );
     final value = await _draftCliCall(
       () => _validatedPlan(
         service,
+        settings,
         prompt,
         check,
         progress,
@@ -193,10 +296,11 @@ class StoryboardAuthoring {
           folder.documents.length,
           inputCases,
           categories,
+          referenceLinks,
         ),
       ),
     );
-    await _save(value, revision, current);
+    await _save(value.withAuthoring(settings.profile), revision, current);
   }
 
   bool get hasLinkedQa =>
@@ -242,9 +346,16 @@ class StoryboardAuthoring {
           original.sources,
           tcReferences: plan.tcReferences,
           categories: plan.categories,
+          referenceLinks: plan.referenceLinks.map((l) => l.toJson()).toList(),
         ),
       ) as Map<String, dynamic>,
       'revisionRequest': edit,
+      'planningDecisions': [
+        for (final entry in original.records)
+          if (entry.kind == StoryRecordKind.note &&
+              (entry.stateKey == null || byKey.containsKey(entry.stateKey)))
+            entry.toJson(),
+      ],
       'previousDraft': {
         'states': original.states.map((s) => s.toJson()).toList(),
         'journeys': [
@@ -259,11 +370,14 @@ class StoryboardAuthoring {
         ],
         'questions': plan.questions,
       },
-      'revisionRules': 'Apply the user revision to the supplied draft. Keep unrelated states, reviewed outcomes and topology. Preserve every existing sourceCase EXACTLY. Place alternate or additional procedures in proposed journeys. Return the complete updated storyboard. Use the provided snapshots only.',
+      'revisionRules': 'Apply the user revision to the supplied draft. Use planningDecisions as reviewer context. Surface conflicts between decisions and source evidence in questions. Keep unrelated states, reviewed outcomes and topology. Preserve every existing sourceCase EXACTLY. Place alternate or additional procedures in proposed journeys. Return the complete updated storyboard. Use the provided snapshots only.',
     });
     progress('저장한 자료와 수정 요청으로 초안을 다시 작성하는 중…');
+    final settings = await _authoringSettings();
+    check();
     final value = await _validatedPlan(
       ai as StructuredAiCliService,
+      settings,
       prompt,
       check,
       progress,
@@ -275,6 +389,7 @@ class StoryboardAuthoring {
           plan.available,
           plan.tcReferences,
           plan.categories,
+          plan.referenceLinks.map((l) => l.toJson()).toList(),
         );
         final revisedCases = next.plan!.journeys
             .map((j) => j.sourceCase)
@@ -297,20 +412,23 @@ class StoryboardAuthoring {
             next = next.review(s.key, prior.choice);
           }
         }
-        return next;
+        return next.withRecords([
+          ...original.records,
+          StoryRecord.create(StoryRecordKind.revision, edit),
+        ]);
       },
     );
-    await _save(value, revision, current);
+    await _save(value.withAuthoring(settings.profile), revision, current);
   }
 
   Future<Storyboard> _validatedPlan(
     StructuredAiCliService service,
+    AiSettings settings,
     String prompt,
     void Function() check,
     void Function(String) progress,
     Storyboard Function(Map<String, dynamic>) parse,
   ) async {
-    final settings = desktop.ai.settings;
     final raw = await service.generateObject(
       settings,
       _sessions,
@@ -345,6 +463,7 @@ class StoryboardAuthoring {
     int available,
     List<String> tcReferences,
     Map<String, String> categories,
+    List<Map<String, dynamic>> referenceLinks,
   ) {
     final rows = raw['states'], journeys = raw['journeys'];
     if (rows is! List ||
@@ -383,6 +502,7 @@ class StoryboardAuthoring {
       'available': available,
       'tcReferences': tcReferences,
       'categories': categories,
+      'referenceLinks': referenceLinks,
       'questions': raw['questions'],
       'journeys': [
         for (final j in journeys)
@@ -495,8 +615,10 @@ class StoryboardAuthoring {
           .map((s) => s.toJson())
           .toList(),
     });
+    final settings = await _authoringSettings();
+    if (!current()) throw StateError('작성 대상이 변경되었습니다.');
     final answer = await desktop.ai.repository.generate(
-      desktop.ai.settings,
+      settings,
       _sessions,
       prompt,
       (_) {},
@@ -557,12 +679,29 @@ class StoryboardAuthoring {
     return id;
   }
 
-  Future<void> review(StoryState state, int? choice, bool Function() active) =>
-      _save(
-        board!.review(state.key, choice),
-        desktop.workspace.workspace.revision,
-        active,
-      );
+  Future<void> review(
+    StoryState state,
+    int? choice,
+    bool Function() active,
+  ) async {
+    final current = board!;
+    final block = current.states.firstWhere((s) => s.key == state.key);
+    if (block.choice == choice) return;
+    final updated = current.review(block.key, choice);
+    final option = choice == null ? null : block.options[choice];
+    final entry = StoryRecord.create(
+      StoryRecordKind.review,
+      option?.expected ?? '기대 결과 선택 해제',
+      block: block,
+      source: option == null ? null : current.sourceFor(option),
+      quote: option?.quote,
+    );
+    await _save(
+      updated.withRecords([...current.records, entry]),
+      desktop.workspace.workspace.revision,
+      active,
+    );
+  }
 
   String documentId(
     StoryState state,
@@ -622,6 +761,8 @@ class StoryboardAuthoring {
         .where((state) => exclusion(state, platform, kind, target) == null)
         .toList();
     if (pending.isEmpty) return 0;
+    final settings = await _authoringSettings();
+    if (!valid()) throw StateError('작성 대상이 변경되었습니다.');
     final docs = <QaDocument>[];
     final exampleXml = await desktop.ai.engine.exportXml(
       desktop.work.settings.execution,
@@ -646,7 +787,7 @@ class StoryboardAuthoring {
         'target': target,
       });
       final answer = await desktop.ai.repository.generate(
-        desktop.ai.settings,
+        settings,
         _sessions,
         storyQaPrompt(
           board.plan == null

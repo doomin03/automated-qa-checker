@@ -56,10 +56,11 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     'required': ['summary', 'xml'],
     'additionalProperties': false,
   };
-  static List<String> arguments(Directory session) => [
+  static List<String> arguments(Directory session, {String model = ''}) => [
     '-a',
     'never',
     'exec',
+    if (model.isNotEmpty) ...['--model', model],
     '--ignore-user-config',
     '--ignore-rules',
     '--ephemeral',
@@ -240,6 +241,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
   ) async {
     await _check(settings);
     _guard(token);
+    final model = settings.profile.model;
     if (utf8.encode(prompt).length > 2 * 1024 * 1024) {
       throw const AiFailure('AI 요청이 2 MiB 제한을 초과했습니다.');
     }
@@ -256,6 +258,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
         settings,
         [
           '-p',
+          if (model.isNotEmpty) ...['--model', model],
           '--safe-mode',
           '--restricted',
           '--strict-mcp-config',
@@ -294,7 +297,13 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
         flush: true,
       );
     } else {
-      await _command(settings, arguments(session), session, prompt, onProgress);
+      await _command(
+        settings,
+        arguments(session, model: model),
+        session,
+        prompt,
+        onProgress,
+      );
     }
     _guard(token);
     if (await FileSystemEntity.type(answer.path, followLinks: false) !=

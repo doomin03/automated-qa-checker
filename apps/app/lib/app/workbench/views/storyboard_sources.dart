@@ -5,6 +5,7 @@ import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
 import '../../../features/project_workspace/services/project_story_sources.dart';
 import 'tc_storyboard_sources.dart';
+import 'storyboard_agent_fields.dart';
 
 class StoryboardSources extends StatefulWidget {
   const StoryboardSources(this.authoring, {super.key});
@@ -28,6 +29,8 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     text: '주요 사용자 여정의 시작부터 완료까지, 정상·오류·복구 흐름을 설계해 주세요.',
   );
   ProjectStorySources? projectSources;
+  late final model = TextEditingController(text: widget.authoring.model);
+  bool customModel = false, configuring = false;
 
   bool busy = false;
 
@@ -37,8 +40,53 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
       controller.dispose();
     }
     goal.dispose();
+    model.dispose();
     super.dispose();
   }
+
+  Future<void> chooseAgent(String value) async {
+    if (busy || configuring) return;
+    setState(() {
+      configuring = true;
+      error = '';
+    });
+    try {
+      await widget.authoring.selectProvider(value);
+      if (mounted) {
+        model.text = widget.authoring.model;
+        customModel = false;
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => configuring = false);
+    }
+  }
+
+  Future<void> configureAgent() async {
+    final vm = widget.authoring;
+    if (customModel && model.text.trim().isEmpty) {
+      throw const FormatException('모델 ID를 입력하거나 CLI 기본 모델을 선택하세요.');
+    }
+    await vm.selectProvider(vm.provider);
+    if (mounted && vm.model != model.text.trim()) {
+      await vm.selectModel(model.text.trim());
+    }
+  }
+
+  Widget agentFields() => StoryboardAgentFields(
+    provider: widget.authoring.provider,
+    savedModel: widget.authoring.model,
+    controller: model,
+    custom: customModel,
+    busy: busy || configuring,
+    onProvider: chooseAgent,
+    onModel: (value) => setState(() {
+      customModel = value == 'custom';
+      if (value == 'default') model.clear();
+      if (value == 'saved') model.text = widget.authoring.model;
+    }),
+  );
 
   Future<void> pick(String role) async {
     setState(() {
@@ -64,6 +112,8 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
       error = '';
     });
     try {
+      await configureAgent();
+      if (!mounted) return;
       await widget.authoring.draft([
         for (final role in ['plan', visual])
           StorySource(role, paths[role]!.text, bodies[role]!.text),
@@ -102,6 +152,8 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
       error = '';
     });
     try {
+      await configureAgent();
+      if (!mounted) return;
       await widget.authoring.draftProject(
         projectSources!,
         goal.text,
@@ -266,11 +318,12 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
     final folderMode = visual == 'folder';
     final ready = folderMode
         ? projectSources != null && goal.text.trim().isNotEmpty
-        : ['plan', visual].every(
-            (role) =>
-                paths[role]!.text.trim().isNotEmpty &&
-                bodies[role]!.text.trim().isNotEmpty,
-          );
+        : visual != 'tc' &&
+              ['plan', visual].every(
+                (role) =>
+                    paths[role]!.text.trim().isNotEmpty &&
+                    bodies[role]!.text.trim().isNotEmpty,
+              );
     return LayoutBuilder(
       builder: (context, bounds) {
         final wide =
@@ -296,7 +349,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                   const SizedBox(height: 8),
                   Text(
                     visual == 'tc'
-                        ? '기존 TC의 절차와 기대 결과를 기획서, 화면 목업, 코드에 연결합니다.'
+                        ? '선택한 자료에서 AI가 화면과 흐름을 찾아 QA 초안을 만듭니다.'
                         : '기획과 화면 자료를 연결해 화면별 상태와 기대 결과를 만듭니다.',
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
@@ -309,7 +362,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                       isExpanded: true,
                       items: [
                         for (final pair in const [
-                          ('tc', '기존 TC로 시작'),
+                          ('tc', 'QA 자료로 시작'),
                           ('folder', '기획 폴더 · AI 자동 매핑'),
                           ('mockup', 'Git 기획 + 디자인 목업'),
                           ('figma', 'Git 기획 + Figma'),
@@ -319,7 +372,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                             child: Text(pair.$2),
                           ),
                       ],
-                      onChanged: busy
+                      onChanged: busy || configuring
                           ? null
                           : (mode) {
                               if (mode != null) {
@@ -335,13 +388,25 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                   // Keep a partially entered TC if the user previews another source mode.
                   Offstage(
                     offstage: visual != 'tc',
-                    child: TcStoryboardSources(
-                      widget.authoring,
-                      onBusy: (v) {
-                        if (mounted) setState(() => busy = v);
-                      },
+                    child: AbsorbPointer(
+                      absorbing: configuring,
+                      child: TcStoryboardSources(
+                        widget.authoring,
+                        agentFields: visual == 'tc'
+                            ? agentFields()
+                            : const SizedBox.shrink(),
+                        configureAgent: configureAgent,
+                        onBusy: (v) {
+                          if (mounted) setState(() => busy = v);
+                        },
+                      ),
                     ),
                   ),
+                  if (visual == 'tc' && error.isNotEmpty)
+                    Text(
+                      error,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
                   if (visual != 'tc') ...[
                     if (folderMode)
                       folderForm()
@@ -359,6 +424,8 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                       const SizedBox(height: 16),
                       panel(visual),
                     ],
+                    const SizedBox(height: 20),
+                    agentFields(),
                     const SizedBox(height: 20),
                     if (error.isNotEmpty)
                       Padding(
@@ -385,7 +452,7 @@ class _StoryboardSourcesState extends State<StoryboardSources> {
                           style: theme.textTheme.bodySmall,
                         ),
                         FilledButton.icon(
-                          onPressed: ready && !busy
+                          onPressed: ready && !busy && !configuring
                               ? (folderMode ? planProject : draft)
                               : null,
                           icon: const Icon(

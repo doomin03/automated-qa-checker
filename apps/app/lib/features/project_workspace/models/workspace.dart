@@ -192,6 +192,8 @@ class Workspace {
     'runtimeDefaultCli',
     'aiProvider',
     'aiExecutable',
+    'codexModel',
+    'claudeModel',
     'nodePath',
     'cliPath',
     'reportRoot',

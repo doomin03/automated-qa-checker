@@ -30,6 +30,8 @@ class ProjectHome extends StatelessWidget {
     final desktop = context.watch<DesktopWorkspaceViewModel>(),
         ws = desktop.workspace;
     final locked = home.busy || desktop.busy || !ws.ready;
+    final needsStoryboard =
+        ws.project != null && ws.project!.storyboard == null;
     return LayoutBuilder(
       builder: (context, bounds) {
         final compact =
@@ -263,8 +265,14 @@ class ProjectHome extends StatelessWidget {
                                   ),
                                 if (ws.project != null)
                                   OutlinedButton(
-                                    onPressed: locked ? null : onStoryboard,
-                                    child: const Text('스토리보드'),
+                                    onPressed: locked
+                                        ? null
+                                        : needsStoryboard
+                                        ? () => onCreate(false)
+                                        : onStoryboard,
+                                    child: Text(
+                                      needsStoryboard ? '빈 QA 직접 작성' : '스토리보드',
+                                    ),
                                   ),
                                 if (ws.project != null)
                                   TextButton(
@@ -277,6 +285,8 @@ class ProjectHome extends StatelessWidget {
                                   icon: const Icon(Icons.add, size: 16),
                                   onPressed: locked
                                       ? null
+                                      : needsStoryboard
+                                      ? onStoryboard
                                       : () => onCreate(ws.project == null),
                                   label: Text(
                                     ws.project == null ? '새 프로젝트' : '새 QA',

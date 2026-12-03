@@ -1,6 +1,15 @@
+import '../../../core/authoring_profile.dart';
+
 class AiSettings {
-  const AiSettings({this.provider = 'codex', this.executable = ''});
-  final String provider, executable;
+  const AiSettings({
+    this.provider = 'codex',
+    this.executable = '',
+    this.model = '',
+  });
+  final String provider, executable, model;
+
+  AuthoringProfile get profile =>
+      AuthoringProfile(provider, AuthoringProfile.normalizeModel(model));
 }
 
 enum AiScope { whole, selected, before, after }
