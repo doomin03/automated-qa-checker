@@ -29,10 +29,16 @@ try {
  const listStart=Date.now();await visit(runtime);const listMs=Date.now()-listStart;
  if(Object.keys(found).length!==Object.keys(files).length)throw Error('PAYLOAD_MISSING');
  const fingerprint=sha(base+'\n'+expected+'\n'+stamps.sort().join('\n'));
- const hashStart=Date.now();if(fingerprint!==previous){for(const [key,path] of Object.entries(found)){
-  const h=createHash('sha256');for await(const chunk of createReadStream(path))h.update(chunk);
-  if(h.digest('hex')!==files[key].sha256)throw Error('PAYLOAD_SHA_MISMATCH');
- }}
+ const hashStart=Date.now();if(fingerprint!==previous){
+  const pending=Object.entries(found).values();
+  async function verifyFiles(){for(const [key,path] of pending){
+   const h=createHash('sha256');
+   if(files[key].size<=262144)h.update(await readFile(path));
+   else for await(const chunk of createReadStream(path,{highWaterMark:262144}))h.update(chunk);
+   if(h.digest('hex')!==files[key].sha256)throw Error('PAYLOAD_SHA_MISMATCH');
+  }}
+  await Promise.all(Array.from({length:4},verifyFiles));
+ }
  const result={_fingerprint:fingerprint,_listMs:String(listMs),_statMs:String(Math.round(statMs)),_realpathMs:String(Math.round(realpathMs)),_hashMs:String(Date.now()-hashStart)};
  for(const key of ['nodePath','cliPath','browserRoot']){
   const name=manifest[key];if(typeof name!=='string'||name.includes('\\')||name.includes(':')||name.split('/').some(s=>!s||s==='.'||s==='..'))throw Error('ENTRY_PATH');

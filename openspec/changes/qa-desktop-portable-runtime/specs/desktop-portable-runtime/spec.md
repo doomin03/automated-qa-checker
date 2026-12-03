@@ -7,6 +7,11 @@ Desktop SHALL resolve a bundled Node/Engine/browser runtime relative to its exec
 - **WHEN** the complete new bundle is copied to another absolute path containing Korean text and spaces with development Node absent from PATH
 - **THEN** the app uses its verified Node/Engine/browser payload for a real local web run and records the actual resolved paths and evidence
 
+#### Scenario: Android from an extracted Windows release
+- **WHEN** a tester with Android SDK Platform-Tools and a JDK extracts the Windows ZIP and opens Android-QA.cmd
+- **THEN** the launcher SHALL resolve the bundled Node and engine from the extracted directory, prepare the pinned Appium and Android driver in the user's writable profile, and start the local QA environment
+- **AND** a repeated launch SHALL reuse the installed tools and an existing ready Appium server
+
 #### Scenario: Missing or altered payload
 - **WHEN** a required runtime file or receipt is absent, modified or resolves outside the bundle
 - **THEN** execution fails explicitly without silently using a developer path or global browser cache

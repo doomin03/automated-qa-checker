@@ -1,0 +1,1 @@
+{"name":"local-qa-android-tools","private":true,"dependencies":{"appium":"4.0.2","appium-uiautomator2-driver":"10.4.2"}}

@@ -1,6 +1,8 @@
 $ErrorActionPreference='Stop'
 $repository=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$output=Join-Path $repository 'artifacts/releases/desktop-portable-alpha10'
+$qaReleaseName=if ($env:QA_PORTABLE_RELEASE_ID) {$env:QA_PORTABLE_RELEASE_ID} else {'desktop-portable-alpha10'}
+if ($qaReleaseName -cnotmatch '^[a-z0-9][a-z0-9-]{0,79}$') {throw 'Invalid QA_PORTABLE_RELEASE_ID'}
+$output=Join-Path (Join-Path $repository 'artifacts/releases') $qaReleaseName
 $release=Join-Path $output 'Release'
 $executable=Join-Path $release 'automated_qa_desktop.exe'
 $manifest=Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $output 'manifest.json') | ConvertFrom-Json

@@ -8,7 +8,7 @@
 
 현재 Windows source는 프로젝트 목록 → 서버 게시 QA/Suite 수신 → 로컬 QA → XML/블록 작업실·복수 AI 터미널을 연결하며 검증된 Engine alpha.10을 소비합니다. [프로젝트·받은 QA 홈 안내](docs/project-home.md)와 [파일 블록 편집 안내](docs/xml-block-studio.md)를 참고하세요. 이전 `desktop-project-home-alpha8` Release와 [그 시점 검증·캡처](docs/validation-project-home.md)는 역사 자료로 보존하며 현재 source의 최종 배포 파일과 구분합니다. Portable 조립·경로 이동 인수와 실제 다른 PC 실물 인수도 구분합니다.
 
-현재 Portable 실행 절차와 최종 배포 경로는 [Portable 시작 안내](docs/portable-desktop-quickstart.md)를 따릅니다.
+Windows 배포 ZIP을 받으면 압축을 풀고 `Android-QA.cmd`를 실행하세요. [배포 ZIP 시작 안내](docs/android-windows-release.md) · [Portable 빌드와 재현](docs/portable-desktop-quickstart.md)
 
 새 Desktop은 서버 없이 로컬 작성·실행할 수 있습니다. 서버 공유는 [alpha.10 서버 연결 안내](docs/server-runtime-alpha10.md)를 따릅니다. 새 서버/Agent lane은 같은 alpha.10을 별도 설치하며 기존 alpha.6 환경을 자동 변경하지 않습니다.
 
