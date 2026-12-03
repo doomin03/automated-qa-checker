@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'storyboard.dart';
+
 class QaDocument {
   const QaDocument({
     required this.id,
@@ -7,12 +9,14 @@ class QaDocument {
     this.source = '',
     this.prompt = '',
     this.updatedAt = '',
+    this.storyEvidence,
     this.lastRun,
     this.appiumConfig,
   });
   final String id, name, source, prompt, updatedAt;
   final LastRun? lastRun;
   final String? appiumConfig;
+  final String? storyEvidence;
   QaDocument copyWith({
     String? name,
     String? source,
@@ -27,6 +31,7 @@ class QaDocument {
     updatedAt: DateTime.now().toUtc().toIso8601String(),
     lastRun: lastRun ?? this.lastRun,
     appiumConfig: appiumConfig ?? this.appiumConfig,
+    storyEvidence: storyEvidence,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -36,6 +41,7 @@ class QaDocument {
     'updatedAt': updatedAt,
     if (lastRun != null) 'lastRun': lastRun!.toJson(),
     'appiumConfig': ?appiumConfig,
+    if (storyEvidence != null) 'storyEvidence': storyEvidence,
   };
   factory QaDocument.fromJson(Map<String, dynamic> j) {
     keys(j, {
@@ -46,6 +52,7 @@ class QaDocument {
       'updatedAt',
       'lastRun',
       'appiumConfig',
+      'storyEvidence',
     });
     return QaDocument(
       id: text(j, 'id', 128),
@@ -56,6 +63,9 @@ class QaDocument {
       appiumConfig: j.containsKey('appiumConfig')
           ? text(j, 'appiumConfig', 4096)
           : null,
+      storyEvidence: j['storyEvidence'] == null
+          ? null
+          : text(j, 'storyEvidence', 65536),
       lastRun: j['lastRun'] == null
           ? null
           : LastRun.fromJson(j['lastRun'] as Map<String, dynamic>),
@@ -93,33 +103,41 @@ class QaProject {
     required this.id,
     required this.name,
     this.instructions = '',
+    this.storyboard,
     List<QaDocument> documents = const [],
   }) : documents = List.unmodifiable(documents);
   final String id, name, instructions;
   final List<QaDocument> documents;
+  final Storyboard? storyboard;
   QaProject copyWith({
     String? name,
     String? instructions,
     List<QaDocument>? documents,
+    Storyboard? storyboard,
   }) => QaProject(
     id: id,
     name: name ?? this.name,
     instructions: instructions ?? this.instructions,
     documents: documents ?? this.documents,
+    storyboard: storyboard ?? this.storyboard,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'instructions': instructions,
     'documents': documents.map((q) => q.toJson()).toList(),
+    if (storyboard != null) 'storyboard': storyboard!.toJson(),
   };
   factory QaProject.fromJson(Map<String, dynamic> j) {
-    keys(j, {'id', 'name', 'instructions', 'documents'});
+    keys(j, {'id', 'name', 'instructions', 'documents', 'storyboard'});
     return QaProject(
       id: text(j, 'id', 128),
       name: text(j, 'name', 512),
       instructions: text(j, 'instructions', 65536),
       documents: objects(j['documents']).map(QaDocument.fromJson).toList(),
+      storyboard: j['storyboard'] == null
+          ? null
+          : Storyboard.read(j['storyboard']),
     );
   }
 }

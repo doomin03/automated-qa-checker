@@ -1,0 +1,41 @@
+/* 작업 공간 배치: 왼쪽 스토리보드 · 가운데(메타데이터 + 그래프 + XML) · 오른쪽 세부 정보. 패널을 닫으면 폭이 0이 된다. */
+.work { --lw: 248px; --rw: 336px; grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.work.no-left { --lw: 0px; } .work.no-right { --rw: 0px; }
+.work > .outline { grid-column: 1; grid-row: 2; } .work > .center { grid-column: 2; grid-row: 2; } .work > .inspector { grid-column: 3; grid-row: 2; }
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.btn.on { background: var(--surface-sunken); border-color: var(--border-strong); }
+.crumb { font-size: 13px; color: var(--text-secondary); }
+.meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; background: var(--surface-panel); border-bottom: 1px solid var(--border); font-size: 13px; }
+.meta-label { font-size: var(--fs-12); color: var(--text-tertiary); }
+.meta .chip:first-of-type { margin-left: 8px; }
+.tree-screen { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px; font-size: var(--fs-12); font-weight: 600; color: var(--text-secondary); }
+.tree-state { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px 7px 14px; border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: pointer; }
+.tree-state:hover { background: var(--surface-hover); }
+.tree-state[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tree-state .step-dot { margin-left: 0; flex: none; }
+.tree-state .count { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }
+.xml-dock { height: 300px; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--surface-panel); }
+.xml-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.xml-dock .source { flex: 1; min-height: 0; border: 0; border-radius: 0; resize: none; padding: 12px 16px; }
+.err { color: var(--fail); }
+.inspector .preview { position: static; display: grid; gap: 8px; }
+.preview-head { display: flex; justify-content: space-between; align-items: baseline; }
+.inspector .frame { margin: 0; }
+.inspector .site { width: min(220px, 88%); padding: 26px 0 30px; }
+.fake-err { position: relative; justify-self: start; color: var(--fail); font-size: var(--fs-12); }
+.inspector .fail-note { margin: 0; }
+@media (max-width: 1100px) { .work { --lw: 200px; --rw: 300px; } .work.no-left { --lw: 0px; } .work.no-right { --rw: 0px; } }
+.crumb-link { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.crumb-link:hover { background: var(--accent-soft); }
+.tree-screen { width: 100%; border: 0; background: none; border-radius: var(--radius); text-align: left; cursor: pointer; font: inherit; font-size: var(--fs-12); font-weight: 600; }
+.tree-screen:hover, .tree-screen[aria-current="true"] { background: var(--surface-hover); color: var(--text-primary); }
+.sb-list { display: grid; gap: 8px; }
+.sb-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.sb-item > div { flex: 1; min-width: 0; }
+.inspector .frame.hl::after { top: 5px; left: auto; right: 8px; }
+/* XML 패널: 왼쪽 엔진 Blueprint XML, 오른쪽 XML 밖에 두는 Checker 연결 정보. */
+.xml-body { flex: 1; min-height: 0; display: flex; }
+.xml-body .source { flex: 1; min-width: 0; }
+.link-info { width: 280px; flex: none; display: grid; gap: 6px; align-content: start; padding: 12px 16px; border-left: 1px solid var(--border); background: var(--surface-base); overflow: auto; }
+.link-info .kv { grid-template-columns: 64px 1fr; gap: 6px 10px; margin-top: 6px; }
+.link-info dd { word-break: break-all; }

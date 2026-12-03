@@ -1,0 +1,41 @@
+/* 노드: QA 블록(종류별 머리 색·아이콘, 입력칸처럼 보이는 값)과 스토리보드 화면(상태 줄 = 들어가는 문). */
+.bp-node, .sb-node { position: absolute; border: 1px solid #0B0B0D; border-radius: 11px; background: #202125; color: #D6D7DA; box-shadow: 0 10px 24px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .04); }
+.bp-node { display: block; padding: 0; font: inherit; text-align: left; cursor: pointer; transition: box-shadow var(--ease), opacity var(--ease), transform var(--ease); }
+.bp-node:not(.event):hover { transform: translateY(-1px); }
+.bp-node { --c: #3D6FA5; } .bp-node[data-type="input"] { --c: #2D8A7E; } .bp-node[data-type="click"] { --c: #B07A2A; }
+.bp-node[data-type="assert"] { --c: #3E8C50; } .bp-node[data-type="evidence"] { --c: #6B5CA5; } .bp-node.event { --c: #A63E37; }
+.bp-head { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px 10px 0 0; color: #fff; font-size: 13px; font-weight: 600;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 88%, #000), color-mix(in srgb, var(--c) 16%, #202125) 92%); border-bottom: 1px solid rgb(0 0 0 / .35); }
+.bp-ico { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; background: rgb(0 0 0 / .25); }
+.bp-ico .ico { width: 14px; height: 14px; }
+.bp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-no { font: 500 11px var(--font-mono); color: rgb(255 255 255 / .5); }
+.bp-stat { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; font-size: 10px; font-weight: 800; color: #111; }
+.bp-stat::before { line-height: 1; }
+.bp-stat[data-s="pass"] { background: var(--pass); } .bp-stat[data-s="pass"]::before { content: "✓"; }
+.bp-stat[data-s="fail"] { background: var(--fail); color: #fff; } .bp-stat[data-s="fail"]::before { content: "✕"; }
+.bp-stat[data-s="infra"] { background: var(--infra); } .bp-stat[data-s="infra"]::before { content: "!"; }
+.bp-stat[data-s="running"] { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.bp-stat[data-s="unrun"] { border: 1.5px dashed #8A8C91; }
+.bp-stat[data-s="cancelled"] { background: #8A8C91; } .bp-stat[data-s="cancelled"]::before { content: "–"; }
+.bp-body { display: grid; gap: 4px; padding: 10px 12px 12px; }
+.bp-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #A6A8AE; }
+.bp-field { margin: 0 0 4px 17px; padding: 6px 9px; border: 1px solid #303238; border-radius: 6px; background: #151619; color: #EDEDED; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-field.mono { font: 11.5px var(--font-mono); }
+.bp-field.bad { border-color: var(--fail); }
+.bp-actual { margin-left: 17px; font-size: 11.5px; color: var(--fail); }
+.bp-node[aria-current="true"], .sb-node[aria-current="true"] { box-shadow: 0 0 0 2px #F2A93B, 0 10px 24px rgb(0 0 0 / .45); }
+.bp-node[data-s="fail"] { box-shadow: 0 0 0 2px var(--fail), 0 0 26px rgb(238 110 98 / .22); }
+.bp-node[data-s="running"] { box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgb(125 148 242 / .28); }
+.bp-node[data-s="unrun"] { opacity: .5; }
+.sb-node { --c: #4A5B76; }
+.sb-head { width: 100%; border: 0; font: inherit; font-size: 13.5px; font-weight: 650; text-align: left; cursor: pointer; }
+.bp-kind { padding: 1px 7px; border-radius: 5px; background: rgb(0 0 0 / .25); font-size: 11px; font-weight: 500; }
+.sb-enter { height: 30px; display: flex; align-items: center; padding: 0 14px; border-bottom: 1px solid rgb(255 255 255 / .05); font-size: 11.5px; color: #8E9097; }
+.sb-state { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 16px 0 14px; border: 0; background: none; color: #DCDDE0; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.sb-state:last-child { border-radius: 0 0 10px 10px; }
+.sb-state:hover { background: rgb(255 255 255 / .06); color: #fff; }
+.sb-state-name { flex: 1; }
+.sb-count { font-size: 11px; color: #8E9097; }
+.sb-state > .ico { width: 14px; height: 14px; color: #8E9097; }
+.sb-state .pin.exec.out { top: 12px; }

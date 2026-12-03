@@ -11,6 +11,8 @@ import 'receive_qa_dialog.dart';
 import '../../../features/run_review/services/android_inspector_service.dart';
 import '../../../features/run_review/view_models/android_inspector_view_model.dart';
 import '../../../features/run_review/views/android_inspector_dialog.dart';
+import 'storyboard_dialog.dart';
+import '../view_models/storyboard_authoring.dart';
 
 class ProjectHome extends StatelessWidget {
   const ProjectHome({
@@ -250,6 +252,19 @@ class ProjectHome extends StatelessWidget {
                                           ? '기존 내부 저장 · 폴더 연결'
                                           : '프로젝트 파일',
                                     ),
+                                  ),
+                                if (ws.project != null)
+                                  OutlinedButton(
+                                    onPressed: locked
+                                        ? null
+                                        : () => showDialog<void>(
+                                            context: context,
+                                            barrierDismissible: false,
+                                            builder: (_) => StoryboardDialog(
+                                              StoryboardAuthoring(desktop),
+                                            ),
+                                          ),
+                                    child: const Text('스토리보드'),
                                   ),
                                 if (ws.project != null)
                                   TextButton(

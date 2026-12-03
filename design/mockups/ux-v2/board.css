@@ -1,0 +1,33 @@
+/* 스토리보드 화면. 작업 공간 그리드(.work)와 같은 구조를 재사용한다. */
+html:has(.board) { overflow: hidden; }
+.board { display: grid; grid-template-columns: 240px 1fr; grid-template-rows: auto 1fr auto; height: calc(100vh - 76px); }
+.board.with-panel { grid-template-columns: 240px 1fr 380px; }
+.board .step-link { text-decoration: none; color: inherit; }
+.board-main { padding: var(--sp-6); }
+.board-sheet { max-width: 920px; margin: 0 auto; }
+.progress { width: 120px; height: 6px; border-radius: 3px; background: var(--surface-sunken); overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--pass); }
+.flag { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-4); padding: var(--sp-4); border-radius: var(--radius); background: var(--infra-soft); border: 1px solid color-mix(in srgb, var(--infra) 40%, transparent); }
+.flag > b, .flag > .actions { grid-column: 1 / -1; }
+.flag > div:not(.actions) { padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); background: var(--surface-panel); }
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-3); }
+.state { display: grid; gap: 6px; align-content: start; justify-items: start; padding: var(--sp-3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-panel); text-align: left; cursor: pointer; }
+.state:hover { background: var(--surface-hover); }
+.state[aria-current="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.cases { display: grid; gap: var(--sp-2); }
+.case { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--sp-2); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.case > span { grid-column: 2; }
+.combo { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); }
+.combo-opt { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; }
+.combo-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.combo-opt > span { grid-column: 2; }
+@media (max-width: 1100px) { .board { grid-template-columns: 180px 1fr; } .board.with-panel { grid-template-columns: 180px 1fr 300px; } .board-main { padding: var(--sp-4); } }
+/* 화면 목록 항목: 1줄 이름, 2줄 확인 필요·검토 상태. 좁은 폭에서도 글자가 쪼개지지 않는다. */
+.board .step-link { flex-wrap: wrap; row-gap: 4px; padding: var(--sp-2); }
+.board .step-link > span:first-child { flex-basis: 100%; }
+/* 왼쪽 화면 목록은 닫을 수 있다. 닫으면 폭 0, 나머지는 제자리를 지킨다. */
+.board { --lw: 240px; grid-template-columns: var(--lw) minmax(0, 1fr); }
+.board.with-panel { grid-template-columns: var(--lw) minmax(0, 1fr) 380px; }
+.board.no-left { --lw: 0px; }
+.board > .outline { grid-column: 1; grid-row: 2; } .board > .board-main { grid-column: 2; grid-row: 2; } .board > .inspector { grid-column: 3; grid-row: 2; }
+@media (max-width: 1100px) { .board { --lw: 180px; } .board.no-left { --lw: 0px; } .board.with-panel { grid-template-columns: var(--lw) minmax(0, 1fr) 300px; } }

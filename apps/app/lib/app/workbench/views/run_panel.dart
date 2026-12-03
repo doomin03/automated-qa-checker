@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../view_models/workbench_view_model.dart';
+import '../view_models/desktop_workspace_view_model.dart';
 import '../../../features/server_connection/views/server_panel.dart';
 import '../../../features/run_review/views/engine_settings_fields.dart';
 import '../../../features/run_review/views/capability_panel.dart';
@@ -27,6 +28,14 @@ class RunPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final work = context.watch<WorkbenchViewModel>();
     final run = work.run;
+    final definitions = context
+        .watch<DesktopWorkspaceViewModel?>()
+        ?.contract?['schema']?['definitions'];
+    final profileSupport =
+        definitions is Map && definitions.containsKey('nativeCaptureProfile');
+    final platform =
+        run.plan?['blueprint']?['target']?['platform'] as String? ??
+        work.settings.platform;
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -40,7 +49,7 @@ class RunPanel extends StatelessWidget {
             title: const Text('디자인 기준 / Appium 로컬 설정'),
             children: [
               TextButton(
-                onPressed: work.busy
+                onPressed: work.busy || (platform != 'web' && !profileSupport)
                     ? null
                     : () async {
                         final ticket = work.stamp;
@@ -49,12 +58,19 @@ class RunPanel extends StatelessWidget {
                           builder: (_) => ReferenceForm(
                             root: work.settings.execution.referenceRoot,
                             selectors: work.selectorIds,
+                            platform: platform,
+                            supportsStableCapture: profileSupport,
+                            loadPreview: work.design.preview,
                           ),
                         );
                         if (!context.mounted || input == null) return;
                         await work.attachReference(input, ticket);
                       },
-                child: const Text('PNG·수치 기준 연결'),
+                child: Text(
+                  platform != 'web' && !profileSupport
+                      ? 'PNG·수치 기준 연결 (현재 Engine은 웹만 지원)'
+                      : 'PNG·수치 기준 연결',
+                ),
               ),
               if (work.design.busy) const Text('기준 파일·Engine 검증 중 (미실행)'),
               if (work.design.error != null) Text(work.design.error!),

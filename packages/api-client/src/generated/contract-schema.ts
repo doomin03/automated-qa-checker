@@ -1719,6 +1719,37 @@ export const schemas = {
     ],
     "type": "object"
   },
+  "BaselineApprovalInput": {
+    "properties": {
+      "expectedRevision": {
+        "minimum": 0,
+        "type": "number"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "expectedRevision",
+      "reason"
+    ],
+    "type": "object"
+  },
+  "BaselineCandidateInput": {
+    "properties": {
+      "reportArtifactId": {
+        "type": "string"
+      },
+      "runId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "runId",
+      "reportArtifactId"
+    ],
+    "type": "object"
+  },
   "BaselineInput": {
     "properties": {
       "baselineRunId": {
@@ -1814,6 +1845,153 @@ export const schemas = {
     "required": [
       "versionId",
       "sha256"
+    ],
+    "type": "object"
+  },
+  "DesignBaselineHistory": {
+    "properties": {
+      "pending": {
+        "items": {
+          "$ref": "#/components/schemas/DesignCandidateResponse"
+        },
+        "type": "array"
+      },
+      "versions": {
+        "items": {
+          "$ref": "#/components/schemas/DesignVersionResponse"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "versions",
+      "pending"
+    ],
+    "type": "object"
+  },
+  "DesignCandidateResponse": {
+    "properties": {
+      "baselineKey": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "imageArtifactId": {
+        "type": "string"
+      },
+      "imageSha256": {
+        "type": "string"
+      },
+      "nodeId": {
+        "type": "string"
+      },
+      "profileHash": {
+        "type": "string"
+      },
+      "referenceHash": {
+        "type": "string"
+      },
+      "reportArtifactId": {
+        "type": "string"
+      },
+      "reportSha256": {
+        "type": "string"
+      },
+      "runId": {
+        "type": "string"
+      },
+      "submittedAt": {
+        "type": "string"
+      },
+      "submittedBy": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "baselineKey",
+      "runId",
+      "nodeId",
+      "reportArtifactId",
+      "reportSha256",
+      "imageArtifactId",
+      "imageSha256",
+      "profileHash",
+      "referenceHash",
+      "submittedBy",
+      "submittedAt"
+    ],
+    "type": "object"
+  },
+  "DesignVersionResponse": {
+    "properties": {
+      "approvedAt": {
+        "type": "string"
+      },
+      "approvedBy": {
+        "type": "string"
+      },
+      "baselineKey": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "imageArtifactId": {
+        "type": "string"
+      },
+      "imageSha256": {
+        "type": "string"
+      },
+      "nodeId": {
+        "type": "string"
+      },
+      "profileHash": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "referenceHash": {
+        "type": "string"
+      },
+      "reportArtifactId": {
+        "type": "string"
+      },
+      "reportSha256": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "number"
+      },
+      "runId": {
+        "type": "string"
+      },
+      "submittedAt": {
+        "type": "string"
+      },
+      "submittedBy": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "baselineKey",
+      "runId",
+      "nodeId",
+      "reportArtifactId",
+      "reportSha256",
+      "imageArtifactId",
+      "imageSha256",
+      "profileHash",
+      "referenceHash",
+      "submittedBy",
+      "submittedAt",
+      "revision",
+      "approvedBy",
+      "approvedAt",
+      "reason"
     ],
     "type": "object"
   },
@@ -3728,6 +3906,24 @@ export const responseOperations = [
     "method": "GET",
     "path": "/api/v1/projects/{projectId}/context",
     "schema": "ProjectContextResponse"
+  },
+  {
+    "operationId": "getDesignBaselineHistory",
+    "method": "GET",
+    "path": "/api/v1/projects/{projectId}/design-baselines/{baselineKey}",
+    "schema": "DesignBaselineHistory"
+  },
+  {
+    "operationId": "submitDesignBaselineCandidate",
+    "method": "POST",
+    "path": "/api/v1/projects/{projectId}/design-baselines/{baselineKey}/candidates",
+    "schema": "DesignCandidateResponse"
+  },
+  {
+    "operationId": "approveDesignBaselineCandidate",
+    "method": "POST",
+    "path": "/api/v1/projects/{projectId}/design-baselines/{baselineKey}/candidates/{candidateId}/approval",
+    "schema": "DesignVersionResponse"
   },
   {
     "operationId": "listExecutions",

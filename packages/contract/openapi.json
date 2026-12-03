@@ -1732,6 +1732,37 @@
         ],
         "type": "object"
       },
+      "BaselineApprovalInput": {
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BaselineCandidateInput": {
+        "properties": {
+          "reportArtifactId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "reportArtifactId"
+        ],
+        "type": "object"
+      },
       "BaselineInput": {
         "properties": {
           "baselineRunId": {
@@ -1827,6 +1858,153 @@
         "required": [
           "versionId",
           "sha256"
+        ],
+        "type": "object"
+      },
+      "DesignBaselineHistory": {
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/DesignCandidateResponse"
+            },
+            "type": "array"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DesignVersionResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions",
+          "pending"
+        ],
+        "type": "object"
+      },
+      "DesignCandidateResponse": {
+        "properties": {
+          "baselineKey": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imageArtifactId": {
+            "type": "string"
+          },
+          "imageSha256": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "profileHash": {
+            "type": "string"
+          },
+          "referenceHash": {
+            "type": "string"
+          },
+          "reportArtifactId": {
+            "type": "string"
+          },
+          "reportSha256": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string"
+          },
+          "submittedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "baselineKey",
+          "runId",
+          "nodeId",
+          "reportArtifactId",
+          "reportSha256",
+          "imageArtifactId",
+          "imageSha256",
+          "profileHash",
+          "referenceHash",
+          "submittedBy",
+          "submittedAt"
+        ],
+        "type": "object"
+      },
+      "DesignVersionResponse": {
+        "properties": {
+          "approvedAt": {
+            "type": "string"
+          },
+          "approvedBy": {
+            "type": "string"
+          },
+          "baselineKey": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imageArtifactId": {
+            "type": "string"
+          },
+          "imageSha256": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "profileHash": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "referenceHash": {
+            "type": "string"
+          },
+          "reportArtifactId": {
+            "type": "string"
+          },
+          "reportSha256": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string"
+          },
+          "submittedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "baselineKey",
+          "runId",
+          "nodeId",
+          "reportArtifactId",
+          "reportSha256",
+          "imageArtifactId",
+          "imageSha256",
+          "profileHash",
+          "referenceHash",
+          "submittedBy",
+          "submittedAt",
+          "revision",
+          "approvedBy",
+          "approvedAt",
+          "reason"
         ],
         "type": "object"
       },
@@ -6124,6 +6302,333 @@
         "summary": "",
         "tags": [
           "platform"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/design-baselines/{baselineKey}": {
+      "get": {
+        "operationId": "getDesignBaselineHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "baselineKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignBaselineHistory"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "localBearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "workflow"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/design-baselines/{baselineKey}/candidates": {
+      "post": {
+        "operationId": "submitDesignBaselineCandidate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "baselineKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BaselineCandidateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignCandidateResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "localBearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "workflow"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/design-baselines/{baselineKey}/candidates/{candidateId}/approval": {
+      "post": {
+        "operationId": "approveDesignBaselineCandidate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "baselineKey",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidateId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BaselineApprovalInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignVersionResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "localBearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "workflow"
         ]
       }
     },

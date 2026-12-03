@@ -16,8 +16,17 @@ abstract interface class AiCliService {
   void dispose();
 }
 
+abstract interface class StructuredAiCliService {
+  Future<Map<String, dynamic>> generateObject(
+    AiSettings settings,
+    Directory sessions,
+    String prompt,
+    Map<String, dynamic> schema,
+  );
+}
+
 /// Runs only a fixed definition-authoring adapter. No user shell command text.
-class LocalAiCliService implements AiCliService {
+class LocalAiCliService implements AiCliService, StructuredAiCliService {
   LocalAiCliService({
     this.deadline = const Duration(seconds: 180),
     this.closeBudget = const Duration(seconds: 7),
@@ -150,6 +159,57 @@ class LocalAiCliService implements AiCliService {
     String prompt,
     void Function(String) onProgress,
   ) => _operation((token) async {
+    final (session, value) = await _response(
+      settings,
+      sessionRoot,
+      prompt,
+      onProgress,
+      token,
+      schema,
+    );
+    if (value.length != 2 ||
+        value['summary'] is! String ||
+        value['xml'] is! String ||
+        utf8.encode(value['xml']).length > 1024 * 1024 ||
+        !value['xml'].trimLeft().startsWith('<')) {
+      throw const AiFailure('AI 응답은 summary와 1 MiB 이하의 전체 XML이어야 합니다.');
+    }
+    final candidate = File(
+      '${session.path}${Platform.pathSeparator}candidate.xml',
+    );
+    await candidate.create(exclusive: true);
+    _guard(token);
+    await candidate.writeAsString(value['xml'], flush: true);
+    _guard(token);
+    return AiAnswer(value['summary'], value['xml'], session.path);
+  });
+
+  @override
+  Future<Map<String, dynamic>> generateObject(
+    AiSettings settings,
+    Directory sessions,
+    String prompt,
+    Map<String, dynamic> schema,
+  ) => _operation((token) async {
+    final result = await _response(
+      settings,
+      sessions,
+      prompt,
+      (_) {},
+      token,
+      schema,
+    );
+    return result.$2;
+  });
+
+  Future<(Directory, Map<String, dynamic>)> _response(
+    AiSettings settings,
+    Directory sessionRoot,
+    String prompt,
+    void Function(String) onProgress,
+    int token,
+    Map<String, dynamic> schema,
+  ) async {
     await _check(settings);
     _guard(token);
     if (utf8.encode(prompt).length > 2 * 1024 * 1024) {
@@ -185,23 +245,12 @@ class LocalAiCliService implements AiCliService {
     } catch (_) {
       throw const AiFailure('AI가 올바른 구조 응답을 반환하지 않았습니다.');
     }
-    if (value is! Map ||
-        value.length != 2 ||
-        value['summary'] is! String ||
-        value['xml'] is! String ||
-        utf8.encode(value['xml']).length > 1024 * 1024 ||
-        !value['xml'].trimLeft().startsWith('<')) {
-      throw const AiFailure('AI 응답은 summary와 1 MiB 이하의 전체 XML이어야 합니다.');
+    if (value is! Map<String, dynamic>) {
+      throw const AiFailure('AI 응답에 JSON 객체가 필요합니다.');
     }
-    final candidate = File(
-      '${session.path}${Platform.pathSeparator}candidate.xml',
-    );
-    await candidate.create(exclusive: true);
-    _guard(token);
-    await candidate.writeAsString(value['xml'], flush: true);
-    _guard(token);
-    return AiAnswer(value['summary'], value['xml'], session.path);
-  });
+    return (session, value);
+  }
+
   Future<String> _command(
     AiSettings settings,
     List<String> args,

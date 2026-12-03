@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><link rel="icon" href="logo-mark.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QA Checker 관리</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="parts.css"><link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<div class="ribbon">목업 · 예시 데이터이며 서버에 저장되지 않습니다 · 보는 역할
+  <select id="role" aria-label="보는 역할"><option value="qa_manager">qa_manager</option><option value="qa_tester">qa_tester</option><option value="viewer">viewer</option></select>
+</div>
+<header class="topbar">
+  <button class="btn quiet icon-only" id="tg-side" aria-pressed="true" aria-label="메뉴 넓히기·접기" title="메뉴 접기"><span data-icon="panelL"></span></button>
+  <a class="brand" href="#overview" aria-label="QA Checker 관리 홈" data-logo="관리"></a>
+  <button class="switcher" aria-label="조직·프로젝트 바꾸기">커머스 조직 / 커머스 품질 검증</button>
+  <span class="spacer"></span>
+  <span class="conn">서버 정상</span>
+  <span class="chip" id="me">운영자 A · qa_manager</span>
+  <button id="theme" class="btn quiet" aria-label="밝게·어둡게 전환"></button>
+</header>
+<div class="admin">
+  <nav class="side" aria-label="관리 메뉴">
+    <a href="#overview" data-nav="overview"><span data-icon="gauge"></span>운영 개요</a>
+    <p class="side-group">콘텐츠</p>
+    <a href="#review" data-nav="review"><span data-icon="inbox"></span>검수 대기 <span class="count">3</span></a>
+    <p class="side-group">실행</p>
+    <a href="#runs" data-nav="runs"><span data-icon="activity"></span>실행 운영 <span class="count">2</span></a>
+    <a href="#triage" data-nav="triage"><span data-icon="flag"></span>업무·비교</a>
+    <a href="#schedules" data-nav="schedules"><span data-icon="calendar"></span>예약</a>
+    <p class="side-group">조직</p>
+    <a href="#members" data-nav="members"><span data-icon="users"></span>사용자·권한</a>
+    <a href="#agents" data-nav="agents"><span data-icon="server"></span>Agent·리소스</a>
+    <p class="side-group">기록</p>
+    <a href="#audit" data-nav="audit"><span data-icon="shield"></span>감사·알림</a>
+  </nav>
+  <main id="main"></main>
+</div>
+<script src="common.js"></script><script src="admin-data.js"></script><script src="admin.js"></script><script src="admin-ops.js"></script><script src="admin-org.js"></script>
+</body>
+</html>

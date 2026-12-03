@@ -13,6 +13,7 @@ import { AgentService } from './modules/agent/agent.service.js';
 import { WorkflowService } from './modules/workflow/workflow.service.js';
 import { SchedulerService } from './modules/scheduler/scheduler.service.js';
 import { SuiteService } from './modules/suite/suite.service.js';
+import { DesignBaselineService } from './modules/workflow/design-baseline.service.js';
 
 export async function bootstrap(): Promise<void> {
   const port = Number(process.env.PORT ?? 3000);
@@ -24,6 +25,7 @@ export async function bootstrap(): Promise<void> {
   if (platform) {
     await app.get(PlatformService).start(platform); app.get(AgentService).start();
     const workflow = app.get(WorkflowService); workflow.start(process.env);
+    app.get(DesignBaselineService).start();
     app.get(PlatformService).registerWorkStatusResolver(workflow.status.bind(workflow));
     const suites = app.get(SuiteService); suites.start(); app.get(AgentService).registerSuiteResolver(suites.resolvePublished.bind(suites));
     app.get(SchedulerService).start();

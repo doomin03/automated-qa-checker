@@ -40,10 +40,15 @@ import 'package:api_client_dart/src/model/artifact_input.dart';
 import 'package:api_client_dart/src/model/artifact_response.dart';
 import 'package:api_client_dart/src/model/audit_page.dart';
 import 'package:api_client_dart/src/model/audit_response.dart';
+import 'package:api_client_dart/src/model/baseline_approval_input.dart';
+import 'package:api_client_dart/src/model/baseline_candidate_input.dart';
 import 'package:api_client_dart/src/model/baseline_input.dart';
 import 'package:api_client_dart/src/model/changed_node.dart';
 import 'package:api_client_dart/src/model/comparison_response.dart';
 import 'package:api_client_dart/src/model/dependency_pin.dart';
+import 'package:api_client_dart/src/model/design_baseline_history.dart';
+import 'package:api_client_dart/src/model/design_candidate_response.dart';
+import 'package:api_client_dart/src/model/design_version_response.dart';
 import 'package:api_client_dart/src/model/desktop_exchange_input.dart';
 import 'package:api_client_dart/src/model/desktop_session_response.dart';
 import 'package:api_client_dart/src/model/draft_input.dart';
@@ -257,6 +262,12 @@ ReturnType deserialize<ReturnType, BaseType>(
     case 'AuditResponse':
       return AuditResponse.fromJson(value as Map<String, dynamic>)
           as ReturnType;
+    case 'BaselineApprovalInput':
+      return BaselineApprovalInput.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
+    case 'BaselineCandidateInput':
+      return BaselineCandidateInput.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
     case 'BaselineInput':
       return BaselineInput.fromJson(value as Map<String, dynamic>)
           as ReturnType;
@@ -267,6 +278,15 @@ ReturnType deserialize<ReturnType, BaseType>(
           as ReturnType;
     case 'DependencyPin':
       return DependencyPin.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
+    case 'DesignBaselineHistory':
+      return DesignBaselineHistory.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
+    case 'DesignCandidateResponse':
+      return DesignCandidateResponse.fromJson(value as Map<String, dynamic>)
+          as ReturnType;
+    case 'DesignVersionResponse':
+      return DesignVersionResponse.fromJson(value as Map<String, dynamic>)
           as ReturnType;
     case 'DesktopExchangeInput':
       return DesktopExchangeInput.fromJson(value as Map<String, dynamic>)

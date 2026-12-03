@@ -1,0 +1,151 @@
+{
+  "deviceType": "emulator",
+  "appium": "3.9.1",
+  "uiautomator2": "6.9.3",
+  "android": "16",
+  "api": 36,
+  "observed": {
+    "platform": "Android",
+    "os": "16",
+    "ratio": "2.75",
+    "rect": {
+      "height": 160,
+      "width": 320,
+      "x": 40,
+      "y": 176
+    },
+    "window": {
+      "width": 1080,
+      "height": 2340,
+      "x": 0,
+      "y": 0
+    },
+    "orientation": "PORTRAIT",
+    "width": 1080,
+    "height": 2340,
+    "crop": {
+      "x": 328,
+      "y": 304,
+      "width": 16,
+      "height": 16
+    }
+  },
+  "candidateSha256": "374d4e2440c82624e0fac53112e3c0bd2c97e4e89c47f8baf30431666932104b",
+  "apkSha256": "77019aeb99f432ac0263570abf1c40a45dd00b0619e97efe54328ae49dc93d3f",
+  "oldCandidate": {
+    "runId": "run_7dfbec63-5651-4583-ad15-ff8afa4e87bc",
+    "reason": "PROFILE_UNKNOWN"
+  },
+  "runs": {
+    "pass1": {
+      "runId": "run_e5482db3-6081-47d9-ae50-81b58d841d4b",
+      "outcome": "passed",
+      "checks": [
+        {
+          "node": "layout",
+          "reason": "MATCH",
+          "value": 320,
+          "changedPixels": null
+        },
+        {
+          "node": "image",
+          "reason": "MATCH",
+          "value": null,
+          "changedPixels": 0
+        }
+      ]
+    },
+    "pass2": {
+      "runId": "run_5e80c1ae-0c26-4c11-a19f-dec91f3b219b",
+      "outcome": "passed",
+      "checks": [
+        {
+          "node": "layout",
+          "reason": "MATCH",
+          "value": 320,
+          "changedPixels": null
+        },
+        {
+          "node": "image",
+          "reason": "MATCH",
+          "value": null,
+          "changedPixels": 0
+        }
+      ]
+    },
+    "badWidth": {
+      "runId": "run_ceb4a6aa-d632-4057-9e72-38c12a251796",
+      "outcome": "failed",
+      "checks": [
+        {
+          "node": "layout",
+          "reason": "LAYOUT_DIFFERENCE",
+          "value": 320,
+          "changedPixels": null
+        }
+      ]
+    },
+    "badImage": {
+      "runId": "run_c330a4a0-d88f-456e-8958-e62ec0f2e6c3",
+      "outcome": "passed",
+      "checks": [
+        {
+          "node": "image",
+          "reason": "MATCH",
+          "value": null,
+          "changedPixels": 0
+        }
+      ]
+    },
+    "badImageAfterReady": {
+      "runId": "run_088d52b4-3973-4665-b4bb-aff2758f00a8",
+      "outcome": "failed",
+      "checks": [
+        {
+          "node": "image",
+          "reason": "IMAGE_DIFFERENCE",
+          "value": null,
+          "changedPixels": 256
+        }
+      ]
+    },
+    "wrongGolden": {
+      "runId": "run_1711b9eb-23d5-45d6-8bbf-e9bfab95cf22",
+      "outcome": "failed",
+      "checks": [
+        {
+          "node": "layout",
+          "reason": "MATCH",
+          "value": 320,
+          "changedPixels": null
+        },
+        {
+          "node": "image",
+          "reason": "IMAGE_DIFFERENCE",
+          "value": null,
+          "changedPixels": 256
+        }
+      ]
+    },
+    "second": {
+      "runId": "run_f97fbb6c-712d-4648-88ec-08b5832c6eec",
+      "outcome": "passed",
+      "checks": []
+    }
+  },
+  "icon": {
+    "sourceSha256": "f8f16ddf7c0f4da83acafd418d6d3065f4882623b4b30b39d362f3e719a0472b",
+    "windowsIcoSha256": "9071e283e1b6ea02dd55001f702c9b31774aa389b295213b1d9737550e8e80fb",
+    "windowsLoadedSizes": [
+      16,
+      20,
+      24,
+      32,
+      40,
+      48,
+      64,
+      128,
+      256
+    ]
+  }
+}

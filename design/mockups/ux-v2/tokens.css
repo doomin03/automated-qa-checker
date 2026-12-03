@@ -1,0 +1,52 @@
+/* ux-v2 디자인 토큰 — 웹·Desktop·목업 공통 정본. Flutter ThemeExtension과 값을 맞춘다. */
+/* Pretendard(OFL) 웹폰트. 오프라인이면 아래 글꼴 스택의 맑은 고딕으로 대체된다. */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+/* 방향: 살짝 따뜻한 중립색 + 잉크색 주 버튼. 파랑은 선택·포커스·진행에만 쓴다. 그라데이션·네온·보라는 쓰지 않는다. */
+:root {
+  --surface-base: #F5F5F2;
+  --surface-panel: #FFFFFF;
+  --surface-sunken: #EFEEEA;
+  --surface-hover: #F3F2EE;
+  --border: #E6E4DF;
+  --border-strong: #D2D0CA;
+  --text-primary: #1C1B19;
+  --text-secondary: #5F5D57;
+  --text-tertiary: #8F8C84;
+  --primary: #1C1B19;  --primary-hover: #3A3834;  --on-primary: #FFFFFF;
+  --accent: #3352D1;   --accent-hover: #2742B5;   --accent-soft: #ECEFFB;  --on-accent: #FFFFFF;
+  --pass: #1E7F4E;   --pass-soft: #E5F1E9;
+  --fail: #C2352B;   --fail-soft: #FBE9E6;
+  --infra: #A86A12;  --infra-soft: #FAF0DC;
+  --unrun: #8F8C84;  --unrun-soft: #F0EFEB;
+  --font-sans: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "D2Coding", "JetBrains Mono", Consolas, monospace;
+  --fs-12: 12px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 26px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px;
+  --radius: 8px; --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgb(28 27 25 / .05), 0 0 0 1px rgb(28 27 25 / .02);
+  --shadow-md: 0 6px 20px rgb(28 27 25 / .08), 0 1px 3px rgb(28 27 25 / .05);
+  --control-h: 34px;
+  --ease: 140ms cubic-bezier(.2, .7, .3, 1);
+  --focus: 0 0 0 2px var(--surface-panel), 0 0 0 4px var(--accent);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --surface-base: #141413;
+  --surface-panel: #1C1C1A;
+  --surface-sunken: #111110;
+  --surface-hover: #242421;
+  --border: #2C2B28;
+  --border-strong: #3B3A36;
+  --text-primary: #ECEBE7;
+  --text-secondary: #A9A69F;
+  --text-tertiary: #77746D;
+  --primary: #ECEBE7;  --primary-hover: #FFFFFF;  --on-primary: #141413;
+  --accent: #7D94F2;   --accent-hover: #97A9F5;   --accent-soft: #1F2540;  --on-accent: #0E1222;
+  --pass: #55C287;   --pass-soft: #15291D;
+  --fail: #EE6E62;   --fail-soft: #331816;
+  --infra: #DDA54C;  --infra-soft: #2E2413;
+  --unrun: #77746D;  --unrun-soft: #1F1F1C;
+  --shadow-sm: 0 0 0 1px rgb(255 255 255 / .03);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / .4);
+  color-scheme: dark;
+}

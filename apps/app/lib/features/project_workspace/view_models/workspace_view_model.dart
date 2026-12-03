@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../models/workspace.dart';
+import '../models/storyboard.dart';
 import '../repositories/workspace_repository.dart';
 
 class WorkspaceViewModel extends ChangeNotifier {
@@ -144,6 +145,40 @@ class WorkspaceViewModel extends ChangeNotifier {
       });
   String newReceiptId() => _id();
 
+  Future<bool> saveStoryboard(
+    String destination,
+    int revision,
+    Storyboard board, {
+    List<QaDocument> generated = const [],
+    required bool Function() isCurrent,
+  }) => _operation(() async {
+    final p = project;
+    bool current() =>
+        !_disposed &&
+        isCurrent() &&
+        projectId == destination &&
+        _workspace.revision == revision;
+    if (p == null || !current()) {
+      throw const FormatException('프로젝트가 변경되었습니다. 다시 열어 주세요.');
+    }
+    final ids = p.documents.map((d) => d.id).toSet();
+    if (generated.any((d) => !ids.add(d.id))) {
+      throw const FormatException('이미 생성된 QA입니다.');
+    }
+    final updated = p.copyWith(
+      storyboard: board,
+      documents: [...p.documents, ...generated],
+    );
+    final value = await repository.save(
+      _workspace.copyWith(
+        projects: _workspace.projects
+            .map((item) => item.id == destination ? updated : item)
+            .toList(),
+      ),
+      canCommit: current,
+    );
+    if (!_disposed) _workspace = value;
+  });
   Future<bool> receiveQa(
     String destination,
     String name,
