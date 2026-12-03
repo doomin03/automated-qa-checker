@@ -136,10 +136,14 @@ class AndroidInspectorViewModel extends ChangeNotifier {
     package = await service.foreground(serial!);
   });
   Future<void> inspect() => operate(() async {
+    final previous = goldenId;
     _clear();
+    goldenId = previous;
     screen = await service.inspect(serial!, package.trim());
     goldens = await workspace.androidGoldens(projectId, screen!.package);
-    goldenId = goldens.firstOrNull?.id;
+    goldenId = previous == null
+        ? goldens.singleOrNull?.id
+        : goldens.where((g) => g.id == previous).firstOrNull?.id;
   });
 
   void _clearComparison() {

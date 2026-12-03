@@ -798,27 +798,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           if (_navigation && !compact)
                             SizedBox(
                               width: 170,
-                              child: ListView(
-                                children: [
-                                  ListTile(
-                                    title: Text(ws.project!.name),
-                                    dense: true,
-                                  ),
-                                  for (final q in ws.project!.documents)
-                                    ListTile(
-                                      dense: true,
-                                      selected: q.id == ws.qaId,
-                                      title: Text(q.name),
-                                      onTap: () => _select(ws.projectId, q.id),
-                                    ),
-                                  TextButton(
-                                    onPressed: vm.busy
-                                        ? null
-                                        : () => _create(false),
-                                    child: const Text('+ QA'),
-                                  ),
-                                ],
-                              ),
+                              child: _qaNavigation(vm, dialog: false),
                             ),
                           Expanded(
                             key: const ValueKey('workbench-editor'),
@@ -890,6 +870,42 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     );
   }
 
+  Widget _qaNavigation(DesktopWorkspaceViewModel vm, {required bool dialog}) {
+    final project = vm.workspace.project;
+    final count = project?.documents.length ?? 0;
+    return ListView.builder(
+      itemCount: count + (dialog ? 1 : 2),
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          if (!dialog) return ListTile(title: Text(project!.name), dense: true);
+          return TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _select(null, null);
+            },
+            child: const Text('모든 프로젝트'),
+          );
+        }
+        if (index > count) {
+          return TextButton(
+            onPressed: vm.busy ? null : () => _create(false),
+            child: const Text('+ QA'),
+          );
+        }
+        final qa = project!.documents[index - 1];
+        return ListTile(
+          dense: dialog ? null : true,
+          title: Text(qa.name),
+          selected: qa.id == vm.workspace.qaId,
+          onTap: vm.busy ? null : () {
+            if (dialog) Navigator.pop(context);
+            _select(project.id, qa.id);
+          },
+        );
+      },
+    );
+  }
+
   void _openNavigation(bool compact) {
     if (!compact) {
       setState(() => _navigation = !_navigation);
@@ -918,28 +934,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                   ],
                 ),
                 Expanded(
-                  child: ListView(
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          _select(null, null);
-                        },
-                        child: const Text('모든 프로젝트'),
-                      ),
-                      for (final q in vm.workspace.project?.documents ?? [])
-                        ListTile(
-                          title: Text(q.name),
-                          selected: q.id == vm.workspace.qaId,
-                          onTap: vm.busy
-                              ? null
-                              : () {
-                                  Navigator.pop(context);
-                                  _select(vm.workspace.projectId, q.id);
-                                },
-                        ),
-                    ],
-                  ),
+                  child: _qaNavigation(vm, dialog: true),
                 ),
               ],
             ),

@@ -6,6 +6,7 @@ import '../../../features/interactive_terminal/services/terminal_service.dart';
 import '../../../features/interactive_terminal/services/terminal_profile_service.dart';
 import '../../../features/interactive_terminal/models/terminal_profile.dart';
 import '../../../features/interactive_terminal/repositories/live_document_repository.dart';
+import '../../../features/project_workspace/models/workspace.dart';
 import 'desktop_workspace_view_model.dart';
 import 'terminal_session_view_model.dart';
 import 'xml_block_workbench_view_model.dart';
@@ -39,6 +40,7 @@ class TerminalWorkbenchViewModel extends ChangeNotifier {
   final Set<String> _barriers = {};
   String? selectedId, secondaryId, poolError;
   String _lastIdentity = '';
+  Workspace? _checkedWorkspace;
   int _serial = 0;
   bool _disposed = false, _adding = false, split = false, _firstUsed = false;
   String get identity => '${desktop.workspace.projectId}/${desktop.workspace.qaId}';
@@ -97,9 +99,15 @@ class TerminalWorkbenchViewModel extends ChangeNotifier {
       if (!currentSessions.any((s) => s.id == selectedId)) selectedId = currentSessions.firstOrNull?.id;
       secondaryId = null;
     }
-    final valid = {for (final p in desktop.workspace.workspace.projects) for (final q in p.documents) '${p.id}/${q.id}'};
-    for (final qa in _writers.keys.toList()) {
-      if (!valid.contains(qa)) { _writers.remove(qa); _epochs[qa] = (_epochs[qa] ?? 0) + 1; }
+    final workspace = desktop.workspace.workspace;
+    if (!identical(workspace, _checkedWorkspace)) {
+      _checkedWorkspace = workspace;
+      if (_writers.isNotEmpty) {
+        final valid = {for (final p in workspace.projects) for (final q in p.documents) '${p.id}/${q.id}'};
+        for (final qa in _writers.keys.toList()) {
+          if (!valid.contains(qa)) { _writers.remove(qa); _epochs[qa] = (_epochs[qa] ?? 0) + 1; }
+        }
+      }
     }
     _sessionChanged();
   }

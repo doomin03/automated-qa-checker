@@ -14,6 +14,8 @@ class _Device extends AndroidInspectorService {
   String devicesText =
       'List of devices attached\nserial1 device model:Fixture\n';
   String package = 'org.example.qa';
+  String activity = '.Main';
+  bool switchActivity = false;
   bool changed = false;
   @override
   Future<Uint8List> command(List<String> args, {int limit = 4194304}) async {
@@ -21,11 +23,12 @@ class _Device extends AndroidInspectorService {
     String data = '';
     if (args.first == 'devices') data = devicesText;
     if (args.contains('dumpsys')) {
-      data = '  mResumedActivity: ActivityRecord{12 u0 $package/.Main t1}';
+      data = '  mResumedActivity: ActivityRecord{12 u0 $package/$activity t1}';
     }
     if (args.contains('cat')) data = '<hierarchy><node package="org.example.qa" resource-id="org.example.qa:id/name" /><node package="org.example.qa" resource-id="repeat"/><node package="other" resource-id="repeat"/><node password="true" package="org.example.qa" resource-id="password"/></hierarchy>';
     if (args.contains('screencap')) {
       if (changed) package = 'org.other';
+      if (switchActivity) activity = '.Detail';
       return base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
       );
@@ -35,6 +38,10 @@ class _Device extends AndroidInspectorService {
 }
 
 void main() {
+  test('a same-package activity switch cannot pair old elements with a new screenshot', () async {
+    final device = _Device()..switchActivity = true;
+    await expectLater(device.inspect('serial1', device.package), throwsFormatException);
+  });
   test('native candidates are unique by strategy across all packages and exclude password nodes', () {
     const xml = '''<hierarchy>
       <node package="app" resource-id="same" content-desc="same" text="observed text"/>

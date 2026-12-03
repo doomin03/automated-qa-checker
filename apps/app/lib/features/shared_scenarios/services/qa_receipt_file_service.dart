@@ -57,6 +57,18 @@ class QaReceiptFileService {
     return receipt;
   }
 
+  Future<Set<String>> existingKeys() async {
+    final keys = <String>{};
+    if (!await _directory()) return keys;
+    final pattern = RegExp(r'^([a-f0-9]{32})-([a-f0-9]{32})\.json$');
+    await for (final entry in directory.list(followLinks: false)) {
+      final name = entry.path.split(Platform.pathSeparator).last;
+      final match = pattern.firstMatch(name);
+      if (match != null) keys.add('${match[1]}/${match[2]}');
+    }
+    return keys;
+  }
+
   Future<void> write(QaReceipt value) async {
     final checked = QaReceipt.fromJson(value.toJson());
     final name = _name(checked.projectId, checked.qaId);
