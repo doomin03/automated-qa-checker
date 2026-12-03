@@ -4,15 +4,16 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { root } from './contract-tools.mjs';
+import { fixtureRuntime } from '../../../apps/server/test/runtime-fixture.mjs';
 const dataDir = await mkdtemp(join(tmpdir(), 'qa-platform-sdk-'));
-const engine = resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs');
+const { engineCli: engine, engineManifest } = fixtureRuntime;
 const users = ['author', 'reviewer', 'viewer'].map(id => ({ id, token: `${id}-sdk-local-test-token-32-characters`, active: true }));
 const identities = { users, projects: [{ id: 'sdk-project', name: 'SDK integration' }], memberships: users.map(u => ({ userId: u.id, projectId: 'sdk-project', role: u.id === 'viewer' ? 'viewer' : 'qa_manager' })) };
 const xml = execFileSync(process.execPath, [engine, 'template', '--format', 'xml'], { encoding: 'utf8', windowsHide: true });
 const source = join(dataDir, 'source.xml'); await writeFile(source, xml);
 const plan = JSON.parse(execFileSync(process.execPath, [engine, 'plan', source, '--json'], { encoding: 'utf8', windowsHide: true }));
 const fixture = join(dataDir, 'fixture.json'); await writeFile(fixture, JSON.stringify({ xml, plan }));
-const server = spawn(process.execPath, ['apps/server/dist/src/main.js'], { cwd: root, env: { ...process.env, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '0', API_DOCS: 'false', QA_AUTH_MODE: 'test', QA_DATA_DIR: dataDir, QA_ENGINE_CLI: engine, QA_ENGINE_MANIFEST: resolve(root, 'apps/app/assets/engine-runtime.json'), QA_LOCAL_IDENTITIES_JSON: JSON.stringify(identities) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(process.execPath, ['apps/server/dist/src/main.js'], { cwd: root, env: { ...process.env, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '0', API_DOCS: 'false', QA_AUTH_MODE: 'test', QA_DATA_DIR: dataDir, QA_ENGINE_CLI: engine, QA_ENGINE_MANIFEST: engineManifest, QA_LOCAL_IDENTITIES_JSON: JSON.stringify(identities) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 server.stderr.pipe(process.stderr);
 let timer;
 try {

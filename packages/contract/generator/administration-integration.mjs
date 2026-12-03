@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './contract-tools.mjs';
+import { fixtureRuntime } from '../../../apps/server/test/runtime-fixture.mjs';
 import { AdministrationApi, Configuration } from '../../api-client/dist/index.js';
 
 const token = randomBytes(32).toString('base64url');
@@ -16,7 +17,7 @@ const identities = { users: [{ id: 'admin', token, active: true }], projects: [{
 const entry = pathToFileURL(resolve(root, 'apps/server/dist/src/main.js')).href;
 const server = spawn(process.execPath, ['--input-type=module', '-e', `import {bootstrap} from ${JSON.stringify(entry)}; await bootstrap();`], {
   cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '0', API_DOCS: 'false', QA_AUTH_MODE: 'test', QA_IDENTITY_STORAGE: 'managed', QA_DATA_DIR: dataDir, QA_ENGINE_CLI: resolve(root, '.local/engine/node_modules/automated-qa-engine/packages/cli/aqa.mjs'), QA_ENGINE_MANIFEST: resolve(root, 'apps/app/assets/engine-runtime.json'), QA_LOCAL_IDENTITIES_JSON: JSON.stringify(identities) },
+  env: { ...process.env, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '0', API_DOCS: 'false', QA_AUTH_MODE: 'test', QA_IDENTITY_STORAGE: 'managed', QA_DATA_DIR: dataDir, QA_ENGINE_CLI: fixtureRuntime.engineCli, QA_ENGINE_MANIFEST: fixtureRuntime.engineManifest, QA_LOCAL_IDENTITIES_JSON: JSON.stringify(identities) },
 });
 // Never print authentication-bearing child diagnostics. Count bounded startup output only.
 let stderrBytes = 0, timer;
@@ -39,7 +40,7 @@ try {
   assert.equal(disabled.displayName, '보존'); assert.equal(disabled.active, false);
   assert.equal((await api.removeManagedMembership({ projectId: 'sdk', userId: created.userId, membershipRevision: disabled.membershipRevision })).role, null);
   console.log('TypeScript generated API: real Nest create/clear/name/active-only/remove PASS');
-  const dart = spawn(resolve(root, '../.tools/flutter-3.47.5/bin/cache/dart-sdk/bin/dart.exe'), ['run', 'tool/administration_models.dart'], { cwd: resolve(root, 'packages/api_client_dart'), env: { ...process.env, QA_TEST_ORIGIN: origin, QA_TEST_ADMIN_TOKEN: token }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const dart = spawn(process.env.QA_DART ?? resolve(root, '../.tools/flutter-3.47.5/bin/cache/dart-sdk/bin/dart.exe'), ['run', 'tool/administration_models.dart'], { cwd: resolve(root, 'packages/api_client_dart'), env: { ...process.env, QA_TEST_ORIGIN: origin, QA_TEST_ADMIN_TOKEN: token }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', errorBytes = 0;
   dart.stdout.on('data', bytes => { if (output.length < 8192) output += bytes.toString(); });
   dart.stderr.on('data', bytes => { errorBytes += bytes.length; });
