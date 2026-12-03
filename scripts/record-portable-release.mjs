@@ -47,7 +47,8 @@ for(const [name,dir] of [['source','apps/app/lib'],['sdk-source','packages/api_c
  for(const [path,sha] of Object.entries(sourceFiles))frozen[`${dir}/${path}`]=sha;
 }
 const configuration={};
-for(const file of ['pubspec.yaml','pubspec.lock','engine-runtime-pin.json','assets/desktop-engine-runtime.json','assets/desktop-engine-contract.json','assets/desktop-installation.json','assets/desktop-authoring-contract.json','assets/desktop-portable-runtime.json','windows/flutter/generated_plugin_registrant.cc','windows/flutter/generated_plugin_registrant.h','windows/flutter/generated_plugins.cmake','windows/CMakeLists.txt'])configuration[file]=await hash(resolve(root,'apps/app',file));
+for(const file of ['pubspec.yaml','pubspec.lock','engine-runtime-pin.json','assets/desktop-engine-runtime.json','assets/desktop-engine-contract.json','assets/desktop-authoring-contract.json','assets/desktop-portable-runtime.json','windows/flutter/generated_plugin_registrant.cc','windows/flutter/generated_plugin_registrant.h','windows/flutter/generated_plugins.cmake','windows/CMakeLists.txt'])configuration[file]=await hash(resolve(root,'apps/app',file));
+configuration['assets/desktop-installation.json']=files['data/flutter_assets/assets/desktop-installation.json'];
 await writeFile(join(output,'configuration-manifest.json'),JSON.stringify({directory:resolve(root,'apps/app'),files:configuration,sdkConfiguration:{'pubspec.yaml':await hash(resolve(root,'packages/api_client_dart/pubspec.yaml')),'pubspec.lock':await hash(resolve(root,'packages/api_client_dart/pubspec.lock'))}},null,2)+'\n');
 for(const [path,sha] of Object.entries(configuration))frozen[`apps/app/${path}`]=sha;
 for(const path of ['packages/api_client_dart/pubspec.yaml','packages/api_client_dart/pubspec.lock'])frozen[path]=await hash(resolve(root,path));
