@@ -1,0 +1,43 @@
+/* 실행 요약(상태 배지 + 단계 띠)과 블루프린트 캔버스 — 목업 bp.css·bp-nodes.css와 같은 시각 언어 */
+.summary { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 16px 0 0; padding: 14px 18px;
+  background: var(--surface-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.summary span { color: var(--text-secondary); font-size: 13px; }
+.summary [data-testid="run-outcome"] { font: 12px var(--font-mono); color: var(--text-tertiary); font-weight: 400; }
+.st { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  border: 1px solid transparent; white-space: nowrap; }
+.summary .st { color: inherit; }
+.st[data-s="pass"] { color: var(--pass); background: var(--pass-soft); } .st[data-s="pass"]::before { content: "✓"; }
+.st[data-s="fail"] { color: var(--fail); background: var(--fail-soft); border-color: var(--fail); } .st[data-s="fail"]::before { content: "✕"; }
+.st[data-s="infra"] { color: var(--infra); background: var(--infra-soft); } .st[data-s="infra"]::before { content: "▲"; }
+.st[data-s="running"] { color: var(--accent); background: var(--accent-soft); } .st[data-s="running"]::before { content: "◐"; }
+.st[data-s="unrun"] { color: var(--unrun); border: 1px dashed var(--unrun); } .st[data-s="unrun"]::before { content: "○"; }
+.st[data-s="cancelled"] { color: var(--unrun); background: var(--unrun-soft); } .st[data-s="cancelled"]::before { content: "⊘"; }
+.strip { display: inline-flex; gap: 2px; align-items: center; }
+.strip i { width: 12px; height: 8px; border-radius: 2px; background: var(--unrun-soft); border: 1px dashed var(--unrun); }
+.strip i[data-s="pass"] { background: var(--pass); border: 0; }
+.strip i[data-s="fail"] { background: var(--fail); border: 0; height: 12px; }
+.strip i[data-s="infra"] { background: var(--infra); border: 0; }
+.strip i[data-s="running"] { background: var(--accent); border: 0; }
+.strip i[data-s="cancelled"] { background: var(--unrun); border: 0; }
+
+.graph-scroll { overflow: auto; margin-top: 16px; border-radius: var(--radius-lg); background-color: var(--bp-bg);
+  background-image: linear-gradient(var(--bp-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bp-grid) 1px, transparent 1px);
+  background-size: 24px 24px; padding: 28px; }
+.graph { position: relative; }
+.graph svg { position: absolute; inset: 0; overflow: visible; }
+.graph svg path { stroke: #9A978F; stroke-width: 1.6; }
+.graph svg marker path { fill: #9A978F; stroke: none; }
+.graph svg text { fill: var(--bp-muted); font: 11px var(--font-mono); }
+.node { position: absolute; width: 160px; min-height: 78px; height: auto; display: grid; align-content: start; justify-content: stretch; justify-items: stretch; gap: 2px; padding: 0 0 10px;
+  text-align: left; border: 1px solid var(--bp-line); border-radius: 10px; background: var(--bp-node); color: var(--bp-text); box-shadow: 0 4px 14px rgb(0 0 0 / .35); overflow: hidden; }
+.node:hover { background: #31333A; border-color: #4A4D55; }
+.node strong { display: block; padding: 7px 12px; background: #3A3D45; font-size: 13px; font-weight: 650; }
+.node span { padding: 4px 12px 0; font: 12px var(--font-mono); color: var(--bp-muted); }
+.node small { padding: 0 12px; font-size: 12px; color: var(--bp-muted); }
+.node.running strong { background: #2F4BC0; } .node.passed strong { background: #1E6B45; }
+.node.failed strong, .node.infra_error strong { background: #9E2D25; }
+.node.failed, .node.infra_error { border: 2px solid #EE6E62; } .node.failed small { color: #F3A39B; }
+.node.passed small { color: #8FD9AE; } .node.running small { color: #A9B8F6; }
+.node.unrun { border-style: dashed; opacity: .7; }
+.node.selected { outline: 2px solid var(--bp-select); outline-offset: 2px; }
+.events { max-height: 240px; overflow: auto; font: 12px/1.7 var(--font-mono); color: var(--text-secondary); }

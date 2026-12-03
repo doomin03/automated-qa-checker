@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../view_models/desktop_workspace_view_model.dart';
 import '../view_models/canvas_layout_view_model.dart';
+import '../../../core/widgets/qa_brand.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
 
 class BlueprintWorkspace extends StatefulWidget {
@@ -25,6 +26,7 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
   final Map<String, Offset> _drag = {};
   bool _properties = true, _runSnapshot = false;
   String? _fitIdentity;
+  String? _shownFailure;
   @override
   void dispose() {
     _transform.dispose();
@@ -83,17 +85,45 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
       }
     }
     final readonly = _runSnapshot || run.running;
+    final currentRun =
+        matches &&
+        run.result?['runId'] != null &&
+        run.result?['runId'] == desktop.workspace.qa?.lastRun?.runId;
+    if (currentRun && _shownFailure != run.result!['runId']) {
+      _shownFailure = run.result!['runId'] as String;
+      final failure = states.entries
+          .where((entry) => entry.value == 'failed')
+          .firstOrNull;
+      if (failure != null) {
+        final id = desktop.workspace.qaId, runId = _shownFailure;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              desktop.workspace.qaId == id &&
+              run.result?['runId'] == runId) {
+            desktop.selectNode(failure.key);
+          }
+        });
+      }
+    }
+    final check = currentRun
+        ? run.checks.where((c) => c['nodeId'] == selected?['id']).firstOrNull
+        : null;
+    final theme = Theme.of(context), colors = theme.colorScheme;
     return Theme(
-      data: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xff181c22),
-        visualDensity: VisualDensity.compact,
-      ),
+      data: theme,
       child: Builder(
         builder: (context) => LayoutBuilder(
           builder: (context, bounds) => Column(
             children: [
-              SizedBox(
+              Container(
+                width: double.infinity,
                 height: workbenchLineHeight(context, 36),
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border(
+                    bottom: BorderSide(color: colors.outlineVariant),
+                  ),
+                ),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -133,6 +163,59 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                           onPressed: () =>
                               setState(() => _runSnapshot = !_runSnapshot),
                           child: Text(_runSnapshot ? '편집 보기' : '실행 snapshot'),
+                        ),
+                      if (check != null)
+                        TextButton.icon(
+                          icon: const Icon(Icons.compare_outlined, size: 16),
+                          label: const Text('단계 비교 보기'),
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: Text(
+                                '${check['nodeId']} · ${check['verdict']}',
+                              ),
+                              content: SizedBox(
+                                width: 580,
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(check['reason'].toString()),
+                                      SelectableText(
+                                        '기대값 ${jsonEncode(check['expected'])}\n관측값 ${jsonEncode(check['actual'])}\n허용치 ${jsonEncode(check['tolerance'])}',
+                                      ),
+                                      for (final ref
+                                          in check['artifactRefs'] as List) ...[
+                                        Text('${ref['role']} · ${ref['path']}'),
+                                        if (run.images
+                                                .where(
+                                                  (i) => i.path == ref['path'],
+                                                )
+                                                .firstOrNull
+                                            case final image?)
+                                          Image.memory(
+                                            image.bytes,
+                                            fit: BoxFit.contain,
+                                          )
+                                        else
+                                          const Text('검증된 이미지가 없습니다.'),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(
+                                    context,
+                                    rootNavigator: true,
+                                  ).pop(),
+                                  child: const Text('닫기'),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       TextButton(
                         onPressed: () async {
@@ -185,12 +268,15 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                 ),
               Expanded(
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
                       child: ClipRect(
                         key: _viewport,
                         child: ColoredBox(
-                          color: const Color(0xff161a20),
+                          color: b == null
+                              ? theme.scaffoldBackgroundColor
+                              : Bp.canvas,
                           child: b == null
                               ? Center(
                                   child: Column(
@@ -243,21 +329,33 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                               width: 200,
                                               height: 112,
                                               decoration: BoxDecoration(
-                                                color: const Color(0xff262d37),
+                                                color: Bp.node,
                                                 borderRadius:
-                                                    BorderRadius.circular(5),
+                                                    BorderRadius.circular(11),
                                                 border: Border.all(
                                                   color:
                                                       desktop.selectedNode ==
                                                           node['id']
-                                                      ? const Color(0xff70b7ff)
-                                                      : const Color(0xff536171),
+                                                      ? Bp.select
+                                                      : states[node['id']] ==
+                                                            'failed'
+                                                      ? Bp.fail
+                                                      : Bp.nodeEdge,
                                                   width:
                                                       desktop.selectedNode ==
-                                                          node['id']
+                                                              node['id'] ||
+                                                          states[node['id']] ==
+                                                              'failed'
                                                       ? 2
                                                       : 1,
                                                 ),
+                                                boxShadow: const [
+                                                  BoxShadow(
+                                                    color: Color(0x73000000),
+                                                    blurRadius: 24,
+                                                    offset: Offset(0, 10),
+                                                  ),
+                                                ],
                                               ),
                                               child: Column(
                                                 children: [
@@ -314,25 +412,12 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                             vertical: 6,
                                                           ),
                                                       decoration: BoxDecoration(
-                                                        color:
-                                                            node['type'] ==
-                                                                'branch'
-                                                            ? const Color(
-                                                                0xff775c31,
-                                                              )
-                                                            : node['type'] ==
-                                                                  'assertion'
-                                                            ? const Color(
-                                                                0xff405774,
-                                                              )
-                                                            : const Color(
-                                                                0xff384c61,
-                                                              ),
+                                                        color: Bp.head(node),
                                                         borderRadius:
                                                             const BorderRadius.vertical(
                                                               top:
                                                                   Radius.circular(
-                                                                    4,
+                                                                    10,
                                                                   ),
                                                             ),
                                                       ),
@@ -341,6 +426,8 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                         overflow: TextOverflow
                                                             .ellipsis,
                                                         style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 13,
                                                           fontWeight:
                                                               FontWeight.w600,
                                                         ),
@@ -393,10 +480,8 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                                     size: 12,
                                                                     color:
                                                                         c.isEmpty
-                                                                        ? Colors
-                                                                              .white70
-                                                                        : Colors
-                                                                              .lightBlue,
+                                                                        ? Bp.muted
+                                                                        : Bp.wire,
                                                                   ),
                                                                 ),
                                                           ),
@@ -416,6 +501,10 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                               children: [
                                                                 Text(
                                                                   '${node['action'] ?? node['condition']?['variable'] ?? node['type']}',
+                                                                  style: const TextStyle(
+                                                                    color:
+                                                                        Bp.text,
+                                                                  ),
                                                                   maxLines: 1,
                                                                   overflow:
                                                                       TextOverflow
@@ -431,18 +520,13 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                                     fontSize:
                                                                         11,
                                                                     color:
-                                                                        states[node['id']] ==
-                                                                            'passed'
-                                                                        ? Colors
-                                                                              .lightGreen
+                                                                        states[node['id']] == 'passed'
+                                                                        ? Bp.pass
                                                                         : states[node['id']] == 'failed'
-                                                                        ? Colors
-                                                                              .redAccent
+                                                                        ? Bp.fail
                                                                         : states[node['id']] == 'running'
-                                                                        ? Colors
-                                                                              .amber
-                                                                        : Colors
-                                                                              .white54,
+                                                                        ? Bp.running
+                                                                        : Bp.muted,
                                                                   ),
                                                                 ),
                                                               ],
@@ -477,8 +561,8 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                                     Icons
                                                                         .circle,
                                                                     size: 14,
-                                                                    color: Colors
-                                                                        .lightBlue,
+                                                                    color:
+                                                                        Bp.wire,
                                                                   ),
                                                                   onDragStarted: () => setState(() {
                                                                     _wireFrom =
@@ -538,7 +622,7 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                                           size:
                                                                               12,
                                                                           color:
-                                                                              Colors.lightBlue,
+                                                                              Bp.wire,
                                                                         ),
                                                                       ],
                                                                     ),
@@ -564,7 +648,10 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                       SizedBox(
                         width: 270,
                         child: Material(
-                          color: const Color(0xff20252c),
+                          color: colors.surface,
+                          shape: Border(
+                            left: BorderSide(color: colors.outlineVariant),
+                          ),
                           child: selected == null
                               ? SingleChildScrollView(
                                   child: Padding(
@@ -692,15 +779,7 @@ class _BlueprintPainter extends CustomPainter {
   final Offset? pointer;
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = const Color(0xff252b33)
-      ..strokeWidth = .7;
-    for (double x = 0; x < size.width; x += 32) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (double y = 0; y < size.height; y += 32) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
+    const BpGrid().paint(canvas, size);
     void wire(String id, String? tag, Offset end) {
       final start = positions[id];
       if (start == null) return;
@@ -710,9 +789,9 @@ class _BlueprintPainter extends CustomPainter {
       final pen = Paint()
         ..color = tag == 'false'
             ? const Color(0xffc78e64)
-            : const Color(0xff6f9fbe)
+            : Bp.wire.withValues(alpha: .8)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2;
+        ..strokeWidth = 2.25;
       canvas.drawPath(
         Path()
           ..moveTo(a.dx, a.dy)

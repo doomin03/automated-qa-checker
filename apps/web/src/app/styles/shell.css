@@ -1,0 +1,37 @@
+/* 상단 바(로고 아이콘 + 탭 + 테마), 페이지 머리, 패널 — 목업 parts.css와 같은 크기 */
+.topbar { position: sticky; top: 0; z-index: 10; height: 52px; display: flex; align-items: center; gap: 20px; padding: 0 20px;
+  background: var(--surface-panel); border-bottom: 1px solid var(--border); }
+.brand { display: inline-flex; align-items: center; color: var(--primary); border-radius: var(--radius); }
+.brand svg { width: 26px; height: 26px; display: block; }
+.tabs { display: flex; gap: 4px; }
+.tabs a { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 999px; color: var(--text-secondary);
+  text-decoration: none; font-weight: 500; transition: background-color var(--ease), color var(--ease); }
+.tabs a:hover { background: var(--surface-hover); color: var(--text-primary); }
+.tabs a[aria-current="page"] { background: var(--surface-sunken); color: var(--text-primary); font-weight: 650; }
+.topbar .spacer { flex: 1; }
+button.icon-only { width: 34px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-secondary); }
+button.icon-only:hover { background: var(--surface-hover); color: var(--text-primary); }
+.ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+main { max-width: 1480px; margin: 0 auto; padding: 28px 32px 64px; }
+.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+.page-head p { color: var(--text-secondary); margin: 6px 0 0; max-width: 760px; }
+.page-head .spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--surface-sunken);
+  color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+main > section, .columns > section, .panel { background: var(--surface-panel); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm); padding: 20px 22px; margin-top: 16px; }
+main > section section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.columns > section { margin-top: 16px; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.toolbar input[type=range] { flex: 1; min-width: 220px; }
+[role="status"] { color: var(--text-secondary); font-size: 13px; }
+main > [role="status"] { background: var(--accent-soft); color: var(--text-primary); border-radius: var(--radius); padding: 10px 14px; margin: 12px 0; }
+.error, [role="alert"] { border: 1px solid var(--fail); background: var(--fail-soft); color: var(--fail); border-radius: var(--radius); padding: 10px 14px; }
+.steps { counter-reset: s; list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.steps li { counter-increment: s; background: var(--surface-sunken); border-radius: var(--radius); padding: 12px 14px; margin: 0; }
+.steps li::before { content: counter(s, decimal-leading-zero); display: block; font: 600 12px var(--font-mono); color: var(--text-tertiary); margin-bottom: 4px; }
+@media (max-width: 900px) { .columns { grid-template-columns: 1fr; } .steps { grid-template-columns: 1fr 1fr; } main { padding: 20px 16px 48px; } }
+main > section.toolbar { background: none; border: 0; box-shadow: none; padding: 0; margin: 16px 0 0; }
+.columns textarea { height: 420px; }

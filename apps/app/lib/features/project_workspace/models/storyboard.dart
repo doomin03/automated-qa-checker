@@ -70,20 +70,23 @@ class StoryState {
     this.state,
     this.transition,
     this.options,
-    this.choice,
-  );
+    this.choice, [
+    this.nextScreen,
+  ]);
   final String screen, state, transition;
   final List<StoryOption> options;
   final int? choice;
+  final String? nextScreen;
   String get key => storyDigest([screen, state]);
   StoryState select(int? index) =>
-      StoryState(screen, state, transition, options, index);
+      StoryState(screen, state, transition, options, index, nextScreen);
   Map<String, dynamic> toJson() => {
     'screen': screen,
     'state': state,
     'transition': transition,
     'options': options.map((v) => v.toJson()).toList(),
     'choice': choice,
+    if (nextScreen != null) 'nextScreen': nextScreen,
   };
 }
 
@@ -125,12 +128,44 @@ class Storyboard {
         _string(row['transition'], 2048),
         List.unmodifiable(options),
         choice,
+        row['nextScreen'] == null ? null : _string(row['nextScreen'], 192),
       );
       if (!seen.add(state.key)) throw const FormatException('중복 화면 상태입니다.');
       states.add(state);
     }
+    final screens = states.map((state) => state.screen).toSet();
+    if (states.any(
+      (state) =>
+          state.nextScreen != null && !screens.contains(state.nextScreen),
+    )) {
+      throw const FormatException('이어지는 화면이 스토리보드에 없습니다.');
+    }
     return Storyboard._(List.unmodifiable(sources), List.unmodifiable(states));
   }
+  Storyboard connect(String stateKey, String? destination) {
+    if (!states.any((s) => s.key == stateKey) ||
+        (destination != null && !states.any((s) => s.screen == destination))) {
+      throw const FormatException('연결할 화면과 상태를 확인하세요.');
+    }
+    return Storyboard._(
+      sources,
+      List.unmodifiable(
+        states.map(
+          (s) => s.key == stateKey
+              ? StoryState(
+                  s.screen,
+                  s.state,
+                  s.transition,
+                  s.options,
+                  s.choice,
+                  destination,
+                )
+              : s,
+        ),
+      ),
+    );
+  }
+
   Storyboard review(String key, int? choice) {
     final state = states.firstWhere((s) => s.key == key);
     if (choice != null && (choice < 0 || choice >= state.options.length)) {

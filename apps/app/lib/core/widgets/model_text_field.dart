@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'field_caption.dart';
+
 /// The model owns text; this widget owns selection, composing and controller.
 class ModelTextField extends StatefulWidget {
   const ModelTextField({
@@ -7,6 +9,7 @@ class ModelTextField extends StatefulWidget {
     required this.onChanged,
     this.enabled = true,
     this.decoration,
+    this.caption,
     this.expands = false,
     super.key,
   });
@@ -14,6 +17,7 @@ class ModelTextField extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final bool enabled, expands;
   final InputDecoration? decoration;
+  final String? caption;
   @override
   State<ModelTextField> createState() => _ModelTextFieldState();
 }
@@ -37,18 +41,24 @@ class _ModelTextFieldState extends State<ModelTextField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: _controller,
-    enabled: widget.enabled,
-    onChanged: widget.onChanged,
-    decoration: widget.decoration,
-    expands: widget.expands,
-    minLines: widget.expands ? null : 1,
-    maxLines: widget.expands ? null : 1,
-    autocorrect: false,
-    enableSuggestions: false,
-    textAlignVertical: TextAlignVertical.top,
-  );
+  Widget build(BuildContext context) {
+    final field = TextField(
+      controller: _controller,
+      enabled: widget.enabled,
+      onChanged: widget.onChanged,
+      decoration: widget.decoration ?? const InputDecoration(),
+      expands: widget.expands,
+      minLines: widget.expands ? null : 1,
+      maxLines: widget.expands ? null : 1,
+      autocorrect: false,
+      enableSuggestions: false,
+      textAlignVertical: TextAlignVertical.top,
+    );
+    return widget.caption == null
+        ? field
+        : FieldCaption(widget.caption!, child: field);
+  }
+
   @override
   void dispose() {
     _controller.dispose();

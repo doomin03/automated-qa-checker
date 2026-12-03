@@ -18,6 +18,24 @@ class StoryboardAuthoring {
     '${desktop.workspace.repository.directory}/sessions/${storyDigest(projectId)}',
   );
   Storyboard? get board => desktop.workspace.project?.storyboard;
+  Future<void> connect(
+    StoryState state,
+    String? destination,
+    bool Function() active,
+  ) => _save(
+    board!.connect(state.key, destination),
+    desktop.workspace.workspace.revision,
+    active,
+  );
+
+  Future<List<dynamic>> references(QaDocument document) async {
+    final prepared = await desktop.ai.engine.validate(
+      desktop.work.settings.execution,
+      document.source,
+    );
+    return List.of(prepared.plan['blueprint']['references'] ?? const []);
+  }
+
   Future<void> _save(
     Storyboard value,
     int revision,

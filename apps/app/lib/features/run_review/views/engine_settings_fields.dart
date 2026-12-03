@@ -25,22 +25,14 @@ class EngineSettingsFields extends StatelessWidget {
                 enabled: enabled,
                 onChanged: (v) =>
                     vm.update(vm.value.copyWith(referenceRoot: v)),
-                decoration: const InputDecoration(
-                  isDense: false,
-                  contentPadding: EdgeInsets.fromLTRB(12, 18, 12, 14),
-                  labelText: '기준 PNG/폰트 폴더 절대 경로 (선택)',
-                ),
+                caption: '기준 PNG/폰트 폴더 절대 경로 (선택)',
               ),
               ModelTextField(
                 key: const Key('engine-appium-config'),
                 value: settings.appiumConfig,
                 enabled: enabled,
                 onChanged: (v) => vm.update(vm.value.copyWith(appiumConfig: v)),
-                decoration: const InputDecoration(
-                  isDense: false,
-                  contentPadding: EdgeInsets.fromLTRB(12, 18, 12, 14),
-                  labelText: 'Appium 설정 JSON 절대 경로 (모바일 실행)',
-                ),
+                caption: 'Appium 설정 JSON 절대 경로 (모바일 실행)',
               ),
             ]
           : [
@@ -62,33 +54,21 @@ class EngineSettingsFields extends StatelessWidget {
                 value: settings.nodePath,
                 enabled: enabled,
                 onChanged: (v) => vm.update(vm.value.copyWith(nodePath: v)),
-                decoration: const InputDecoration(
-                  isDense: false,
-                  contentPadding: EdgeInsets.fromLTRB(12, 18, 12, 14),
-                  labelText: 'Node 실행 파일 절대 경로',
-                ),
+                caption: 'Node 실행 파일 절대 경로',
               ),
               ModelTextField(
                 key: const Key('engine-cli'),
                 value: settings.cliPath,
                 enabled: enabled,
                 onChanged: (v) => vm.update(vm.value.copyWith(cliPath: v)),
-                decoration: const InputDecoration(
-                  isDense: false,
-                  contentPadding: EdgeInsets.fromLTRB(12, 18, 12, 14),
-                  labelText: '설치된 aqa.mjs 절대 경로',
-                ),
+                caption: '설치된 aqa.mjs 절대 경로',
               ),
               ModelTextField(
                 key: const Key('engine-report'),
                 value: settings.reportRoot,
                 enabled: enabled,
                 onChanged: (v) => vm.update(vm.value.copyWith(reportRoot: v)),
-                decoration: const InputDecoration(
-                  isDense: false,
-                  contentPadding: EdgeInsets.fromLTRB(12, 18, 12, 14),
-                  labelText: '실행 결과 폴더 절대 경로',
-                ),
+                caption: '실행 결과 폴더 절대 경로',
               ),
             ],
     );

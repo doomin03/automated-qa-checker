@@ -34,6 +34,14 @@
 
 ## 배포 판단과 남은 인수
 
+### 2026-11-27 Flutter 스토리보드 구현
+
+프로젝트 홈에서 스토리보드를 열면 화면별 상태, 전환 목적지, 기획·디자인 근거, 연결된 QA를 조회할 수 있다. 상태에서 QA 블록 편집기를 열고 다시 돌아오면 같은 상태가 선택된다. 디자인 탭은 저장한 QA의 이미지 비교 범위·허용치와 수치 기준을 읽는다. 기준 PNG는 해시가 일치할 때 원본 크기와 함께 표시한다.
+
+Flutter 3.47.8에서 Windows 정적 분석과 WSL 관련 테스트 7개 파일 16건을 통과했다. 위젯 테스트로 1440×900과 640×720에서 탐색하고, PNG 파일을 변경해 불일치 안내도 확인했다. 아래 이미지는 예제 프로젝트를 실제 Flutter 위젯으로 렌더링한 캡처다. Windows 전용 디자인 실행 테스트는 C++ 컴파일러가 없어 네이티브 자산 빌드 단계에서 중단됐다.
+
+[화면 그래프](images/storyboard-ux-v2/storyboard.png) · [디자인 기준](images/storyboard-ux-v2/design.png) · [QA 블록 편집기](images/storyboard-ux-v2/qa-blocks.png) · [동선 회귀 테스트](../../apps/app/test/storyboard_workspace_test.dart)
+
 | 항목 | 완료 조건 |
 |---|---|
 | 사내 자료와 Windows Desktop | 실제 Git 기획+목업, Git 기획+Figma 내보내기 표본으로 Windows 앱에서 생성·보류·재열기·실행을 확인한다. 이 PC에는 Windows 네이티브 빌드용 Visual Studio C++ 도구가 없다. |

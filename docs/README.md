@@ -1,5 +1,7 @@
 # 문서 안내
 
+- [Checker 앱 사용법 · 스토리보드에서 디자인 QA 실행까지](checker-app-usage.md)
+
 - [전체 제품 관계도·기획·화면설계·목업](../design/mockups/product-planning/index.html)
 - [통합 기획 목업 사용·검증](../design/mockups/product-planning/README.md)
 

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/widgets/qa_brand.dart';
+
 import '../view_models/desktop_workspace_view_model.dart';
 import '../view_models/terminal_workbench_view_model.dart';
 import 'terminal_dock.dart';
@@ -20,10 +22,13 @@ import '../../../features/run_review/views/run_results.dart';
 import '../../../features/run_review/views/engine_settings_fields.dart';
 import 'run_panel.dart';
 import 'project_home.dart';
+import 'storyboard_workspace.dart';
+import '../view_models/storyboard_authoring.dart';
 import '../view_models/project_home_view_model.dart';
 
 class DesktopWorkspaceView extends StatefulWidget {
-  const DesktopWorkspaceView({super.key});
+  const DesktopWorkspaceView({this.onToggleTheme, super.key});
+  final VoidCallback? onToggleTheme;
   @override
   State<DesktopWorkspaceView> createState() => _DesktopWorkspaceViewState();
 }
@@ -263,6 +268,43 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     if (mounted) setState(() => _compiledPreview = false);
   }
 
+  Future<void> _openStoryboard() async {
+    final vm = context.read<DesktopWorkspaceViewModel>();
+    final project = vm.workspace.project;
+    if (project == null || !await _leave() || !mounted) return;
+    final initial = vm.workspace.qa?.storyboardStateKey;
+    if (vm.workspace.qa != null) vm.select(project.id, null);
+    final id = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StoryboardWorkspace(
+          authoring: StoryboardAuthoring(vm),
+          initialStateKey: initial,
+          onToggleTheme: widget.onToggleTheme,
+        ),
+      ),
+    );
+    if (!mounted || id == null || vm.workspace.projectId != project.id) return;
+    vm.select(project.id, id);
+    setState(() {
+      _compiledPreview = false;
+      _flow = true;
+    });
+    final blocks = context.read<XmlBlockWorkbenchViewModel>();
+    await blocks.loadingDocument;
+    if (!mounted ||
+        blocks.enabled ||
+        vm.workspace.projectId != project.id ||
+        vm.workspace.qaId != id) {
+      return;
+    }
+    // Populate the block editor from the new document's own validated snapshot.
+    await vm.work.validate();
+    if (mounted && vm.workspace.qaId == id && vm.work.canUsePlan) {
+      vm.work.loadPlanIntoFlow();
+    }
+  }
+
   Future<void> _settings() => showDialog<void>(
     context: context,
     builder: (context) => Consumer<DesktopWorkspaceViewModel>(
@@ -286,9 +328,15 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
                 children: [
-                  const Text('설치된 CLI의 기존 로그인을 사용합니다. 앱은 API 키를 저장하지 않습니다.'),
+                  Text(
+                    'AI 작성 도구',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const Text('PC에 설치된 CLI의 기존 로그인을 사용합니다.'),
                   DropdownButton<String>(
+                    isExpanded: true,
                     value: vm.ai.settings.provider,
                     items: const [
                       DropdownMenuItem(
@@ -318,18 +366,16 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       ),
                     ),
                     enabled: !vm.busy,
-                    decoration: const InputDecoration(
-                      labelText: 'AI CLI 실행 파일 절대 경로',
-                    ),
+                    caption: 'AI CLI 실행 파일 절대 경로',
                   ),
                   TextButton(
                     onPressed: vm.busy ? null : vm.ai.diagnose,
                     child: const Text('CLI 설치·로그인 진단'),
                   ),
-                  Text(vm.ai.diagnosis),
+                  if (vm.ai.diagnosis.isNotEmpty) Text(vm.ai.diagnosis),
                   if (vm.ai.error != null) Text(vm.ai.error!),
                   const Divider(),
-                  const Text('앱 전용 Engine · 기본 경로는 설치 receipt에서 설정됩니다.'),
+                  Text('실행 엔진', style: Theme.of(context).textTheme.titleMedium),
                   EngineSettingsFields(enabled: !vm.busy),
                   EngineSettingsFields(enabled: !vm.busy, advanced: true),
                   const Text(
@@ -561,18 +607,24 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
           builder: (context, bounds) => Column(
             children: [
               Container(
-                height: workbenchLineHeight(context),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                height: workbenchLineHeight(context, 52),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                color: Theme.of(context).colorScheme.surface,
                 child: Row(
                   children: [
-                    const Text(
-                      'QA',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
+                    Semantics(
+                      button: true,
+                      label: 'QA Checker 홈',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: home.busy ? null : () => _select(null, null),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: QaLogo(),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 10),
                     PopupMenuButton<String>(
                       tooltip: '파일',
                       onSelected: (value) {
@@ -675,21 +727,21 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                         child: Text('보기'),
                       ),
                     ),
-                    const VerticalDivider(),
-                    TextButton(
+                    const SizedBox(width: 12),
+                    QaTab(
+                      label: '홈',
+                      icon: Icons.format_list_bulleted,
+                      selected: ws.qa == null,
                       onPressed: home.busy ? null : () => _select(null, null),
-                      child: const Text('홈'),
                     ),
                     if (ws.project != null && !compact)
-                      TextButton(
-                        onPressed: () => _select(ws.projectId, null),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 240),
-                          child: Text(
-                            ws.project!.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 260),
+                        child: QaTab(
+                          label: ws.project!.name,
+                          icon: Icons.layers_outlined,
+                          selected: ws.qa != null,
+                          onPressed: () => _select(ws.projectId, null),
                         ),
                       ),
                     if (ws.qa != null)
@@ -705,6 +757,17 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       TextButton(
                         onPressed: _settings,
                         child: const Text('실행 환경 / 연결'),
+                      ),
+                    if (widget.onToggleTheme != null)
+                      IconButton(
+                        tooltip: '테마 전환',
+                        onPressed: widget.onToggleTheme,
+                        icon: Icon(
+                          Theme.of(context).brightness == Brightness.dark
+                              ? Icons.light_mode_outlined
+                              : Icons.dark_mode_outlined,
+                          size: 18,
+                        ),
                       ),
                     TextButton(
                       onPressed: () => _openNavigation(compact),
@@ -745,6 +808,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
               Expanded(
                 child: ws.qa == null
                     ? ProjectHome(
+                        onStoryboard: _openStoryboard,
                         onCreate: _create,
                         onOpen: _select,
                         onReceived: () {
@@ -800,19 +864,22 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       ),
               ),
               if (ws.qa != null)
-                TerminalDock(
-                  onDirectDocument: _directDocument,
-                  onOpenQa: (identity) async {
-                    final ids = identity.split('/');
-                    if (ids.length == 2) await _select(ids[0], ids[1]);
-                  },
-                  collapsed: _inlineResults,
-                  onOpen: () => setState(() => _results = false),
-                  maxHeight:
-                      (bounds.maxHeight -
-                              workbenchLineHeight(context) * 7 -
-                              180)
-                          .clamp(100, 260),
+                Theme(
+                  data: _darkDock,
+                  child: TerminalDock(
+                    onDirectDocument: _directDocument,
+                    onOpenQa: (identity) async {
+                      final ids = identity.split('/');
+                      if (ids.length == 2) await _select(ids[0], ids[1]);
+                    },
+                    collapsed: _inlineResults,
+                    onOpen: () => setState(() => _results = false),
+                    maxHeight:
+                        (bounds.maxHeight -
+                                workbenchLineHeight(context) * 7 -
+                                180)
+                            .clamp(100, 260),
+                  ),
                 ),
               Container(
                 height: workbenchLineHeight(context, 26),
@@ -1044,7 +1111,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
           Container(
             width: double.infinity,
             height: workbenchLineHeight(context),
-            color: const Color(0xff323232),
+            color: Theme.of(context).colorScheme.surface,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -1053,6 +1120,12 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     onPressed: vm.busy || blocks.busy ? null : _saveDocument,
                     child: const Text('저장'),
                   ),
+                  if (vm.workspace.qa?.storyboardStateKey != null)
+                    TextButton.icon(
+                      onPressed: vm.busy ? null : _openStoryboard,
+                      icon: const Icon(Icons.account_tree_outlined, size: 16),
+                      label: const Text('스토리보드'),
+                    ),
                   TextButton(
                     onPressed: vm.busy
                         ? null
@@ -1127,10 +1200,15 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             ),
           ),
           Container(
+            width: double.infinity,
             height: workbenchLineHeight(context),
-            decoration: const BoxDecoration(
-              color: Color(0xff292929),
-              border: Border(bottom: BorderSide(color: Color(0xff505050))),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              border: Border(
+                bottom: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
             ),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -1143,7 +1221,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     },
                     style: TextButton.styleFrom(
                       backgroundColor: _composition && !_compiledPreview
-                          ? const Color(0xff414141)
+                          ? Theme.of(context).colorScheme.surfaceContainer
                           : null,
                     ),
                     child: ConstrainedBox(
@@ -1159,7 +1237,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     onPressed: vm.busy || blocks.busy ? null : _directDocument,
                     style: TextButton.styleFrom(
                       backgroundColor: !_composition && _flow
-                          ? const Color(0xff414141)
+                          ? Theme.of(context).colorScheme.surfaceContainer
                           : null,
                     ),
                     child: const Text('직접 문서 / Flow'),
@@ -1177,7 +1255,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       backgroundColor:
                           (_composition && _compiledPreview) ||
                               (!_composition && !_flow)
-                          ? const Color(0xff414141)
+                          ? Theme.of(context).colorScheme.surfaceContainer
                           : null,
                     ),
                     child: Text(_composition ? '생성 XML' : 'XML 원문'),
@@ -1205,7 +1283,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 child: _composition
                     ? (_compiledPreview
                           ? Container(
-                              color: const Color(0xff1c1c1c),
+                              color: Theme.of(context).colorScheme.surface,
                               width: double.infinity,
                               child: SingleChildScrollView(
                                 padding: const EdgeInsets.all(16),
@@ -1219,9 +1297,12 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                                 ),
                               ),
                             )
-                          : XmlBlockStudio(
-                              importXml: _importBlock,
-                              save: _saveDocument,
+                          : Theme(
+                              data: _darkDock,
+                              child: XmlBlockStudio(
+                                importXml: _importBlock,
+                                save: _saveDocument,
+                              ),
                             ))
                     : _flow
                     ? const BlueprintWorkspace()
@@ -1536,3 +1617,11 @@ class _XmlSourceState extends State<_XmlSource> {
     ),
   );
 }
+
+// 터미널·블록 작업대는 테마와 관계없이 어둡게 두되 앱 글꼴(Pretendard)을 쓴다.
+final _darkDock = ThemeData(
+  brightness: Brightness.dark,
+  useMaterial3: false,
+  fontFamily: 'Pretendard',
+  fontFamilyFallback: const ['Malgun Gothic', 'Segoe UI'],
+);

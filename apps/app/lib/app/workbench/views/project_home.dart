@@ -5,8 +5,6 @@ import '../view_models/project_home_view_model.dart';
 import '../view_models/desktop_workspace_view_model.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import 'adaptive_workbench.dart';
-import 'storyboard_dialog.dart';
-import '../view_models/storyboard_authoring.dart';
 
 class ProjectHome extends StatelessWidget {
   const ProjectHome({
@@ -14,10 +12,12 @@ class ProjectHome extends StatelessWidget {
     required this.onCreate,
     required this.onOpen,
     required this.onReceived,
+    required this.onStoryboard,
   });
   final Future<void> Function(bool project) onCreate;
   final Future<void> Function(String? project, String? qa) onOpen;
   final VoidCallback onReceived;
+  final VoidCallback onStoryboard;
   @override
   Widget build(BuildContext context) {
     final home = context.watch<ProjectHomeViewModel>();
@@ -60,7 +60,7 @@ class ProjectHome extends StatelessWidget {
                         home.shared.connected
                             ? (home.localMode ? '로컬 테스트 서버' : '서버 연결됨')
                             : '서버 연결 안 됨',
-                        style: const TextStyle(color: Color(0xffbbbbbb)),
+                        style: const TextStyle(),
                       ),
                     const SizedBox(width: 10),
                     TextButton(
@@ -119,7 +119,7 @@ class ProjectHome extends StatelessWidget {
                     SizedBox(
                       width: 176,
                       child: Material(
-                        color: const Color(0xff292929),
+                        color: Theme.of(context).colorScheme.surface,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           child: ListView(
@@ -132,7 +132,7 @@ class ProjectHome extends StatelessWidget {
                                 ListTile(
                                   dense: true,
                                   selected: home.section == item.$1,
-                                  selectedTileColor: const Color(0xff414141),
+
                                   title: Text(item.$2),
                                   onTap: locked
                                       ? null
@@ -143,7 +143,9 @@ class ProjectHome extends StatelessWidget {
                                 child: Text(
                                   '로컬 문서는 서버 연결 없이 사용할 수 있습니다.',
                                   style: TextStyle(
-                                    color: Colors.grey.shade400,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -164,6 +166,7 @@ class ProjectHome extends StatelessWidget {
                             alignment: WrapAlignment.spaceBetween,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             spacing: 8,
+                            runSpacing: 8,
                             children: [
                               Text(
                                 {
@@ -174,40 +177,36 @@ class ProjectHome extends StatelessWidget {
                                   'received': '가져온 QA',
                                 }[home.section]!,
                                 style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              if (home.section == 'projects') ...[
-                                if (ws.project != null)
-                                  OutlinedButton(
-                                    onPressed: locked
-                                        ? null
-                                        : () => showDialog<void>(
-                                            context: context,
-                                            barrierDismissible: false,
-                                            builder: (_) => StoryboardDialog(
-                                              StoryboardAuthoring(desktop),
-                                            ),
-                                          ),
-                                    child: const Text('스토리보드'),
-                                  ),
-                                if (ws.project != null)
-                                  TextButton(
-                                    onPressed: locked
-                                        ? null
-                                        : () => onOpen(null, null),
-                                    child: const Text('모든 프로젝트'),
-                                  ),
-                                FilledButton(
-                                  onPressed: locked
-                                      ? null
-                                      : () => onCreate(ws.project == null),
-                                  child: Text(
-                                    ws.project == null ? '새 프로젝트' : '새 QA',
-                                  ),
+                              if (home.section == 'projects')
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    if (ws.project != null)
+                                      OutlinedButton(
+                                        onPressed: locked ? null : onStoryboard,
+                                        child: const Text('스토리보드'),
+                                      ),
+                                    if (ws.project != null)
+                                      TextButton(
+                                        onPressed: locked
+                                            ? null
+                                            : () => onOpen(null, null),
+                                        child: const Text('모든 프로젝트'),
+                                      ),
+                                    FilledButton(
+                                      onPressed: locked
+                                          ? null
+                                          : () => onCreate(ws.project == null),
+                                      child: Text(
+                                        ws.project == null ? '새 프로젝트' : '새 QA',
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
                             ],
                           ),
                           const SizedBox(height: 12),
@@ -228,11 +227,24 @@ class ProjectHome extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                           Expanded(
-                            child: home.section == 'available'
-                                ? _available(context, home)
-                                : home.section == 'received'
-                                ? _received(context, home)
-                                : _local(context, home),
+                            // ux-v2 목록 패널: 흰 면, 옅은 선, 12px 모서리.
+                            child: Material(
+                              clipBehavior: Clip.antiAlias,
+                              color: Theme.of(context).colorScheme.surface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant,
+                                ),
+                              ),
+                              child: home.section == 'available'
+                                  ? _available(context, home)
+                                  : home.section == 'received'
+                                  ? _received(context, home)
+                                  : _local(context, home),
+                            ),
                           ),
                         ],
                       ),
@@ -339,7 +351,7 @@ class ProjectHome extends StatelessWidget {
     return ListTile(
       key: Key('home-qa-${q.id}'),
       selected: home.selectedLocalQa == q.id,
-      selectedTileColor: const Color(0xff414141),
+
       title: Text(q.name),
       subtitle: Text(
         '${r == null ? '로컬 작성' : r.label}  ·  ${_outcome(q.lastRun?.outcome)}\n${_date(q.updatedAt)}',
@@ -518,7 +530,7 @@ class ProjectHome extends StatelessWidget {
           ),
         const Text(
           '게시된 공용 QA입니다. 개인 담당 업무 목록과 다릅니다.',
-          style: TextStyle(fontSize: 12, color: Color(0xffbbbbbb)),
+          style: TextStyle(fontSize: 12),
         ),
         const SizedBox(height: 12),
         Expanded(
@@ -545,7 +557,7 @@ class ProjectHome extends StatelessWidget {
                           key: Key('home-version-${v['id']}'),
                           dense: true,
                           selected: shared.preview?['id'] == v['id'],
-                          selectedTileColor: const Color(0xff414141),
+
                           title: Text(
                             (v['title'] ?? v['packageId']) as String,
                             maxLines: 2,
@@ -730,10 +742,7 @@ class ProjectHome extends StatelessWidget {
                         const SizedBox(height: 12),
                         Text(
                           shared.message,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xffbbbbbb),
-                          ),
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ],
                     ),
