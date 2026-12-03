@@ -46,12 +46,13 @@ try {
     const source = join(release, file);
     const rel = relative(canonical, await realpath(source));
     assert(rel && !isAbsolute(rel) && !rel.startsWith('..') && (await lstat(source)).isFile());
-    assert.equal(await fileHash(source), manifest.files[file], 'Release file changed: ' + file);
+    const copy = join(overlay, file);
+    await mkdir(dirname(copy), { recursive: true });
+    await copyFile(source, copy);
+    assert.equal(await fileHash(copy), manifest.files[file], 'Release file changed: ' + file);
   }
-  const list = join(stage, 'files.txt');
-  await writeFile(list, releaseFiles.join('\n') + '\n');
   const archiveZip = join(stage, 'ready.zip');
-  execFileSync('tar.exe', ['-a', '-cf', archiveZip, '-C', release, '-T', list, '-C', overlay, 'Android-QA.cmd', 'scripts', 'tools', 'README.md'], { windowsHide: true });
+  execFileSync('tar.exe', ['-a', '-cf', archiveZip, '-C', overlay, '.'], { windowsHide: true });
   // Both paths are on the same volume. Publish the complete ZIP without
   // replacing a previous release or exposing a partially written archive.
   await link(archiveZip, output);

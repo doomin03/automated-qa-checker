@@ -29,7 +29,7 @@ $env:QA_PORTABLE_RELEASE_ID = 'android-qa-20261204'
 node scripts/prepare-portable-runtime.mjs
 node scripts/build-portable-desktop.mjs
 node scripts/record-portable-tooling.mjs
-powershell -NoProfile -File scripts/smoke-portable-release.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-portable-release.ps1
 node scripts/package-android-qa.mjs
 ```
 
