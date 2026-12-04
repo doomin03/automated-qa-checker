@@ -30,7 +30,8 @@ class _StoryboardDesignState extends State<StoryboardDesign> {
   void didUpdateWidget(StoryboardDesign old) {
     super.didUpdateWidget(old);
     if (old.document.id != widget.document.id ||
-        old.document.source != widget.document.source) {
+        old.document.source != widget.document.source ||
+        old.document.referenceRoot != widget.document.referenceRoot) {
       references = widget.authoring.references(widget.document);
       selectedImage = null;
       selectedPreview = null;
@@ -39,8 +40,11 @@ class _StoryboardDesignState extends State<StoryboardDesign> {
 
   Future<ReferencePreview> readPreview(Map image) async {
     final work = widget.authoring.desktop.work;
+    final documentRoot = widget.document.referenceRoot;
     final preview = await work.design.preview(
-      work.settings.execution.referenceRoot,
+      documentRoot != null && documentRoot.trim().isNotEmpty
+          ? documentRoot
+          : work.settings.execution.referenceRoot,
       image['path'] as String,
     );
     if (preview.hash != image['sha256']) {
@@ -54,6 +58,53 @@ class _StoryboardDesignState extends State<StoryboardDesign> {
       selectedImage = selectedImage == key ? null : key;
       selectedPreview = selectedImage == null ? null : readPreview(image);
     });
+  }
+
+  String imageThresholds(Map image) {
+    final threshold = image['threshold'];
+    if (threshold is! Map) return '허용 오차 미지정';
+    final channel = threshold['channelTolerance'];
+    final ratio = threshold['maxDiffRatio'];
+    final labels = <String>[];
+    if (channel != null) labels.add('채널별 허용 차이 $channel');
+    if (ratio is num) {
+      final percent = num.parse((ratio * 100).toStringAsPrecision(12));
+      final formatted = percent == percent.round()
+          ? percent.round().toString()
+          : percent.toString();
+      labels.add('다른 픽셀 허용 $formatted%');
+    }
+    return labels.isEmpty ? '허용 오차 미지정' : labels.join(' · ');
+  }
+
+  void inspectImage(ReferencePreview image, String title) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(title),
+            leading: IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: '확대 보기 닫기',
+              onPressed: () => Navigator.pop(dialogContext),
+            ),
+          ),
+          body: SizedBox.expand(
+            child: InteractiveViewer(
+              minScale: 1,
+              maxScale: 12,
+              child: Image.memory(
+                image.bytes,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.none,
+                semanticLabel: title,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -78,7 +129,7 @@ class _StoryboardDesignState extends State<StoryboardDesign> {
       }
       if (result.data!.isEmpty) return const Text('이 QA에 연결된 디자인 기준이 없습니다.');
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final ref in result.data!) ...[
             Text(
@@ -88,14 +139,25 @@ class _StoryboardDesignState extends State<StoryboardDesign> {
             for (final image in ref['images'] ?? []) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text('${image['id']} · ${image['region']}'),
+                leading: const Icon(Icons.image_outlined),
+                title: Text(image['id'].toString()),
                 subtitle: Text(
-                  '픽셀 허용 차이 ${image['threshold']?['channelTolerance']} · 차이 비율 ${image['threshold']?['maxDiffRatio']}',
+                  [
+                    if (image['region'] != null)
+                      image['region'] == 'viewport'
+                          ? '전체 화면'
+                          : '비교 영역 ${image['region']}',
+                    imageThresholds(image),
+                  ].where((part) => part.isNotEmpty).join('\n'),
                 ),
+                onTap: () => togglePreview((ref['id'], image['id']), image),
                 trailing: IconButton(
                   tooltip: '기준 PNG 미리보기',
-                  icon: const Icon(Icons.image_outlined),
+                  icon: Icon(
+                    selectedImage == (ref['id'], image['id'])
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
                   onPressed: () =>
                       togglePreview((ref['id'], image['id']), image),
                 ),
@@ -114,7 +176,20 @@ class _StoryboardDesignState extends State<StoryboardDesign> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${p.width} × ${p.height} px'),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          children: [
+                            Text('${p.width} × ${p.height} px'),
+                            TextButton.icon(
+                              onPressed: () =>
+                                  inspectImage(p, image['id'].toString()),
+                              icon: const Icon(Icons.zoom_in),
+                              label: const Text('기준 PNG 확대'),
+                            ),
+                          ],
+                        ),
                         Image.memory(
                           p.bytes,
                           height: 160,

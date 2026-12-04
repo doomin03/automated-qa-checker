@@ -9,12 +9,14 @@ class StoryboardDetailTile extends StatelessWidget {
     required this.title,
     required this.onTap,
     this.subtitle,
+    this.highlighted = false,
     super.key,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+  final bool highlighted;
   final VoidCallback? onTap;
 
   @override
@@ -22,13 +24,24 @@ class StoryboardDetailTile extends StatelessWidget {
     final theme = Theme.of(context);
     return ListTile(
       enabled: onTap != null,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+      contentPadding: EdgeInsets.symmetric(horizontal: highlighted ? 12 : 6),
+      tileColor: highlighted ? theme.colorScheme.primaryContainer : null,
       horizontalTitleGap: 12,
-      leading: Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
+      leading: Icon(
+        icon,
+        size: 20,
+        color: highlighted
+            ? theme.colorScheme.onPrimaryContainer
+            : theme.colorScheme.onSurfaceVariant,
+      ),
       title: Text(title, style: theme.textTheme.titleSmall),
       subtitle: subtitle == null
           ? null
-          : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
+          : Text(
+              subtitle!,
+              maxLines: highlighted ? 3 : 2,
+              overflow: TextOverflow.ellipsis,
+            ),
       trailing: const Icon(Icons.chevron_right, size: 18),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       onTap: onTap,

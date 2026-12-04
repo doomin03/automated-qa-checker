@@ -19,8 +19,30 @@ typedef StoryboardAgentTurn = ({
 
 class StoryboardAgentThread {
   StoryboardAgentThread(this.author, {this.state, this.document})
-    : provider = author.provider,
-      model = author.model;
+    : provider = _provider(author, state, document),
+      model = _model(author, state, document);
+  static String _provider(
+    StoryboardAuthoring author,
+    StoryState? state,
+    QaDocument? document,
+  ) {
+    if (state == null && document == null && author.sessionId == null) {
+      return author.desktop.workspace.project?.agentProvider ?? author.provider;
+    }
+    return author.provider;
+  }
+
+  static String _model(
+    StoryboardAuthoring author,
+    StoryState? state,
+    QaDocument? document,
+  ) {
+    final provider = _provider(author, state, document);
+    return provider == author.provider
+        ? author.model
+        : author.desktop.authoringModelFor(provider);
+  }
+
   final StoryboardAuthoring author;
   final StoryState? state;
   final QaDocument? document;
@@ -49,7 +71,21 @@ class StoryboardAgentThread {
       author.desktop.workspace.qaId == document!.id;
   String get title =>
       document?.name ??
-      (state == null ? '전체 스토리보드' : '${state!.screen} · ${state!.state}');
+      (state == null
+          ? author.session?.title ??
+                author.desktop.workspace.project?.name ??
+                '프로젝트'
+          : '${state!.screen} · ${state!.state}');
+
+  List<QaDocument> get linkedDocuments => [
+    for (final doc in author.documents)
+      if (document != null
+          ? document!.id == doc.id
+          : state == null || doc.hasStoryboardState(state!.key))
+        doc,
+  ];
+  QaDocument? get _saved =>
+      linkedDocuments.where((d) => d.id == document?.id).firstOrNull;
 
   bool get _current =>
       author.desktop.workspace.projectId == author.projectId &&
@@ -73,6 +109,12 @@ class StoryboardAgentThread {
         : author.documents.where((d) => d.id == document!.id).firstOrNull;
     return {
       'projectId': author.projectId,
+      'projectName': author.desktop.workspace.project?.name,
+      if (author.session case final session?) 'sessionTitle': session.title,
+      if (row == null && qa == null)
+        'qaDocuments': [
+          for (final doc in author.documents) {'id': doc.id, 'name': doc.name},
+        ],
       'qaSessionId': author.sessionId,
       'conversationScope': threadId,
       if (author.session case final s?) 'guidance': s.guidance.toJson(),
@@ -218,9 +260,16 @@ class StoryboardAgentThread {
     if (_calling) await author.desktop.ai.repository.cancel();
   }
 
-  Future<AiProposal> proposeEdit(String request, bool Function() active) async {
+  Future<AiProposal> proposeEdit(
+    String request,
+    bool Function() active, {
+    bool savedTarget = false,
+  }) async {
     final desktop = author.desktop, contract = desktop.contract;
-    if (!editing ||
+    final saved = savedTarget ? _saved : null;
+    if (savedTarget && saved == null) throw StateError('저장된 QA를 다시 선택하세요.');
+    if ((!editing && saved == null) ||
+        (saved != null && desktop.dirty) ||
         !_current ||
         contract == null ||
         desktop.work.flow.isDirty ||
@@ -228,11 +277,13 @@ class StoryboardAgentThread {
       throw StateError('현재 QA 편집기와 실행 계약을 확인하세요.');
     }
     final stamp = desktop.stamp,
-        source = desktop.work.source,
+        source = saved != null ? saved.source : desktop.work.source,
         engine = desktop.ai.engine;
     void check() {
       if (!active() ||
-          !editing ||
+          (saved != null
+              ? (_saved?.source != source || desktop.dirty)
+              : !editing) ||
           !_current ||
           desktop.stamp != stamp ||
           desktop.work.flow.isDirty) {
@@ -241,7 +292,15 @@ class StoryboardAgentThread {
     }
 
     final settings = await _settings();
-    final execution = desktop.work.settings.execution;
+    final currentExecution = desktop.work.settings.execution;
+    final execution = saved != null
+        ? currentExecution.copyWith(
+            appiumConfig: QaDocument.sourcePlatform(source) == 'web'
+                ? ''
+                : saved.appiumConfig ?? '',
+            referenceRoot: saved.referenceRoot ?? '',
+          )
+        : currentExecution;
     final original = await engine.validate(execution, source);
     final xml = await engine.exportXml(execution, source);
     check();
@@ -385,6 +444,31 @@ class StoryboardAgentThread {
       }
     }
     throw missingReadiness!;
+  }
+
+  Future<void> applyToProject(AiProposal proposal) async {
+    final desktop = author.desktop;
+    final target = _saved;
+    if (target == null ||
+        !_current ||
+        desktop.busy ||
+        desktop.dirty ||
+        desktop.stamp != proposal.stamp ||
+        target.source != proposal.source) {
+      throw StateError('QA가 변경되었습니다. 열린 문서를 저장하고 수정안을 다시 검토하세요.');
+    }
+    _validateChange(proposal);
+    if (!editing) desktop.select(author.projectId, target.id);
+    if (!editing || desktop.work.source != target.source) {
+      throw StateError('적용할 QA를 다시 선택하세요.');
+    }
+    desktop.acceptExternalDocument(
+      proposal.answer.xml,
+      proposal.candidate.plan,
+    );
+    if (!await desktop.save()) {
+      throw StateError(desktop.error ?? '편집기의 변경을 프로젝트에 저장하지 못했습니다.');
+    }
   }
 
   void apply(AiProposal proposal) {

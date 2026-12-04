@@ -319,6 +319,8 @@ class StoryboardSourcesState extends State<StoryboardSources> {
           ),
         if (folder != null) ...[
           SelectableText(folder.folder),
+          if (folder.documents.isNotEmpty)
+            const Text('AI가 읽는 범위는 문서 본문입니다. 이미지 안의 기준은 글로 적어 주세요.'),
           if (folder.excludedAccountFiles.isNotEmpty)
             StoryAccountExclusion(folder.excludedAccountFiles),
           if (folder.folderScanLimited)
@@ -466,6 +468,30 @@ class StoryboardSourcesState extends State<StoryboardSources> {
                     paths[role]!.text.trim().isNotEmpty &&
                     bodies[role]!.text.trim().isNotEmpty,
               );
+    String? missingInput;
+    if (!ready && !busy && visual != 'tc') {
+      if (folderMode) {
+        missingInput = projectSources == null
+            ? '기획 폴더를 선택해 사용할 자료를 확인하세요.'
+            : '이 자료로 확인할 QA 목표를 입력하세요.';
+      } else {
+        for (final role in ['plan', visual]) {
+          final name = switch (role) {
+            'plan' => '기획 자료',
+            'figma' => 'Figma 자료',
+            _ => '디자인 목업',
+          };
+          if (paths[role]!.text.trim().isEmpty) {
+            missingInput = '$name의 출처 경로 또는 원본 링크를 입력하세요.';
+            break;
+          }
+          if (bodies[role]!.text.trim().isEmpty) {
+            missingInput = '$name의 본문을 입력하거나 파일을 여세요.';
+            break;
+          }
+        }
+      }
+    }
     return LayoutBuilder(
       builder: (context, bounds) {
         final wide =
@@ -622,9 +648,10 @@ class StoryboardSourcesState extends State<StoryboardSources> {
                       runSpacing: 12,
                       children: [
                         Text(
-                          folderMode
-                              ? '자료 목록과 AI가 선택한 본문을 설정된 AI CLI에 전달합니다. 이미지 내부는 분석하지 않습니다.'
-                              : '선택한 두 본문을 설정된 AI CLI에 전달합니다.',
+                          missingInput ??
+                              (folderMode
+                                  ? '자료 목록과 선택된 문서 본문을 설정된 AI CLI로 보냅니다.'
+                                  : '선택한 두 본문을 설정된 AI CLI로 보냅니다.'),
                           style: theme.textTheme.bodySmall,
                         ),
                         FilledButton.icon(

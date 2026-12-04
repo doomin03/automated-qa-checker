@@ -135,6 +135,19 @@ void main() {
       lessThanOrEqualTo(tester.getRect(runButton).left),
     );
     expect(find.text('QA 에이전트'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
+    await tester.pumpAndSettle();
+    final composer = find.byKey(const Key('ai-request'));
+    expect(composer.hitTestable(), findsOneWidget);
+    await tester.enterText(composer, '안 보낸 QA 질문');
+    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
+    await tester.pumpAndSettle();
+    expect(validate.hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(composer).controller!.text, '안 보낸 QA 질문');
+    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
+    await tester.pumpAndSettle();
     expect(find.text('문서 이름'), findsNothing);
     await tester.tap(find.byTooltip('파일'));
     await tester.pumpAndSettle();
@@ -175,7 +188,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('탐색').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AI 작성 도구').first);
+    expect(find.byKey(const Key('ai-request')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
     await tester.pumpAndSettle();
     final canvasController = tester
         .widget<InteractiveViewer>(find.byKey(const Key('xml-block-viewport')))

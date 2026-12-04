@@ -408,6 +408,10 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     _identityRevision,
   );
   bool _current(AiStamp value) => !_disposed && stamp == value;
+  Directory get agentSessions => Directory(
+    '${workspace.repository.directory}${Platform.pathSeparator}sessions${Platform.pathSeparator}${workspace.projectId}',
+  );
+
   Future<void> generate() async {
     if (busy || workspace.qa == null || contract == null) return;
     if (work.flow.isDirty) applyFlow();
@@ -415,9 +419,7 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       stamp: stamp,
       isCurrent: _current,
       engineSettings: work.settings.execution,
-      sessions: Directory(
-        '${workspace.repository.directory}${Platform.pathSeparator}sessions${Platform.pathSeparator}${workspace.projectId}',
-      ),
+      sessions: agentSessions,
       source: work.source,
       instructions: workspace.instructions,
       loadGuides: () => workspace.repository.guides(workspace.projectId!),

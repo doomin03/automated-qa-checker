@@ -341,11 +341,15 @@ void main() {
         'https://qa.test',
       );
       await tester.pumpAndSettle();
+      await choosePlatform('iOS');
       await choosePlatform('웹');
       expect(
-        tester.widget<TextField>(
-          find.byKey(const ValueKey('session-execution-target')),
-        ).controller!.text,
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('session-execution-target')),
+            )
+            .controller!
+            .text,
         'https://qa.test',
       );
       expect(tester.widget<FilledButton>(create).onPressed, isNull);
@@ -423,6 +427,13 @@ void main() {
       }
 
       await toggleImage();
+      expect(find.text('32 × 16 px'), findsOneWidget);
+      await tester.ensureVisible(find.text('기준 PNG 확대'));
+      await tester.tap(find.text('기준 PNG 확대'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('확대 보기 닫기'), findsOneWidget);
+      await tester.tap(find.byTooltip('확대 보기 닫기'));
+      await tester.pumpAndSettle();
       expect(find.text('32 × 16 px'), findsOneWidget);
       await toggleImage();
       await tester.runAsync(() => path.writeAsBytes([...bytes, 0]));

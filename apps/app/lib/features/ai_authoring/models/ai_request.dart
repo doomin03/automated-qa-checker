@@ -8,15 +8,18 @@ class AiSettings {
     this.sessionId,
     this.createSession = false,
     this.sessionReadinessProbe = false,
+    this.allowConversationReply = false,
   });
   final String provider, executable, model;
   final String? sessionId;
   final bool createSession, sessionReadinessProbe;
+  final bool allowConversationReply;
 
   AiSettings forAuthoringSession(
     String id, {
     bool create = false,
     bool readinessProbe = false,
+    bool allowReply = false,
   }) => AiSettings(
     provider: provider,
     executable: executable,
@@ -24,6 +27,7 @@ class AiSettings {
     sessionId: id,
     createSession: create,
     sessionReadinessProbe: readinessProbe,
+    allowConversationReply: allowReply,
   );
 
   AuthoringProfile get profile =>

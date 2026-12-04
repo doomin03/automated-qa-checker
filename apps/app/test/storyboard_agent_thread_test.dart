@@ -213,6 +213,29 @@ void main() {
         expect(desktop.work.source, '<fixture/>');
         expect(ws.qa!.source, '<before/>');
         expect(engine.runs, 0);
+        await expectLater(
+          first.proposeEdit('저장된 버전 변경', () => true, savedTarget: true),
+          throwsStateError,
+        );
+        desktop.select(author.projectId, null);
+        final detached = await first.proposeEdit(
+          '저장된 버전 변경',
+          () => true,
+          savedTarget: true,
+        );
+        expect(ws.qa, isNull);
+        expect(author.documents.single.source, '<before/>');
+        desktop.select(author.projectId, document.id);
+        await expectLater(first.applyToProject(detached), throwsStateError);
+        desktop.select(author.projectId, null);
+        final reviewed = await first.proposeEdit(
+          '저장된 버전 변경',
+          () => true,
+          savedTarget: true,
+        );
+        await first.applyToProject(reviewed);
+        expect(ws.qa!.source, '<fixture/>');
+        expect(engine.runs, 0);
         await StoryboardAgentThread(author).ask('다른 행의 선택', () => true);
       });
       await tester.tap(find.text('열기'));

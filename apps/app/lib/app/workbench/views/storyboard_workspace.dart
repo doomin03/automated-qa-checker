@@ -7,6 +7,7 @@ import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import '../view_models/storyboard_authoring.dart';
+import '../view_models/storyboard_agent_thread.dart';
 import 'project_journeys.dart';
 import 'storyboard_diagram.dart';
 import 'storyboard_dialog.dart';
@@ -104,7 +105,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
   late String? journeyName = widget.initialJourney;
   late int? journeyStep = widget.initialStep;
   final previous = <ReviewPosition>[];
-  bool saving = false, setupBusy = false;
+  bool saving = false, setupBusy = false, agentBusy = false;
   bool batchRunning = false, stoppingBatch = false;
   String batchProgress = '', batchNotice = '';
   final authoringClock = Stopwatch();
@@ -485,7 +486,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
       (vm.board == null || (widget.newSession && vm.session == null));
 
   Future<bool> prepareToLeave() async {
-    if (saving || inputBusy || batchRunning) {
+    if (saving || inputBusy || batchRunning || agentBusy) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('진행 중인 작업을 완료하거나 중단한 뒤 닫아 주세요.')),
       );
@@ -610,6 +611,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
           !saving &&
           !inputBusy &&
           !batchRunning &&
+          !agentBusy &&
           vm.session == null &&
           !widget.newSession,
       onPopInvokedWithResult: (didPop, _) {
@@ -619,7 +621,9 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
         appBar: AppBar(
           leading: IconButton(
             tooltip: 'QA 목록',
-            onPressed: saving || inputBusy || batchRunning ? null : backToList,
+            onPressed: saving || inputBusy || batchRunning || agentBusy
+                ? null
+                : backToList,
             icon: const Icon(Icons.arrow_back),
           ),
           title: Row(
@@ -653,6 +657,18 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
             if (project == null || project.id != vm.projectId) {
               return const Center(child: Text('프로젝트를 다시 열어 주세요.'));
             }
+            Widget withAgent(Widget child, {StoryState? row}) =>
+                vm.session == null
+                ? child
+                : StoryboardAgentWorkspace(
+                    key: ValueKey(vm.sessionId),
+                    thread: StoryboardAgentThread(vm, state: row),
+                    blocked: saving || inputBusy || batchRunning,
+                    onBusy: (value) {
+                      if (mounted) setState(() => agentBusy = value);
+                    },
+                    child: child,
+                  );
             if (batchRunning && board != null) return authoringStatus(context);
             if (widget.newSession && vm.session == null) {
               return StoryboardSessionSetup(
@@ -665,7 +681,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
             }
             if (board == null) {
               final showStatus = batchRunning || draftProblem != null;
-              return Stack(
+              final sources = Stack(
                 fit: StackFit.expand,
                 children: [
                   Visibility(
@@ -702,6 +718,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                   if (showStatus) authoringStatus(context),
                 ],
               );
+              return withAgent(sources);
             }
             final selected = board.states
                 .where((s) => s.key == selection)
@@ -731,7 +748,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                       (s.mapping?.uncertain == true || s.options.length != 1),
                 )
                 .length;
-            return LayoutBuilder(
+            final boardView = LayoutBuilder(
               builder: (context, constraints) {
                 final compact =
                     constraints.maxWidth <
@@ -911,7 +928,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                                 ),
                               ),
                           ],
-                          if (compact)
+                          if (vm.session == null && compact)
                             IconButton(
                               tooltip: 'QA 에이전트',
                               icon: const Icon(Icons.chat_bubble_outline),
@@ -923,7 +940,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                                       state: selected,
                                     ),
                             )
-                          else
+                          else if (vm.session == null)
                             TextButton.icon(
                               icon: const Icon(
                                 Icons.chat_bubble_outline,
@@ -1000,6 +1017,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                 );
               },
             );
+            return withAgent(boardView, row: selected);
           },
         ),
       ),

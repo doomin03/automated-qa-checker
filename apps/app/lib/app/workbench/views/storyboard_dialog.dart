@@ -31,6 +31,7 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
   bool busy = false, saved = false;
   int index = 0;
   StoryScope scope = StoryScope.state;
+  final targetDrafts = <String, String>{};
   StoryboardAuthoring get vm => widget.authoring;
 
   @override
@@ -280,8 +281,9 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
                   controller: target,
                   enabled: !busy,
                   onPlatform: (value) => setState(() {
+                    targetDrafts[platform] = target.text;
                     platform = value;
-                    target.clear();
+                    target.text = targetDrafts[value] ?? '';
                   }),
                 ),
                 ValueListenableBuilder<TextEditingValue>(

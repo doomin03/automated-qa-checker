@@ -14,6 +14,8 @@ import '../../../features/project_workspace/view_models/workspace_view_model.dar
 import '../../../features/project_workspace/models/workspace.dart';
 import 'workbench_style.dart';
 import 'project_terminal_qa_actions.dart';
+import 'storyboard_agent_panel.dart';
+import '../view_models/storyboard_authoring.dart';
 
 Future<bool> connectProjectFolder(
   BuildContext context,
@@ -42,13 +44,21 @@ Future<bool> connectProjectFolder(
       )) {
     return false;
   }
-  if (context.mounted && selected != null && ws.projectId == target.id) {
-    await openProjectAgent(context, ws, setupFolder: false);
-  }
   return true;
 }
 
 Future<void> openProjectAgent(
+  BuildContext context,
+  WorkspaceViewModel ws,
+) async {
+  if (ws.project == null) return;
+  await showStoryboardAgent(
+    context,
+    StoryboardAuthoring(context.read<DesktopWorkspaceViewModel>()),
+  );
+}
+
+Future<void> openProjectAgentTerminal(
   BuildContext context,
   WorkspaceViewModel ws, {
   bool setupFolder = true,
@@ -60,8 +70,6 @@ Future<void> openProjectAgent(
     if (!await connectProjectFolder(context, ws, destination: project.id)) {
       return;
     }
-    // The connection dialog opens the agent selected during setup.
-    if (ws.project?.agentProvider != null) return;
     root = ws.repository.projectPath(project.id);
   }
   if (root == null || !context.mounted || ws.projectId != project.id) return;

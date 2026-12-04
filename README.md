@@ -1,5 +1,7 @@
 # automated-qa-checker
 
+[체커에서 에이전트와 QA 만들기](docs/qa-workbench/agent-workflow.md)에서 프로젝트를 열고 대화로 QA를 작성한 뒤 변경 검토, 검증, 실행 결과 확인까지 진행할 수 있습니다.
+
 [Android 앱 QA 작업실](docs/qa-workbench/README.md)에서 APK 설치, 프로젝트별 QA 작성, 디자인 골든 비교, AI 터미널과 Jira 등록 절차를 확인할 수 있습니다. [화면 목업과 실측 이미지](docs/qa-workbench/README.md#설계-목업)
 
 [2026-11-13 재개 컨텍스트](docs/handoff/context-20261113.md)에 현재 역할·구조·alpha10 pin·portable 배포·정확한 검증 결과·미완료와 다음 순서를 보존했습니다. Git에 포함되지 않는 로컬 산출물과 다른 PC 준비 조건도 먼저 확인하세요.

@@ -296,20 +296,22 @@ void main() {
       expect(draft.documents, isEmpty);
       expect(ai.requests, 0);
       final chooseJourney = find.widgetWithText(OutlinedButton, '여정 선택');
+      Finder journeyOption(String label) => find.descendant(
+        of: find.byType(Dialog),
+        matching: find.widgetWithText(ListTile, label),
+      );
       await press(chooseJourney);
       await tester.pumpAndSettle();
-      await press(find.widgetWithText(ListTile, 'Sign in'));
+      await press(journeyOption('Sign in'));
       await tester.pumpAndSettle();
       expect(find.textContaining('1 / 1단계'), findsOneWidget);
       await press(chooseJourney);
       await tester.pumpAndSettle();
       expect(
-        tester
-            .widget<ListTile>(find.widgetWithText(ListTile, 'Sign in'))
-            .selected,
+        tester.widget<ListTile>(journeyOption('Sign in')).selected,
         isTrue,
       );
-      await press(find.widgetWithText(ListTile, '전체 스토리보드'));
+      await press(journeyOption('전체 스토리보드'));
       await tester.pumpAndSettle();
       await press(
         find.byKey(ValueKey('graph-state-${board.states.single.key}')),

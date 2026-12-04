@@ -485,8 +485,19 @@ void main() {
       expect(vm.lastTc, 'checkout/tests/TC.csv');
       expect(vm.includeTcProject, isFalse);
       await press(find.text('AI에 제공할 자료 확인'));
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await press(find.text('닫기'));
+      final inventory = find.byType(Dialog);
+      expect(
+        find.descendant(of: inventory, matching: find.text('자료 목록')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: inventory, matching: find.text('tc/input')),
+        findsOneWidget,
+      );
+      await press(
+        find.descendant(of: inventory, matching: find.byTooltip('닫기')),
+      );
+      expect(inventory, findsNothing);
       expect(find.text('TC 1'), findsOneWidget);
       expect(find.text('코드 0'), findsOneWidget);
       expect(vm.requests, isEmpty);

@@ -19,6 +19,7 @@ import 'xml_block_studio.dart';
 import '../view_models/xml_block_workbench_view_model.dart';
 import '../../../core/widgets/model_text_field.dart';
 import '../../../features/ai_authoring/models/ai_request.dart';
+import '../../../features/ai_authoring/views/qa_agent_panel.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
 import '../../../features/run_review/views/run_results.dart';
 import '../../../features/run_review/views/journey_media_dialog.dart';
@@ -29,7 +30,6 @@ import 'project_home.dart';
 import 'project_folder_dialog.dart';
 import 'workbench_style.dart' show WorkbenchRunStatus;
 import 'storyboard_workspace.dart';
-import 'storyboard_agent_panel.dart';
 import '../view_models/storyboard_authoring.dart';
 import '../view_models/project_home_view_model.dart';
 
@@ -41,7 +41,8 @@ class DesktopWorkspaceView extends StatefulWidget {
 }
 
 class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
-  bool _flow = true, _navigation = false, _assistant = false, _results = false;
+  bool _flow = true, _navigation = false, _assistant = true, _results = false;
+  bool _compactAgent = false;
   ({
     String projectId,
     String documentId,
@@ -515,190 +516,117 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
       ),
     ),
   );
-  Future<void> _preview() async {
-    final vm = context.read<DesktopWorkspaceViewModel>();
-    final p = vm.ai.proposal;
-    if (p == null) return;
-    var acknowledged = vm.ai.scope == AiScope.whole;
+  Future<void> _authoringInstructions(DesktopWorkspaceViewModel vm) async {
+    final ws = vm.workspace;
+    final owner = (ws.projectId, ws.qaId);
+    var instructions = ws.instructions, prompt = ws.prompt;
     await showDialog<void>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: const Text('전체 후보 XML · 적용 전 검토'),
-          content: WorkbenchDialogBody(
-            width: 1050,
-            height: 620,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(p.answer.summary),
-                  Text(
-                    '원본 ${p.original.plan['blueprintSnapshotHash']}\n후보 ${p.candidate.plan['blueprintSnapshotHash']}',
-                  ),
-                  SizedBox(
-                    height: 120,
-                    child: ListView(
-                      children: p.changes.map((v) => Text(v)).toList(),
-                    ),
-                  ),
-                  if (vm.ai.scope != AiScope.whole)
-                    CheckboxListTile(
-                      value: acknowledged,
-                      onChanged: (v) => setDialog(() => acknowledged = v!),
-                      title: const Text('선택 범위 밖의 변경까지 전체 diff를 확인했습니다.'),
-                    ),
-                  SizedBox(
-                    height: 260,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: SelectableText(p.source),
-                          ),
-                        ),
-                        const VerticalDivider(),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: SelectableText(p.answer.xml),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('닫기'),
-            ),
-            FilledButton(
-              key: const Key('ai-apply'),
-              onPressed: !acknowledged
-                  ? null
-                  : () {
-                      final applied = vm.applyProposal();
-                      if (applied) {
-                        Navigator.pop(context);
-                      } else {
-                        setDialog(() {});
-                      }
-                    },
-              child: const Text('검토한 XML 적용 · 실행하지 않음'),
-            ),
-            if (vm.error != null) Text(vm.error!),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _ai(DesktopWorkspaceViewModel vm) => SingleChildScrollView(
-    child: Padding(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'AI 작성 · ${vm.ai.settings.provider}',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          Text(
-            vm.ai.diagnosis.isEmpty
-                ? '기존 CLI 인증 사용 · 설정에서 진단'
-                : vm.ai.diagnosis,
-          ),
-          Text('선택: ${vm.selectedNode ?? '없음'}'),
-          ExpansionTile(
-            title: const Text('프로젝트 지침 · QA 요청'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('QA 작성 지침'),
+        content: WorkbenchDialogBody(
+          width: 560,
+          height: 300,
+          child: ListView(
             children: [
-              const Text('저장을 누르면 프로젝트 지침과 QA의 지속 요청을 보관합니다.'),
-              ModelTextField(
-                value: vm.workspace.instructions,
+              TextFormField(
+                initialValue: instructions,
+                minLines: 2,
                 enabled: !vm.busy,
-                onChanged: vm.workspace.editInstructions,
+                onChanged: (value) => instructions = value,
+                maxLines: 4,
                 decoration: const InputDecoration(labelText: '프로젝트 공통 지침'),
               ),
-              ModelTextField(
-                value: vm.workspace.prompt,
+              const SizedBox(height: 16),
+              TextFormField(
+                initialValue: prompt,
+                minLines: 2,
                 enabled: !vm.busy,
-                onChanged: vm.workspace.editPrompt,
+                onChanged: (value) => prompt = value,
+                maxLines: 4,
                 decoration: const InputDecoration(labelText: '이 QA의 지속 요청'),
               ),
             ],
           ),
-          DropdownButton<AiScope>(
-            isExpanded: true,
-            value: vm.ai.scope,
-            items: AiScope.values
-                .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
-                .toList(),
-            onChanged: vm.busy ? null : (v) => vm.ai.setScope(v!),
-          ),
-          SizedBox(
-            height: 130,
-            child: ModelTextField(
-              key: const Key('ai-request'),
-              value: vm.ai.request,
-              enabled: !vm.busy,
-              expands: true,
-              onChanged: vm.ai.editRequest,
-              decoration: const InputDecoration(
-                labelText: '이번 변경 요청 · 일회성',
-                hintText: '선택 블록 뒤에 화면 캡처를 추가해 주세요.',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text('이번 변경 요청은 QA를 바꾸면 초기화됩니다.'),
-          const Text('프로젝트 지침·QA 요청·전체 XML을 선택한 CLI로 보냅니다.'),
-          Wrap(
-            spacing: 6,
-            children: [
-              FilledButton(
-                key: const Key('ai-generate'),
-                onPressed: vm.busy || vm.ai.request.trim().isEmpty
-                    ? null
-                    : vm.generate,
-                child: const Text('후보 생성'),
-              ),
-              TextButton(
-                onPressed: vm.ai.busy ? vm.ai.cancel : null,
-                child: const Text('생성 취소'),
-              ),
-            ],
-          ),
-          Text('AI: ${vm.ai.status}', key: const Key('ai-status')),
-          if (vm.ai.error != null)
-            Text(
-              vm.ai.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          for (final event in vm.ai.progress.skip(
-            (vm.ai.progress.length - 6).clamp(0, 100),
-          ))
-            Text(event),
-          if (vm.ai.proposal != null) ...[
-            Text(vm.ai.proposal!.answer.summary),
-            for (final change in vm.ai.proposal!.changes.take(8)) Text(change),
-            FilledButton(
-              onPressed: vm.ai.status == 'review' && !vm.busy ? _preview : null,
-              child: const Text('변경 미리보기'),
-            ),
-            TextButton(onPressed: vm.ai.dismiss, child: const Text('제안 버리기')),
-          ],
+        ),
+        actions: [
           TextButton(
-            onPressed: vm.canUndoAi ? vm.undoAi : null,
-            child: const Text('AI 적용 되돌리기'),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('닫기'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (vm.busy || owner != (ws.projectId, ws.qaId)) return;
+              ws.editInstructions(instructions);
+              ws.editPrompt(prompt);
+              if (await vm.save() && dialogContext.mounted) {
+                Navigator.pop(dialogContext);
+              }
+            },
+            child: const Text('저장'),
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _ai(DesktopWorkspaceViewModel vm, XmlBlockWorkbenchViewModel blocks) {
+    final ws = vm.workspace;
+    final project = ws.project!, qa = ws.qa!;
+    final session = qa.sessionId == null
+        ? null
+        : project.session(qa.sessionId!);
+    final provider =
+        session?.profile.provider ??
+        project.agentProvider ??
+        vm.ai.settings.provider;
+    final composing = blocks.enabled && blocks.instances.isNotEmpty;
+    return Column(
+      children: [
+        if (composing)
+          ListTile(
+            dense: true,
+            title: const Text('블록 조합 편집 중'),
+            subtitle: const Text('조합을 검증한 뒤 실행 XML의 수정을 요청할 수 있습니다.'),
+            trailing: TextButton(
+              onPressed: !vm.busy && !blocks.busy && blocks.current
+                  ? () => _directDocument(showSource: true)
+                  : null,
+              child: const Text('XML 편집'),
+            ),
+          ),
+        Expanded(
+          child: QaAgentPanel(
+            key: ValueKey('agent/${ws.projectId}/${ws.qaId}'),
+            model: vm.ai,
+            projectId: ws.projectId!,
+            qaId: ws.qaId!,
+            projectName: ws.project!.name,
+            qaName: ws.qa!.name,
+            provider: provider,
+            modelId: session?.profile.model ?? vm.authoringModelFor(provider),
+            resolveSettings: vm.settingsForAuthoring,
+            sessions: vm.agentSessions,
+            selectedNode: vm.selectedNode,
+            onSend: vm.generate,
+            onApply: () {
+              if (composing || blocks.busy || !vm.applyProposal()) return false;
+              if (blocks.enabled) blocks.setEnabled(false);
+              setState(() {
+                _flow = false;
+                _compiledPreview = false;
+              });
+              return true;
+            },
+            onUndo: vm.canUndoAi ? vm.undoAi : null,
+            enabled:
+                !vm.busy && !blocks.busy && !composing && vm.contract != null,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<DesktopWorkspaceViewModel>();
@@ -744,6 +672,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                         if (value == 'import') _importBlock();
                         if (value == 'import-path') _importBlock(usePath: true);
                         if (value == 'template') _templateQa();
+                        if (value == 'instructions') _authoringInstructions(vm);
                         if (value == 'direct-file') _openDirectFile();
                         if (value == 'rename') _renameDocument(vm);
                         if (value == 'export') _exportDocument(vm, blocks);
@@ -775,6 +704,11 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           child: Text('XML 블록 경로 입력'),
                         ),
                         if (ws.qa != null) ...[
+                          PopupMenuItem(
+                            value: 'instructions',
+                            enabled: !vm.busy,
+                            child: const Text('QA 작성 지침'),
+                          ),
                           PopupMenuItem(
                             value: 'direct-file',
                             enabled: !vm.busy && !blocks.busy,
@@ -838,8 +772,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           _showResults();
                         }
                         if (value == 'assistant') _openAssistant(compact);
-                        if (value == 'project-agent') {
-                          openProjectAgent(context, ws);
+                        if (value == 'project-terminal') {
+                          openProjectAgentTerminal(context, ws);
                         }
                         if (value == 'android-inspector') {
                           showProjectAndroidInspector(context, vm);
@@ -862,14 +796,15 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           value: 'results',
                           child: Text('출력 / 결과'),
                         ),
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'assistant',
-                          child: Text('AI 작성 도구'),
+                          enabled: ws.qa != null,
+                          child: const Text('QA 에이전트 열기 / 닫기'),
                         ),
                         if (ws.projectId != null) ...[
                           const PopupMenuItem(
-                            value: 'project-agent',
-                            child: Text('프로젝트 에이전트 터미널'),
+                            value: 'project-terminal',
+                            child: Text('프로젝트 터미널'),
                           ),
                           const PopupMenuItem(
                             value: 'android-inspector',
@@ -940,10 +875,22 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       onPressed: () => _openNavigation(compact),
                       child: const Text('탐색'),
                     ),
-                    if (ws.qa != null && !compact)
-                      TextButton(
-                        onPressed: () => _openAssistant(compact),
-                        child: const Text('AI 작성 도구'),
+                    if (ws.qa != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: OutlinedButton.icon(
+                          key: const Key('toggle-qa-agent'),
+                          onPressed: () => _openAssistant(compact),
+                          icon: Icon(
+                            compact && _compactAgent
+                                ? Icons.edit_note
+                                : Icons.forum_outlined,
+                            size: 17,
+                          ),
+                          label: Text(
+                            compact && _compactAgent ? 'QA 편집기' : 'QA 에이전트',
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -998,18 +945,75 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                               child: _qaNavigation(vm, dialog: false),
                             ),
                           Expanded(
-                            key: const ValueKey('workbench-editor'),
-                            child: _editor(vm),
-                          ),
-                          if (_assistant && !compact) ...[
-                            const VerticalDivider(width: 1),
-                            SizedBox(
-                              width: MediaQuery.sizeOf(context).width < 1200
-                                  ? 290
-                                  : 330,
-                              child: _ai(vm),
+                            child: LayoutBuilder(
+                              builder: (context, area) {
+                                final showAgent = compact
+                                    ? _compactAgent
+                                    : _assistant;
+                                final paneWidth = compact
+                                    ? area.maxWidth
+                                    : (bounds.maxWidth * .30)
+                                          .clamp(338.0, 440.0)
+                                          .toDouble();
+                                return Stack(
+                                  children: [
+                                    Positioned(
+                                      left: 0,
+                                      top: 0,
+                                      bottom: 0,
+                                      right: !compact && showAgent
+                                          ? paneWidth + 1
+                                          : 0,
+                                      child: Offstage(
+                                        offstage: compact && showAgent,
+                                        child: ExcludeFocus(
+                                          excluding: compact && showAgent,
+                                          child: KeyedSubtree(
+                                            key: const ValueKey(
+                                              'workbench-editor',
+                                            ),
+                                            child: TickerMode(
+                                              enabled: !compact || !showAgent,
+                                              child: _editor(vm),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      width: paneWidth,
+                                      right: 0,
+                                      top: 0,
+                                      bottom: 0,
+                                      child: Offstage(
+                                        offstage: !showAgent,
+                                        child: ExcludeFocus(
+                                          excluding: !showAgent,
+                                          child: Material(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .surface,
+                                            shape: compact
+                                                ? null
+                                                : Border(
+                                                    left: BorderSide(
+                                                      color: Theme.of(context)
+                                                          .dividerColor,
+                                                    ),
+                                                  ),
+                                            child: TickerMode(
+                                              enabled: showAgent,
+                                              child: _ai(vm, blocks),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
-                          ],
+                          ),
                         ],
                       ),
               ),
@@ -1144,41 +1148,13 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     );
   }
 
-  void _openAssistant(bool compact) {
-    if (!compact) {
-      setState(() => _assistant = !_assistant);
-      return;
+  void _openAssistant(bool compact) => setState(() {
+    if (compact) {
+      _compactAgent = !_compactAgent;
+    } else {
+      _assistant = !_assistant;
     }
-    showDialog<void>(
-      context: context,
-      builder: (context) => Dialog(
-        child: WorkbenchDialogBody(
-          width: 500,
-          child: Consumer<DesktopWorkspaceViewModel>(
-            builder: (context, vm, _) => Column(
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text('AI 작성 도구'),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('닫기'),
-                    ),
-                  ],
-                ),
-                Expanded(child: _ai(vm)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  });
 
   Future<void> _importBlock({bool usePath = false}) async {
     final vm = context.read<DesktopWorkspaceViewModel>();
@@ -1262,7 +1238,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     if (await blocks.save()) await vm.save();
   }
 
-  Future<void> _directDocument() async {
+  Future<void> _directDocument({bool showSource = false}) async {
     final blocks = context.read<XmlBlockWorkbenchViewModel>();
     if (blocks.busy) return;
     if (blocks.enabled) {
@@ -1289,7 +1265,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     }
     blocks.setEnabled(false);
     setState(() {
-      _flow = true;
+      _flow = !showSource;
+      if (showSource) _compactAgent = false;
       _compiledPreview = false;
     });
   }
@@ -1300,93 +1277,101 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
       builder: (context, bounds) => Column(
         children: [
           Container(
-            width: double.infinity,
-            height: workbenchLineHeight(context),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             color: Theme.of(context).colorScheme.surface,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: vm.busy || blocks.busy ? null : _saveDocument,
-                    child: const Text('저장'),
+            height: workbenchLineHeight(context, 46),
+            child: Row(
+              children: [
+                if (bounds.maxWidth >= 680) ...[
+                  const Icon(Icons.description_outlined, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          vm.workspace.qa!.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        if (MediaQuery.textScalerOf(context).scale(14) <= 17)
+                          Text(
+                            vm.dirty || blocks.dirty ? '저장할 변경 있음' : '저장됨',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                      ],
+                    ),
                   ),
-                  OutlinedButton(
-                    key: const Key('workspace-validate'),
-                    onPressed: vm.busy || blocks.busy
-                        ? null
-                        : _validateDocument,
-                    child: const Text('검증'),
-                  ),
-                  FilledButton(
-                    key: const Key('workspace-run'),
-                    onPressed: blocks.canExecuteDocument
-                        ? () async {
-                            _showResults(toggle: false);
-                            await blocks.executeDocument();
-                          }
-                        : null,
-                    child: const Text('실행'),
-                  ),
-                  if (vm.work.run.running)
-                    TextButton(
-                      onPressed: vm.work.cancel,
-                      child: const Text('취소'),
-                    ),
-                  if (!blocks.enabled)
-                    DesignReferenceButton(
-                      compact: true,
-                      blocked: vm.busy || blocks.busy,
-                    ),
-                  if (vm.workspace.qa?.storyboardStateKey != null)
-                    TextButton.icon(
-                      onPressed: vm.busy ? null : _openStoryboard,
-                      icon: const Icon(Icons.account_tree_outlined, size: 16),
-                      label: const Text('스토리보드'),
-                    ),
-                  if (vm.workspace.qa case final document?)
-                    TextButton.icon(
-                      onPressed: vm.busy || blocks.busy || blocks.enabled
-                          ? null
-                          : () {
-                              if (vm.work.flow.isDirty) vm.applyFlow();
-                              final author = StoryboardAuthoring(
-                                vm,
-                                sessionId: document.sessionId,
-                              );
-                              final selected = _storyboardReturn;
-                              final row =
-                                  selected?.projectId == author.projectId &&
-                                      selected?.documentId == document.id
-                                  ? author.board?.states
-                                        .where(
-                                          (s) =>
-                                              s.key == selected?.stateKey &&
-                                              document.hasStoryboardState(
-                                                s.key,
-                                              ),
-                                        )
-                                        .firstOrNull
-                                  : null;
-                              showStoryboardAgent(
-                                context,
-                                author,
-                                state: row,
-                                document: document,
-                              );
-                            },
-                      icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                      label: const Text('QA 에이전트'),
-                    ),
-                  const SizedBox(width: 12),
-                  if (blocks.busy)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
                 ],
-              ),
+                Flexible(
+                  flex: bounds.maxWidth >= 680 ? 3 : 1,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        TextButton.icon(
+                          key: const Key('workspace-save'),
+                          onPressed: vm.busy || blocks.busy
+                              ? null
+                              : _saveDocument,
+                          icon: const Icon(Icons.save_outlined, size: 16),
+                          label: const Text('저장'),
+                        ),
+                        const SizedBox(width: 4),
+                        OutlinedButton.icon(
+                          key: const Key('workspace-validate'),
+                          onPressed: vm.busy || blocks.busy
+                              ? null
+                              : _validateDocument,
+                          icon: const Icon(Icons.rule, size: 16),
+                          label: const Text('검증'),
+                        ),
+                        const SizedBox(width: 6),
+                        FilledButton.icon(
+                          key: const Key('workspace-run'),
+                          onPressed: blocks.canExecuteDocument
+                              ? () async {
+                                  _showResults(toggle: false);
+                                  await blocks.executeDocument();
+                                }
+                              : null,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                          label: const Text('실행'),
+                        ),
+                        if (vm.work.run.running)
+                          TextButton(
+                            onPressed: vm.work.cancel,
+                            child: const Text('취소'),
+                          ),
+                        if (!blocks.enabled)
+                          DesignReferenceButton(
+                            compact: true,
+                            blocked: vm.busy || blocks.busy,
+                          ),
+                        if (vm.workspace.qa?.storyboardStateKey != null)
+                          TextButton.icon(
+                            onPressed: vm.busy ? null : _openStoryboard,
+                            icon: const Icon(
+                              Icons.account_tree_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('스토리보드'),
+                          ),
+                        if (blocks.busy)
+                          const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           Container(
@@ -1417,7 +1402,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 240),
                       child: Text(
-                        '${vm.workspace.qa?.name ?? '문서'}${blocks.dirty ? ' *' : ''} / XML 블록',
+                        'XML 블록${blocks.dirty ? ' *' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1430,7 +1415,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           ? Theme.of(context).colorScheme.surfaceContainer
                           : null,
                     ),
-                    child: const Text('직접 문서 / Flow'),
+                    child: const Text('Flow'),
                   ),
                   TextButton(
                     onPressed: () {
@@ -1455,10 +1440,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       padding: const EdgeInsets.only(right: 12),
                       child: Text(
                         blocks.current ? '조합됨' : '조합 전',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xffbcbcbc),
-                        ),
+                        style: Theme.of(context).textTheme.labelSmall,
                       ),
                     ),
                 ],
@@ -1594,6 +1576,8 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
         children: [
           _resultSummary(vm, blocks),
           ExpansionTile(
+            key: ValueKey(vm.work.run.result?['runId']),
+            initiallyExpanded: vm.work.run.result?['outcome'] == 'failed',
             tilePadding: EdgeInsets.zero,
             title: Text(
               vm.work.run.checks.isEmpty

@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/qa_app.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
+import 'package:automated_qa_desktop/app/workbench/view_models/xml_block_workbench_view_model.dart';
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
 import 'package:automated_qa_desktop/features/run_review/services/engine_cli_service.dart';
 import 'package:automated_qa_desktop/features/run_review/models/engine_execution.dart';
@@ -57,15 +58,15 @@ void main() {
         reportRoot: '${session.path}/reports',
       );
       final xml = await service.exportXml(settings, jsonEncode(blueprint));
-      final input = File('${session.path}/input.xml');
-      await input.writeAsString(xml);
       late DesktopWorkspaceViewModel vm;
+      late XmlBlockWorkbenchViewModel blocks;
+      late String projectId, qaId;
+
       final evidence = <String, dynamic>{
-        'session': session.path,
         'engineVersion': manifest['engineVersion'],
         'archiveSha256': manifest['sha256'],
-        'actualAi': true,
-        'uiPath': 'project->QA->import->prompt->generate->preview->apply->validate->run->PNG',
+        'target': 'synthetic-loopback-web',
+        'uiPath': 'editor message -> proposal review -> explicit apply -> validate -> run -> verified PNG',
       };
       final boundaryKey = GlobalKey();
       Future<void> pumpUntil(bool Function() ready, {int seconds = 180}) async {
@@ -94,14 +95,55 @@ void main() {
         image.dispose();
       }
 
-      Future<void> dialogInput(String text) async {
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.byKey(const Key('workspace-dialog-input')),
-          text,
+      Future<void> tap(Finder finder) async {
+        await pumpUntil(() => finder.evaluate().isNotEmpty, seconds: 25);
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pump();
+      }
+
+      Future<void> editor() async {
+        if (find
+            .byKey(const Key('workspace-validate'))
+            .hitTestable()
+            .evaluate()
+            .isEmpty) {
+          await tap(find.byKey(const Key('toggle-qa-agent')));
+        }
+      }
+
+      Future<void> validate() async {
+        await tap(find.byKey(const Key('workspace-validate')));
+        await pumpUntil(() => vm.work.canUsePlan && !vm.busy && !blocks.busy);
+      }
+
+      Future<void> finish(String? previous, String outcome) async {
+        await pumpUntil(
+          () =>
+              !vm.busy &&
+              !blocks.busy &&
+              vm.workspace.qa?.lastRun?.runId != null &&
+              vm.workspace.qa?.lastRun?.runId != previous,
         );
-        await tester.tap(find.text('확인'));
-        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          vm.work.run.result?['outcome'],
+          outcome,
+          reason: vm.work.run.error,
+        );
+        expect(vm.workspace.qa!.lastRun!.outcome, outcome);
+      }
+
+      Future<void> closeResults() async {
+        final dialog = find.byType(Dialog);
+        if (dialog.evaluate().isNotEmpty) {
+          await tap(
+            find
+                .descendant(of: dialog.last, matching: find.text('결과 닫기'))
+                .first,
+          );
+        } else if (find.text('결과 접기').evaluate().isNotEmpty) {
+          await tap(find.text('결과 접기').first);
+        }
       }
 
       try {
@@ -114,6 +156,7 @@ void main() {
             child: Builder(
               builder: (context) {
                 vm = context.read<DesktopWorkspaceViewModel>();
+                blocks = context.read<XmlBlockWorkbenchViewModel>();
                 return RepaintBoundary(key: boundaryKey, child: const QaApp());
               },
             ),
@@ -125,74 +168,90 @@ void main() {
         expect(vm.work.settings.value.cliPath, settings.cliPath);
         vm.work.settings.update(settings);
         await capture('01-projects');
-        await tester.tap(find.text('프로젝트 만들기'));
-        await dialogInput('내일 테스트');
+        final ws = vm.workspace;
+        expect(
+          await ws.createProject('합성 웹 프로젝트', agentProvider: 'codex'),
+          isTrue,
+        );
+        projectId = ws.project!.id;
+        expect(await ws.createQa('인사 표시 검사', xml), isTrue);
+        qaId = ws.qa!.id;
+        vm.select(projectId, qaId);
+        blocks.setEnabled(false);
+        vm.work.settings.update(settings);
+        ws.editInstructions('원래 실행 대상과 기대 결과를 보존합니다.');
+        ws.editPrompt('로컬 데모의 인사 문구와 캡처를 확인합니다.');
+        expect(await vm.save(), isTrue);
+        await tester.pumpAndSettle();
+        final message = find.byKey(const Key('ai-request'));
+        if (message.evaluate().isEmpty) {
+          await tap(find.byKey(const Key('toggle-qa-agent')));
+        }
         await pumpUntil(
-          () => !vm.workspace.busy && vm.workspace.project != null,
+          () =>
+              message.evaluate().isNotEmpty &&
+              !vm.ai.loadingConversation &&
+              vm.ai.conversation?.qaId == qaId,
         );
-        await tester.tap(find.text('QA 만들기'));
-        await dialogInput('로컬 로그인');
-        await pumpUntil(() => !vm.workspace.busy && vm.workspace.qa != null);
-        await tester.tap(find.text('가져오기'));
-        await dialogInput(input.path);
-        await pumpUntil(() => !vm.work.editor.isBusy && vm.work.source == xml);
-        await tester.tap(find.text('프로젝트 지침 · QA 요청'));
-        await tester.pumpAndSettle();
-        final instruction = find.widgetWithText(TextField, '프로젝트 공통 지침');
-        await tester.enterText(instruction, '원본 대상과 기존 동작을 보존하고 QA 정의만 작성합니다.');
         await tester.enterText(
-          find.widgetWithText(TextField, '이 QA의 지속 요청'),
-          '로그인 결과와 증거를 검토합니다.',
-        );
-        await tester.tap(find.text('프로젝트 지침 · QA 요청'));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.descendant(
-            of: find.byKey(const Key('ai-request')),
-            matching: find.byType(TextField),
-          ),
+          message,
           '기존 모든 노드와 target, selectors, variables를 그대로 보존하세요. end로 들어가는 유일 edge에 action screenshot 노드 id=ai_evidence를 하나 삽입하세요. params는 {"required":true}입니다. 나머지 변경 없이 전체 XML을 반환하세요.',
         );
         await capture('02-request');
-        await tester.tap(find.byKey(const Key('ai-generate')));
-        await pumpUntil(() => !vm.ai.busy);
+        await tap(find.byKey(const Key('ai-generate')));
+        await pumpUntil(
+          () => vm.ai.turns.isNotEmpty && !vm.ai.busy && !vm.ai.sendingMessage,
+        );
+        expect(
+          vm.work.source,
+          xml,
+          reason: 'A proposal must leave the editor unchanged.',
+        );
         expect(vm.ai.status, 'review', reason: vm.ai.error);
         expect(
           vm.work.run.events,
           isEmpty,
           reason: 'AI creation must not execute QA',
         );
-        evidence['aiSession'] = vm.ai.proposal!.answer.sessionDirectory;
+        final review = vm.ai.reviewTurn;
+        expect(review?.status, 'proposal', reason: vm.ai.conversationError);
         evidence['changes'] = vm.ai.proposal!.changes;
-        await tester.ensureVisible(find.text('변경 미리보기'));
-        await tester.tap(find.text('변경 미리보기'));
-        await tester.pumpAndSettle();
+        await tap(find.byKey(ValueKey('review-${review!.id}')));
+        await pumpUntil(() => find.text('QA 변경 검토').evaluate().isNotEmpty);
+        expect(vm.work.source, xml);
         await capture('03-proposal');
-        await tester.tap(find.byKey(const Key('ai-apply')));
-        await tester.pumpAndSettle();
-        expect(vm.work.source, contains('ai_evidence'));
-        await tester.tap(find.text('저장').first);
-        await pumpUntil(() => !vm.workspace.busy && !vm.dirty);
-        await tester.tap(find.byKey(const Key('workspace-validate')));
-        await pumpUntil(() => !vm.work.run.busy);
-        expect(vm.work.canUsePlan, isTrue, reason: vm.work.run.error);
-        await tester.tap(find.byKey(const Key('workspace-run')));
-        await pumpUntil(() => !vm.work.run.busy && !vm.workspace.busy);
-        expect(
-          vm.work.run.result?['outcome'],
-          'passed',
-          reason: vm.work.run.error,
+        await tap(find.byKey(const Key('qa-agent-apply')));
+        await pumpUntil(
+          () => vm.ai.turns.any(
+            (turn) => turn.id == review.id && turn.status == 'applied',
+          ),
         );
+        expect(vm.work.source, contains('ai_evidence'));
+        expect(vm.work.run.events, isEmpty);
+        await editor();
+        await tap(find.text('저장').first);
+        await pumpUntil(() => !vm.workspace.busy && !vm.dirty);
+        await validate();
+        await tap(find.byKey(const Key('workspace-run')));
+        await finish(null, 'passed');
         expect(vm.work.run.images, isNotEmpty);
-        evidence['pass'] = vm.work.run.reportDirectory;
+        evidence['passRun'] = vm.workspace.qa!.lastRun!.runId;
         final imageTitle = find.textContaining('검증된 PNG').first;
-        await tester.ensureVisible(imageTitle);
-        await tester.tap(imageTitle);
+        await tap(imageTitle);
         await tester.pumpAndSettle();
+        final images = vm.work.run.images;
+        expect(
+          images.any(
+            (image) => find
+                .byKey(Key('evidence-image-${image.path}'))
+                .evaluate()
+                .isNotEmpty,
+          ),
+          isTrue,
+        );
         await capture('04-passed-png');
-        await tester.tap(find.text('결과 접기'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('블록 / Flow'));
+        await closeResults();
+        await tap(find.text('Flow').first);
         await tester.pumpAndSettle();
         final startBlock = find.byKey(const Key('flow-node-start'));
         await tester.ensureVisible(startBlock);
@@ -208,7 +267,7 @@ void main() {
         );
         await capture('06-flow-passed');
         evidence['flowSelectionAndPassedBadge'] = true;
-        await tester.tap(find.text('XML / JSON'));
+        await tap(find.text('XML 원문').first);
         await tester.pumpAndSettle();
         final failed = jsonDecode(
           jsonEncode(vm.work.run.plan!['blueprint']),
@@ -222,30 +281,32 @@ void main() {
           find.byKey(const Key('workspace-source')),
           jsonEncode(failed),
         );
-        await tester.tap(find.byKey(const Key('workspace-validate')));
-        await pumpUntil(() => !vm.work.run.busy);
-        await tester.tap(find.byKey(const Key('workspace-run')));
-        await pumpUntil(() => !vm.work.run.busy && !vm.workspace.busy);
-        expect(vm.work.run.result?['outcome'], 'failed');
-        evidence['fail'] = vm.work.run.reportDirectory;
+        await validate();
+        final passedRun = vm.workspace.qa!.lastRun!.runId;
+        await tap(find.byKey(const Key('workspace-run')));
+        await finish(passedRun, 'failed');
+        evidence['failedRun'] = vm.workspace.qa!.lastRun!.runId;
         await capture('05-failed');
+        await closeResults();
         node['timeoutMs'] = 30000;
         await tester.enterText(
           find.byKey(const Key('workspace-source')),
           jsonEncode(failed),
         );
-        await tester.tap(find.byKey(const Key('workspace-validate')));
-        await pumpUntil(() => !vm.work.run.busy);
-        await tester.tap(find.byKey(const Key('workspace-run')));
+        await validate();
+        final failedRun = vm.workspace.qa!.lastRun!.runId;
+        await tap(find.byKey(const Key('workspace-run')));
         await pumpUntil(
-          () => vm.work.run.events.any(
-            (e) => e['type'] == 'step.started' && e['nodeId'] == node['id'],
-          ),
+          () =>
+              vm.work.run.running &&
+              vm.work.run.events.any(
+                (e) => e['type'] == 'step.started' && e['nodeId'] == node['id'],
+              ),
         );
-        await tester.tap(find.text('취소').first);
-        await pumpUntil(() => !vm.work.run.busy && !vm.workspace.busy);
-        expect(vm.work.run.result?['outcome'], 'cancelled');
-        evidence['cancel'] = vm.work.run.reportDirectory;
+        if (find.byType(Dialog).evaluate().isNotEmpty) await closeResults();
+        await tap(find.text('취소').first);
+        await finish(failedRun, 'cancelled');
+        evidence['cancelledRun'] = vm.workspace.qa!.lastRun!.runId;
         final saved = await WorkspaceFileService(
           directory: Directory('${session.path}/workspace'),
         ).read();
@@ -254,13 +315,8 @@ void main() {
           'cancelled',
         );
         expect(saved.projects.single.instructions, isNotEmpty);
-        evidence['persistedLastRun'] = saved
-            .projects
-            .single
-            .documents
-            .single
-            .lastRun!
-            .toJson();
+        evidence['persistedLastRun'] =
+            saved.projects.single.documents.single.lastRun?.runId;
         final savedSource = saved.projects.single.documents.single.source;
         final previousScope = vm;
         await tester.pumpWidget(const SizedBox());
@@ -274,6 +330,7 @@ void main() {
             child: Builder(
               builder: (context) {
                 vm = context.read<DesktopWorkspaceViewModel>();
+                blocks = context.read<XmlBlockWorkbenchViewModel>();
                 return RepaintBoundary(key: boundaryKey, child: const QaApp());
               },
             ),
@@ -281,10 +338,11 @@ void main() {
         );
         await pumpUntil(() => vm.initialized);
         expect(identical(vm, previousScope), isFalse);
-        await tester.tap(find.text('내일 테스트').first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('로컬 로그인').first);
-        await tester.pumpAndSettle();
+        await tap(find.byKey(Key('home-project-$projectId')));
+        await tap(find.byKey(Key('home-qa-$qaId')));
+        await pumpUntil(
+          () => vm.workspace.qa?.id == qaId && vm.work.source == savedSource,
+        );
         expect(vm.work.source, savedSource);
         expect(vm.workspace.instructions, saved.projects.single.instructions);
         expect(
@@ -293,6 +351,16 @@ void main() {
         );
         expect(vm.workspace.qa!.lastRun!.outcome, 'cancelled');
         expect(vm.ai.request, isEmpty);
+        if (message.evaluate().isEmpty) {
+          await tap(find.byKey(const Key('toggle-qa-agent')));
+        }
+        await pumpUntil(
+          () =>
+              !vm.ai.loadingConversation &&
+              vm.ai.turns.any(
+                (turn) => turn.id == review.id && turn.status == 'applied',
+              ),
+        );
         await capture('07-restored');
         evidence['newProviderScopeRestore'] = true;
         evidence['status'] = 'passed';
@@ -303,7 +371,9 @@ void main() {
         ).writeAsString(const JsonEncoder.withIndent('  ').convert(evidence));
         await File('${output.path}/latest.json').writeAsString(
           jsonEncode({
-            'session': session.path,
+            'session': session.uri.pathSegments
+                .where((part) => part.isNotEmpty)
+                .last,
             'status': evidence['status'] ?? 'failed',
           }),
         );

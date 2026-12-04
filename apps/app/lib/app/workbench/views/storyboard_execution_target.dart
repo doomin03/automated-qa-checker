@@ -21,20 +21,26 @@ class StoryboardExecutionTarget extends StatelessWidget {
     children: [
       FieldCaption(
         '대상 플랫폼',
-        child: SegmentedButton<String>(
+        child: Wrap(
           key: const ValueKey('session-target-platform'),
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: 'web', label: Text('웹')),
-            ButtonSegment(value: 'android', label: Text('Android')),
-            ButtonSegment(value: 'ios', label: Text('iOS')),
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final option in const {
+              'web': '웹',
+              'android': 'Android',
+              'ios': 'iOS',
+            }.entries)
+              ChoiceChip(
+                label: Text(option.value),
+                selected: platform == option.key,
+                onSelected: enabled
+                    ? (selected) {
+                        if (selected) onPlatform(option.key);
+                      }
+                    : null,
+              ),
           ],
-          selected: {platform},
-          onSelectionChanged: enabled
-              ? (values) {
-                  if (values.single != platform) onPlatform(values.single);
-                }
-              : null,
         ),
       ),
       const SizedBox(height: 8),
@@ -44,10 +50,21 @@ class StoryboardExecutionTarget extends StatelessWidget {
           key: const ValueKey('session-execution-target'),
           controller: controller,
           enabled: enabled,
+          keyboardType: platform == 'web'
+              ? TextInputType.url
+              : TextInputType.text,
+          autocorrect: false,
+          enableSuggestions: false,
           decoration: InputDecoration(
             hintText: platform == 'web'
                 ? 'https://app.example.com'
                 : 'com.example.app',
+            helperText: switch (platform) {
+              'web' => '이 QA에서 처음 열 페이지 주소',
+              'android' => '기기에 설치할 앱의 패키지 이름',
+              _ => '테스트할 iOS 앱의 번들 ID',
+            },
+            helperMaxLines: 2,
           ),
         ),
       ),
@@ -68,6 +85,7 @@ class JourneyTargetDialog extends StatefulWidget {
 
 class _JourneyTargetDialogState extends State<JourneyTargetDialog> {
   late String platform = widget.platform;
+  final drafts = <String, String>{};
   late final controller = TextEditingController(text: widget.target);
   @override
   void dispose() {
@@ -92,8 +110,9 @@ class _JourneyTargetDialogState extends State<JourneyTargetDialog> {
           controller: controller,
           enabled: true,
           onPlatform: (p) => setState(() {
+            drafts[platform] = controller.text;
             platform = p;
-            controller.clear();
+            controller.text = drafts[p] ?? '';
           }),
         ),
       ),

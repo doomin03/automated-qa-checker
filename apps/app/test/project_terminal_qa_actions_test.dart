@@ -111,7 +111,8 @@ void main() {
                   sessions = context.read<ProjectAgentSessions>();
                   return Scaffold(
                     body: TextButton(
-                      onPressed: () => openProjectAgent(context, vm.workspace),
+                      onPressed: () =>
+                          openProjectAgentTerminal(context, vm.workspace),
                       child: const Text('프로젝트 터미널 열기'),
                     ),
                   );

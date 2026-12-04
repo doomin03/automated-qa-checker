@@ -208,6 +208,9 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     if (value['xml'] == '' &&
         value['summary'] is String &&
         (value['summary'] as String).trim().isNotEmpty) {
+      if (settings.allowConversationReply && value.length == 2) {
+        return AiAnswer(value['summary'], '', session.path);
+      }
       throw AiFailure('실행 가능한 QA를 만들 근거가 부족합니다. ${value['summary']}');
     }
     if (value.length != 2 ||

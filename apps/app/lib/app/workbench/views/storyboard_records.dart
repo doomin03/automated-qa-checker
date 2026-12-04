@@ -24,12 +24,14 @@ class _RecordsDialog extends StatefulWidget {
 
 class _RecordsDialogState extends State<_RecordsDialog> {
   final note = TextEditingController();
+  final search = TextEditingController();
   String? error;
   StorySource? source;
   bool writing = false, busy = false;
 
   @override
   void dispose() {
+    search.dispose();
     note.dispose();
     super.dispose();
   }
@@ -49,6 +51,7 @@ class _RecordsDialogState extends State<_RecordsDialog> {
       );
       if (!mounted) return;
       note.clear();
+      search.clear();
       setState(() {
         writing = false;
         source = null;
@@ -90,6 +93,23 @@ class _RecordsDialogState extends State<_RecordsDialog> {
     final entries = board.records.reversed
         .where((r) => block == null || r.stateKey == block.key)
         .toList();
+    final query = search.text.trim().toLowerCase();
+    final visible = query.isEmpty
+        ? entries
+        : entries
+              .where(
+                (entry) =>
+                    [
+                      entry.text,
+                      entry.kind.label,
+                      entry.screen,
+                      entry.state,
+                      entry.reference,
+                    ].whereType<String>().any(
+                      (text) => text.toLowerCase().contains(query),
+                    ),
+              )
+              .toList();
     final theme = Theme.of(context);
     return PopScope(
       canPop: !busy,
@@ -131,6 +151,24 @@ class _RecordsDialogState extends State<_RecordsDialog> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
+                if (!writing && entries.length > 1) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: search,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: '기록 ${entries.length}개에서 검색',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: search.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: '검색 지우기',
+                              icon: const Icon(Icons.clear),
+                              onPressed: () => setState(search.clear),
+                            ),
+                    ),
+                  ),
+                ],
                 const Divider(height: 24),
                 Flexible(
                   child: writing
@@ -154,7 +192,8 @@ class _RecordsDialogState extends State<_RecordsDialog> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              if (source != null) SelectableText(source!.reference),
+                              if (source != null)
+                                SelectableText(source!.reference),
                               Wrap(
                                 spacing: 8,
                                 children: [
@@ -163,11 +202,15 @@ class _RecordsDialogState extends State<_RecordsDialog> {
                                         ? null
                                         : () => selectSource(board.sources),
                                     icon: const Icon(Icons.attach_file),
-                                    label: Text(source == null ? '근거 자료 선택' : '근거 자료 변경'),
+                                    label: Text(
+                                      source == null ? '근거 자료 선택' : '근거 자료 변경',
+                                    ),
                                   ),
                                   if (source != null)
                                     TextButton(
-                                      onPressed: busy ? null : () => setState(() => source = null),
+                                      onPressed: busy
+                                          ? null
+                                          : () => setState(() => source = null),
                                       child: const Text('자료 연결 해제'),
                                     ),
                                 ],
@@ -185,21 +228,27 @@ class _RecordsDialogState extends State<_RecordsDialog> {
                             ],
                           ),
                         )
-                      : (entries.isEmpty
-                            ? const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Text('아직 기획 기록이 없습니다.'),
+                      : (visible.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                child: Text(
+                                  entries.isEmpty
+                                      ? '아직 기획 기록이 없습니다.'
+                                      : '검색어와 일치하는 기록이 없습니다.',
+                                ),
                               )
                             : ListView.separated(
                                 shrinkWrap: true,
-                                itemCount: entries.length,
+                                itemCount: visible.length,
                                 separatorBuilder: (_, _) =>
                                     const Divider(height: 22),
                                 itemBuilder: (context, i) => _RecordRow(
-                                  entry: entries[i],
+                                  entry: visible[i],
                                   archived:
-                                      entries[i].stateKey != null &&
-                                      !keys.contains(entries[i].stateKey),
+                                      visible[i].stateKey != null &&
+                                      !keys.contains(visible[i].stateKey),
                                 ),
                               )),
                 ),
@@ -293,7 +342,10 @@ class _RecordRow extends StatelessWidget {
                     '${entry.reference}\n버전 ${entry.version!.substring(0, 12)}${entry.quote == null ? '' : '\n${entry.quote}'}',
                   ),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('닫기')),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('닫기'),
+                    ),
                   ],
                 ),
               ),

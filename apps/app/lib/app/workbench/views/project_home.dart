@@ -325,7 +325,7 @@ class ProjectHome extends StatelessWidget {
                                             : () =>
                                                   openProjectAgent(context, ws),
                                         icon: const Icon(
-                                          Icons.terminal,
+                                          Icons.forum_outlined,
                                           size: 17,
                                         ),
                                         label: const Text('프로젝트 에이전트'),
