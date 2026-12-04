@@ -57,8 +57,7 @@ class _ProjectTerminalTabs extends StatefulWidget {
 }
 
 class _ProjectTerminalTabsState extends State<_ProjectTerminalTabs> {
-  int nextNumber = 1;
-  final numbers = <ProjectAgentTerminalModel, int>{};
+  final panels = <ProjectAgentTerminalModel, GlobalKey<_AgentPanelState>>{};
   final closing = <ProjectAgentTerminalModel>{};
   final autoStart = <ProjectAgentTerminalModel>{};
   String? problem;
@@ -86,12 +85,15 @@ class _ProjectTerminalTabsState extends State<_ProjectTerminalTabs> {
     listenable: widget.pool,
     builder: (context, _) {
       final models = widget.pool.tabsForProject(widget.id, widget.root);
-      final selected = widget.pool.forProject(widget.id, widget.root);
-      numbers.removeWhere((m, n) => !models.contains(m));
+      final selected = widget.pool.selectedForProject(widget.id, widget.root);
+      panels.removeWhere((m, _) => !models.contains(m));
       autoStart.removeWhere((m) => !models.contains(m));
-      for (final m in models) {
-        numbers.putIfAbsent(m, () => nextNumber++);
+      void select(int number, {bool focusInput = false}) {
+        final model = models.singleWhere((tab) => tab.tabNumber == number);
+        widget.pool.selectTab(widget.id, widget.root, model);
+        if (focusInput) panels[model]?.currentState?.focusInput();
       }
+
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -124,12 +126,12 @@ class _ProjectTerminalTabsState extends State<_ProjectTerminalTabs> {
               builder: (context, _) => TerminalTabStrip<int>(
                 keyPrefix: 'project',
                 addKey: const Key('project-terminal-add'),
-                selected: numbers[selected],
+                selected: selected?.tabNumber,
                 tabs: [
                   for (final m in models)
                     TerminalTabItem(
-                      numbers[m]!,
-                      '${m.providerId ?? '터미널'} ${numbers[m]}',
+                      m.tabNumber,
+                      '${m.providerId ?? '터미널'} ${m.tabNumber}',
                       running: m.running,
                       detail: m.running
                           ? '실행 중'
@@ -139,11 +141,8 @@ class _ProjectTerminalTabsState extends State<_ProjectTerminalTabs> {
                       close: closing.contains(m) ? null : () => closeTab(m),
                     ),
                 ],
-                onSelect: (n) => widget.pool.selectTab(
-                  widget.id,
-                  widget.root,
-                  models.singleWhere((m) => numbers[m] == n),
-                ),
+                onSelect: select,
+                onActivate: (n) => select(n, focusInput: true),
                 onAdd: widget.pool.canAddTab(widget.id, widget.root)
                     ? () {
                         final m = widget.pool.addTab(widget.id, widget.root);
@@ -159,38 +158,46 @@ class _ProjectTerminalTabsState extends State<_ProjectTerminalTabs> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           Expanded(
-            child: IndexedStack(
-              index: models.indexOf(selected),
-              sizing: StackFit.expand,
-              children: [
-                for (final m in models)
-                  ExcludeFocus(
-                    key: ObjectKey(m),
-                    excluding: m != selected,
-                    child: TickerMode(
-                      enabled: m == selected,
-                      child: _AgentPanel(
-                        m,
-                        widget.title,
-                        m == widget.voiceTask?.primary
-                            ? widget.voiceTask?.apply
-                            : null,
-                        autoStart.contains(m) ? widget.initialProvider : null,
-                        widget.chooseProvider,
-                        m == widget.voiceTask?.primary
-                            ? widget.voiceTask?.voice
-                            : null,
-                        widget.actions(m),
-                        projectTab: true,
-                        voiceDraft: m == widget.voiceTask?.primary
-                            ? widget.voiceTask?.draft
-                            : null,
-                        initialModel: widget.initialModel,
-                      ),
-                    ),
+            child: selected == null
+                ? const Center(child: Text('새 세션(+)을 눌러 터미널을 여세요.'))
+                : IndexedStack(
+                    index: models.indexOf(selected),
+                    sizing: StackFit.expand,
+                    children: [
+                      for (final m in models)
+                        ExcludeFocus(
+                          key: ObjectKey(m),
+                          excluding: m != selected,
+                          child: TickerMode(
+                            enabled: m == selected,
+                            child: _AgentPanel(
+                              m,
+                              widget.title,
+                              m == widget.voiceTask?.primary
+                                  ? widget.voiceTask?.apply
+                                  : null,
+                              autoStart.contains(m)
+                                  ? widget.initialProvider
+                                  : null,
+                              widget.chooseProvider,
+                              m == widget.voiceTask?.primary
+                                  ? widget.voiceTask?.voice
+                                  : null,
+                              widget.actions(m),
+                              projectTab: true,
+                              voiceDraft: m == widget.voiceTask?.primary
+                                  ? widget.voiceTask?.draft
+                                  : null,
+                              initialModel: widget.initialModel,
+                              key: panels.putIfAbsent(
+                                m,
+                                GlobalKey<_AgentPanelState>.new,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
           ),
         ],
       );

@@ -31,6 +31,11 @@
 - **WHEN** 터미널에 포커스한 채 Delete/Ctrl+C와 한글 입력을 사용한다
 - **THEN** 선택한 PTY만 해당 입력을 받고 canvas 노드나 다른 세션 입력을 변경하지 않는다
 
+#### Scenario: Closing and activating terminal tabs
+- **WHEN** 프로젝트 에이전트 또는 QA 도크에서 개별 탭을 닫는다
+- **THEN** 남은 탭의 번호와 PTY는 유지되고 마지막 탭을 닫으면 새 세션 요청까지 빈 상태로 남는다
+- **AND** 탭을 클릭하거나 실행 중인 터미널을 열면 해당 PTY에 바로 입력할 수 있고, 탭 목록에서 방향키로 이동하면 탐색 포커스가 탭에 남는다
+
 #### Scenario: Active view ownership
 - **WHEN** inline/modal 또는 split/tab 표현을 바꾼다
 - **THEN** 같은 session의 활성 TerminalView는 최대 하나이며 controller를 중복 dispose하지 않고 최초 PTY 크기도 실제 pane과 일치한다

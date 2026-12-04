@@ -260,7 +260,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       await shot('01-projects-1440');
       await tester.tap(find.byKey(Key('home-project-$p1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('home-qa-${'a' * 32}')));
+      await tester.tap(find.byKey(Key('home-qa-detail-${'a' * 32}')));
       await tester.pumpAndSettle();
       await shot('02-project-qa');
       server = await Process.start(

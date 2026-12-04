@@ -157,10 +157,13 @@ void main() {
         return true;
       });
       expect(done, isTrue);
+      String? openedQa;
       screen.value = ProjectHome(
         onStoryboard: () {},
         onCreate: (_) async {},
-        onOpen: (_, _) async {},
+        onOpen: (_, qa) async {
+          openedQa = qa;
+        },
         onReceived: () {},
       );
       await tester.pumpAndSettle();
@@ -177,6 +180,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'QA 1999'), findsOneWidget);
       expect(find.text('QA 0'), findsNothing);
+      final lastQa = 1999.toRadixString(16).padLeft(32, '0');
+      await tester.tap(find.byKey(Key('home-qa-detail-$lastQa')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .element(find.byType(ProjectHome))
+            .read<ProjectHomeViewModel>()
+            .selectedLocalQa,
+        lastQa,
+      );
+      expect(openedQa, isNull);
+      await tester.tap(find.byKey(Key('home-qa-$lastQa')));
+      expect(openedQa, lastQa);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

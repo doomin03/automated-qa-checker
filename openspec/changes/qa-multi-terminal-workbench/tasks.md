@@ -36,6 +36,10 @@
 - [x] 승인된 VS Code 스타일 목업을 Flutter 터미널 도크에 적용하고 PTY와 작성자 수명을 보존한다.
 - [x] 아이콘/메뉴 액션, controller 보존, 작은 화면/큰 글자와 준비 진단 회귀 13개 PASS, analyzer 및 Windows Release build PASS. 초기 overflow 실패·로컬 SDK/asset·전체 verify 제한은 docs/validation-terminal-dock-design.md에 기록한다.
 
+## 7. Terminal tab lifecycle and focus
+
+- [x] 7.1 프로젝트와 QA 도크에서 중간 탭과 마지막 탭을 닫고 다시 추가하는 회귀를 검증했다. `project_terminal_tabs_test.dart`에서는 실제 Windows PTY를 띄우고 탭을 클릭한 다음 한글 입력과 Enter를 보냈다. 자식 프로세스가 UTF-8 바이트 `ed959ceab880`와 `0d`를 돌려주었고 다른 탭의 출력은 변하지 않았다. `multi_terminal_dock_test.dart`에서 두 세션의 키 입력 분리와 빈 상태를 확인했다.
+
 ## 현재 완료 근거
 
 - 1.1/1.3: `app-tests-final`의 pool 최대8/제거 후 슬롯복구·구독 분리 및 기존 native20세션/부모 선종료 자식 정리 PASS, `spawn-close-final` 실제 지연 spawn 중 close/dispose 소유 PID 종료 PASS. full 전체 exit는 아래 통합 인수와 별도로 구분한다.

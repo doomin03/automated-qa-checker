@@ -165,7 +165,7 @@ void main() {
     expect(find.text('문서 이름'), findsNothing);
     await tester.tap(find.byTooltip('파일'));
     await tester.pumpAndSettle();
-    expect(find.text('XML 직접 열기'), findsOneWidget);
+    expect(find.text('QA 파일 열기'), findsOneWidget);
     expect(find.text('내보내기'), findsOneWidget);
     await tester.tap(find.text('문서 이름'));
     await tester.pumpAndSettle();

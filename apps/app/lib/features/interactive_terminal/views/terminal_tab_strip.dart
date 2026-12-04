@@ -22,6 +22,7 @@ class TerminalTabStrip<T extends Object> extends StatefulWidget {
     required this.tabs,
     required this.selected,
     required this.onSelect,
+    required this.onActivate,
     this.onAdd,
     this.addKey,
     this.keyPrefix = 'terminal',
@@ -29,6 +30,7 @@ class TerminalTabStrip<T extends Object> extends StatefulWidget {
   final List<TerminalTabItem<T>> tabs;
   final T? selected;
   final ValueChanged<T> onSelect;
+  final ValueChanged<T> onActivate;
   final VoidCallback? onAdd;
   final Key? addKey;
   final String keyPrefix;
@@ -193,7 +195,7 @@ class _TerminalTabStripState<T extends Object>
                                                   const RoundedRectangleBorder(),
                                             ),
                                             onPressed: () =>
-                                                widget.onSelect(tab.id),
+                                                widget.onActivate(tab.id),
                                             child: Row(
                                               children: [
                                                 Icon(
@@ -256,7 +258,7 @@ class _TerminalTabStripState<T extends Object>
                     size: 18,
                     color: foreground,
                   ),
-                  onSelected: widget.onSelect,
+                  onSelected: widget.onActivate,
                   itemBuilder: (_) => [
                     for (final tab in widget.tabs)
                       CheckedPopupMenuItem<T>(

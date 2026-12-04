@@ -61,9 +61,13 @@ class TerminalWorkbenchViewModel extends ChangeNotifier {
   bool isWriter(TerminalSessionViewModel item) => _writers[item.qaIdentity] == item.id && !_barriers.contains(item.qaIdentity);
   TerminalSessionViewModel _make(TerminalService service, {bool preview = false}) {
     final id = 'terminal-${++_serial}';
+    var number = preview ? 0 : 1;
+    while (_sessions.any((tab) => tab.tabNumber == number)) {
+      number++;
+    }
     late TerminalSessionViewModel item;
     item = TerminalSessionViewModel(desktop, service, documents,
-      id: id, isWriter: () => isWriter(item),
+      id: id, tabNumber: number, isWriter: () => isWriter(item),
       writerEpoch: () => _epochs[item.qaIdentity] ?? 0, previewEnabled: preview,
       canEditDocument: () => composition?.enabled != true,
       documentModeRevision: () => _modeEpoch);
@@ -118,7 +122,7 @@ class TerminalWorkbenchViewModel extends ChangeNotifier {
     poolError = null;
     final qa = identity, item = _make(_serviceFactory());
     item.provider = profile.id;
-    item.displayName = '${profile.label} ${_sessions.length + 1}';
+    item.displayName = '${profile.label} ${item.tabNumber}';
     item.qaIdentity = qa;
     _sessions.add(item);
     selectedId = item.id;
@@ -139,7 +143,7 @@ class TerminalWorkbenchViewModel extends ChangeNotifier {
     _firstUsed = true;
     item.previewEnabled = false;
     item.qaIdentity = identity;
-    item.displayName = 'Codex ${_sessions.length + 1}';
+    item.displayName = 'Codex ${item.tabNumber}';
     _sessions.add(item);
     selectedId = item.id;
     if (!_writers.containsKey(identity) && !_barriers.contains(identity)) {

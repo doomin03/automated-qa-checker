@@ -21,6 +21,7 @@ class ProjectAgentTerminalModel extends ChangeNotifier {
     this.projectRoot,
     this.projectId,
     this.tabId,
+    this.tabNumber = 1,
     this.conversations,
     TerminalService? service,
   }) : service = service ?? TerminalService() {
@@ -38,6 +39,7 @@ class ProjectAgentTerminalModel extends ChangeNotifier {
   final Map<String, dynamic>? plan;
   final String? projectRoot;
   final String? projectId, tabId;
+  final int tabNumber;
   final ProjectConversationRepository? conversations;
   ProjectConversationLease? _lease;
   CodexTerminalIdentity? _codexIdentity;

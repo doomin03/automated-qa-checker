@@ -17,6 +17,7 @@ class TerminalSessionViewModel extends ChangeNotifier {
     this.service,
     this.documents, {
     required this.id,
+    this.tabNumber = 0,
     required this.isWriter,
     required this.writerEpoch,
     bool Function()? canEditDocument,
@@ -32,6 +33,7 @@ class TerminalSessionViewModel extends ChangeNotifier {
     desktop.addListener(_desktopChanged);
   }
   final String id;
+  final int tabNumber;
   final bool Function() isWriter;
   final int Function() writerEpoch;
   final bool Function() canEditDocument;

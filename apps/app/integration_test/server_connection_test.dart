@@ -88,7 +88,7 @@ void main() {
         await tester.tap(project);
         await tester.pumpAndSettle();
         final row = find.byKey(Key('home-qa-$qaId'));
-        await tester.tap(find.descendant(of: row, matching: find.text('열기')));
+        await tester.tap(row);
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('보기'));
         await tester.pumpAndSettle();

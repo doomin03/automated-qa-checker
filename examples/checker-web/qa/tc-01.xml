@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<blueprint schemaVersion="qa.blueprint/v1" id="shared-page-navigation" name="공유 시나리오 화면 전환">
+  <flow id="shared-page-flow" entryNode="start">
+    <variables><![CDATA[{}]]></variables>
+    <nodes>
+      <node id="start" type="start"></node>
+      <node id="open" type="action" action="launch"><params><![CDATA[{"target":"portal"}]]></params></node>
+      <node id="navigate" type="action" action="tap"><params><![CDATA[{"selector":"sharedTab"}]]></params></node>
+      <node id="verify" type="assertion" action="assertText" timeoutMs="7000"><params><![CDATA[{"selector":"pageHeading","expected":"공용 시나리오와 실행"}]]></params></node>
+      <node id="capture" type="action" action="screenshot"><params><![CDATA[{}]]></params></node>
+      <node id="end" type="end"></node>
+    </nodes>
+    <edges>
+      <edge from="start" to="open"/>
+      <edge from="open" to="navigate"/>
+      <edge from="navigate" to="verify"/>
+      <edge from="verify" to="capture"/>
+      <edge from="capture" to="end"/>
+    </edges>
+  </flow>
+  <selectors><![CDATA[{"schemaVersion":"qa.selectors/v1","id":"demo-selectors","selectors":{"sharedTab":{"web":{"strategy":"css","value":"nav a[href=\"/qa/shared\"]"}},"pageHeading":{"web":{"strategy":"css","value":"main h1"}}}}]]></selectors>
+  <target><![CDATA[{"schemaVersion":"qa.target/v1","id":"local-web","platform":"web","launchTargets":{"portal":"http://127.0.0.1:47831/qa/blueprints"},"allowedOrigins":["http://127.0.0.1:47831"],"environment":"local"}]]></target>
+</blueprint>

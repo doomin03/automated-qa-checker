@@ -43,3 +43,25 @@ Desktop은 node events/result/evidence와 오류·취소를 구분해 SHALL 표�
 - **WHEN** CLI 비정상 종료 또는 최종 result 누락이 발생한다
 - **THEN** 완료 성공을 표시하지 않고 환경 오류와 진단을 보여준다.
 
+### Requirement: Blueprint workspace presentation
+Desktop SHALL 실제 Flow의 노드, 대상과 기대값을 종류별 카드로 표시하고 카드 선택, 핀 연결, 단계별 실행 상태를 같은 그래프에서 제공한다.
+
+#### Scenario: Inspect a block in the editor
+- **WHEN** 사용자가 넓은 창에서 Flow를 열고 블록을 선택한다
+- **THEN** 어두운 격자 캔버스 양옆에 탐색과 세부 정보가 보이고, 선택한 블록의 설정 및 같은 실행에서 확인한 판정이 나타난다.
+
+#### Scenario: Edit in a narrow window
+- **WHEN** 작업 공간이 좁아 상시 패널을 표시하기 어렵다
+- **THEN** 캔버스의 공간을 확보하고 사용자가 속성을 열어 선택 블록을 편집할 수 있다.
+
+### Requirement: Project scenario file exchange
+Desktop SHALL 프로젝트에 전체 시나리오 파일을 가져와 Flow로 열고 현재 QA를 독립 실행 가능한 XML 파일로 내보낼 수 있게 한다.
+
+#### Scenario: Open a complete scenario in its project
+- **WHEN** 사용자가 프로젝트에서 XML 또는 JSON 파일을 선택한다
+- **THEN** 고정 엔진이 원문을 검증한 후 프로젝트에 저장하며 같은 원문을 다시 선택하면 기존 QA를 연다. 기존 QA 행을 누르면 유효한 직접 문서를 Flow로 열고 별도 상세 동작에서 실행 이력을 확인한다.
+
+#### Scenario: Export the current document
+- **WHEN** 사용자가 현재 QA를 XML로 내보낼 위치를 선택한다
+- **THEN** 직접 XML은 원문을 보존하고 JSON 및 수정한 Flow는 엔진으로 XML로 변환하며 파일 블록은 검증한 조합 결과를 쓴다. 취소와 검증 실패 시 대상 파일을 유지한다.
+

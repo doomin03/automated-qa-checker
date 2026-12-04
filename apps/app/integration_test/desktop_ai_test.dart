@@ -352,12 +352,7 @@ void main() {
         await pumpUntil(() => vm.initialized);
         expect(identical(vm, previousScope), isFalse);
         await tap(find.byKey(Key('home-project-$projectId')));
-        await tap(
-          find.descendant(
-            of: find.byKey(Key('home-qa-$qaId')),
-            matching: find.widgetWithText(TextButton, '열기'),
-          ),
-        );
+        await tap(find.byKey(Key('home-qa-$qaId')));
         await pumpUntil(
           () => vm.workspace.qa?.id == qaId && vm.work.source == savedSource,
         );

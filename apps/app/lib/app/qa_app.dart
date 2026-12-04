@@ -12,13 +12,10 @@ class QaApp extends StatefulWidget {
 }
 
 class _QaAppState extends State<QaApp> {
-  ThemeMode mode = ThemeMode.system;
+  ThemeMode mode = ThemeMode.light;
   void toggle() {
-    final now = mode == ThemeMode.system
-        ? MediaQuery.platformBrightnessOf(context)
-        : (mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
     setState(
-      () => mode = now == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
+      () => mode = mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
     );
   }
 

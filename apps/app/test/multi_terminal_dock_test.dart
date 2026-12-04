@@ -100,6 +100,12 @@ void main() {
     final again=tester.widget<TerminalView>(find.byKey(ValueKey('interactive-terminal-${a.id}')));
     expect(again.controller,same(av.controller));expect(again.scrollController,same(av.scrollController));
     expect(again.scrollController!.offset,offset);
+    await tester.tap(find.byKey(ValueKey('terminal-tab-${a.id}')));await tester.pumpAndSettle();
+    expect(av.focusNode!.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(services[0].inputs.last, '\r');
+    await tester.tap(find.byKey(ValueKey('terminal-tab-${b.id}')));await tester.pumpAndSettle();
+    expect(bv.focusNode!.hasFocus, isTrue);
     // The compact icon toolbar must still operate the selected real session.
     expect(find.byTooltip('새 세션'), findsOneWidget);
     expect(find.byKey(ValueKey('terminal-tab-close-${b.id}')), findsOneWidget);
@@ -123,7 +129,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(pool.sessions,[b]);expect(pool.selected,b);
     expect(services[0].alive,false);expect(services[1].alive,true);
+    final label = b.displayName;
+    await tester.runAsync(() => pool.add(TerminalProfile('cmd', '명령 프롬프트',Platform.resolvedExecutable,readiness:'available')));
+    expect(b.displayName, label);
+    expect(pool.selected.tabNumber, 1);
+    expect(pool.selected.displayName, isNot(label));
     await tester.runAsync(pool.closeAll);
+    await tester.runAsync(() async {
+      for (final tab in pool.sessions) {
+        await pool.remove(tab.id);
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(pool.selectedId, isNull);
+    expect(find.byType(TerminalView), findsNothing);
+    expect(find.byTooltip('새 세션'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());await tester.pump();
     engine.dispose();documents.dispose();await tester.runAsync(()=>folder.delete(recursive:true));
   });

@@ -341,8 +341,30 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
 
   Future<void> _select(String? project, String? qa) async {
     if (!await _leave() || !mounted) return;
-    context.read<DesktopWorkspaceViewModel>().select(project, qa);
-    if (mounted) setState(() => _compiledPreview = false);
+    final vm = context.read<DesktopWorkspaceViewModel>();
+    final blocks = context.read<XmlBlockWorkbenchViewModel>();
+    vm.select(project, qa);
+    setState(() {
+      _flow = false;
+      _compiledPreview = false;
+    });
+    if (qa == null) return;
+    await blocks.loadingDocument;
+    bool current() =>
+        mounted && vm.workspace.projectId == project && vm.workspace.qaId == qa;
+    if (!current() || blocks.enabled || vm.work.source.trim().isEmpty) return;
+    await vm.validate();
+    if (!mounted || !current()) return;
+    setState(() => _flow = vm.work.canUsePlan);
+    if (!vm.work.canUsePlan) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            vm.work.run.error ?? vm.error ?? 'Flow를 열 수 없습니다. 원문을 확인하세요.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _openStoryboard({
@@ -623,7 +645,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                         if (value == 'instructions') _authoringInstructions(vm);
                         if (value == 'direct-file') _openDirectFile();
                         if (value == 'rename') _renameDocument(vm);
-                        if (value == 'export') _exportDocument(vm, blocks);
+                        if (value == 'export') _exportDocument(blocks);
                         if (value == 'direct-path') {
                           _openDirectFile(usePath: true);
                         }
@@ -643,6 +665,12 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                             value: 'agent-drafts',
                             child: Text('작성한 QA 가져오기'),
                           ),
+                        if (ws.project != null)
+                          PopupMenuItem(
+                            value: 'direct-file',
+                            enabled: !vm.busy && !blocks.busy,
+                            child: const Text('QA 파일 열기'),
+                          ),
                         const PopupMenuItem(
                           value: 'import',
                           child: Text('XML 블록 가져오기'),
@@ -658,11 +686,6 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                             child: const Text('QA 작성 지침'),
                           ),
                           PopupMenuItem(
-                            value: 'direct-file',
-                            enabled: !vm.busy && !blocks.busy,
-                            child: const Text('XML 직접 열기'),
-                          ),
-                          PopupMenuItem(
                             value: 'rename',
                             enabled: !vm.busy && !blocks.busy,
                             child: const Text('문서 이름'),
@@ -673,10 +696,11 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                             child: const Text('내보내기'),
                           ),
                         ],
-                        const PopupMenuItem(
-                          value: 'direct-path',
-                          child: Text('직접 XML 경로 입력'),
-                        ),
+                        if (ws.project != null)
+                          const PopupMenuItem(
+                            value: 'direct-path',
+                            child: Text('QA 파일 경로 입력'),
+                          ),
                         const PopupMenuItem(
                           value: 'settings',
                           child: Text('실행 환경 / 연결'),
@@ -880,6 +904,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     ? ProjectHome(
                         onStoryboard: _openStoryboard,
                         onWebQa: () => _templateQa(webOnly: true),
+                        onImportFile: _openDirectFile,
                         onNewSession: () => _openStoryboard(newSession: true),
                         onSession: (id) => _openStoryboard(sessionId: id),
                         onCreate: _create,
@@ -1087,22 +1112,40 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
 
   Future<void> _openDirectFile({bool usePath = false}) async {
     final vm = context.read<DesktopWorkspaceViewModel>(),
-        blocks = context.read<XmlBlockWorkbenchViewModel>(),
-        owner = context.read<XmlBlockWorkbenchViewModel>().identity;
+        blocks = context.read<XmlBlockWorkbenchViewModel>();
+    final ws = vm.workspace;
+    final project = ws.projectId, owner = blocks.identity;
+    if (project == null || blocks.busy || vm.busy) return;
+    bool current() =>
+        mounted && ws.projectId == project && blocks.identity == owner;
     final path = usePath
         ? await _input('가져올 XML / JSON 절대 경로')
         : await blocks.chooseFile(allowJson: true);
-    if (path == null || !mounted || owner != blocks.identity) return;
-    if (!await _leave() || !mounted || owner != blocks.identity) return;
-    await vm.importFile(path);
-    if (mounted && owner == blocks.identity && vm.work.editor.error == null) {
-      blocks.setEnabled(false);
+    if (!current()) return;
+    if (path == null) {
+      if (blocks.error != null) _fileNotice(blocks.error!);
+      return;
+    }
+    if (!await _leave() || !mounted || !current()) return;
+    if (ws.repository.projectPath(project) == null &&
+        !await connectProjectFolder(context, ws, destination: project)) {
+      return;
+    }
+    if (!current()) return;
+    final imported = await blocks.importProjectDocument(path);
+    if (!mounted || ws.projectId != project) return;
+    if (imported) {
       setState(() {
         _flow = true;
         _compiledPreview = false;
       });
+    } else {
+      _fileNotice(blocks.error ?? 'QA 파일을 열 수 없습니다.');
     }
   }
+
+  void _fileNotice(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _validateDocument() async {
     await context.read<XmlBlockWorkbenchViewModel>().validateDocument();
@@ -1121,23 +1164,22 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     }
   }
 
-  Future<void> _exportDocument(
-    DesktopWorkspaceViewModel vm,
-    XmlBlockWorkbenchViewModel blocks,
-  ) async {
+  Future<void> _exportDocument(XmlBlockWorkbenchViewModel blocks) async {
     final owner = blocks.identity;
     final composed = _composition;
-    final path = await _input('내보낼 XML / JSON 경로 · 기존 파일 교체');
-    if (path == null ||
-        !mounted ||
-        blocks.identity != owner ||
-        composed != _composition) {
+    final path = await blocks.chooseXmlDestination();
+    if (!mounted || blocks.identity != owner || composed != _composition) {
       return;
     }
-    if (composed) {
-      await blocks.export(path);
-    } else {
-      await vm.work.editor.save(path);
+    if (path == null) {
+      if (blocks.error != null) _fileNotice(blocks.error!);
+      return;
+    }
+    final saved = await blocks.export(path);
+    if (mounted && blocks.identity == owner) {
+      _fileNotice(
+        saved ? 'XML 저장 완료 · $path' : blocks.error ?? 'XML을 저장하지 못했습니다.',
+      );
     }
   }
 

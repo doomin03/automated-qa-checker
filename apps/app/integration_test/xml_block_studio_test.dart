@@ -19,6 +19,8 @@ import 'package:automated_qa_desktop/features/scenario_editor/services/scenario_
 class FixtureFilePicker implements ScenarioFilePicker {
   String? next;
   @override
+  Future<String?> saveXml(String suggestedName) => choose();
+  @override
   Future<String?> choose({bool allowJson = false}) async {
     final value = next;
     next = null;

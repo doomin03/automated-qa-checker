@@ -118,6 +118,7 @@ class _AgentPanel extends StatefulWidget {
     this.initialModel,
     this.voiceDraft,
     this.projectTab = false,
+    super.key,
   });
   final ProjectAgentTerminalModel model;
   final String title;
@@ -142,6 +143,24 @@ class _AgentPanelState extends State<_AgentPanel> {
   }
 
   final focus = FocusNode();
+  bool wasRunning = false;
+  void focusInput() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          widget.model.running &&
+          focus.canRequestFocus &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        focus.requestFocus();
+      }
+    });
+  }
+
+  void trackInputReady() {
+    final running = widget.model.running;
+    if (running && !wasRunning) focusInput();
+    wasRunning = running;
+  }
+
   final controller = TerminalController();
   VoiceQaPlan? reviewed;
   bool changingPermission = false, checkingDraft = false;
@@ -258,6 +277,8 @@ class _AgentPanelState extends State<_AgentPanel> {
   @override
   void initState() {
     super.initState();
+    widget.model.addListener(trackInputReady);
+    trackInputReady();
     widget.model.addListener(syncSentRequest);
     if (widget.voiceBridge != null) {
       reviewed = VoiceQaPlan.read(widget.voiceDraft?.plan ?? widget.model.plan);
@@ -275,6 +296,7 @@ class _AgentPanelState extends State<_AgentPanel> {
 
   @override
   void dispose() {
+    widget.model.removeListener(trackInputReady);
     widget.model.removeListener(syncSentRequest);
     if (widget.voiceBridge != null) {
       widget.model.removeListener(terminalChanged);

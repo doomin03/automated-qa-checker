@@ -45,12 +45,17 @@ class ProjectAgentSessions extends ChangeNotifier {
 
   ProjectAgentTerminalModel _new(_ProjectTabs group, {bool primary = false}) {
     if (_disposed || _ending != null) throw StateError('프로젝트 터미널을 종료하는 중입니다.');
+    var number = 1;
+    while (group.tabs.any((tab) => tab.tabNumber == number)) {
+      number++;
+    }
     final model = ProjectAgentTerminalModel(
       null,
       profiles,
       preferences,
       projectRoot: group.root,
       projectId: group.id,
+      tabNumber: number,
       tabId: primary
           ? primaryTerminalId(group.id, group.root)
           : newTerminalUuid(),
@@ -87,8 +92,11 @@ class ProjectAgentSessions extends ChangeNotifier {
   }
 
   List<ProjectAgentTerminalModel> tabsForProject(String id, String root) {
-    forProject(id, root);
-    return List.unmodifiable(_projects[id]!.tabs);
+    final group = _projects[id];
+    if (group == null || !sameTerminalProjectRoot(group.root, root)) {
+      return const [];
+    }
+    return List.unmodifiable(group.tabs);
   }
 
   bool canAddTab(String id, String root) {
@@ -102,8 +110,8 @@ class ProjectAgentSessions extends ChangeNotifier {
 
   ProjectAgentTerminalModel addTab(String id, String root) {
     if (!canAddTab(id, root)) throw StateError('기존 터미널 탭을 닫은 뒤 추가하세요.');
-    if (_projects[id] == null) primaryForProject(id, root);
-    final tab = _new(_project(id, root));
+    final group = _project(id, root);
+    final tab = _new(group, primary: group.tabs.isEmpty);
     notifyListeners();
     return tab;
   }

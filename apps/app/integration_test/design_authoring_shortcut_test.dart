@@ -119,12 +119,7 @@ void main() {
     final project = find.byKey(const Key('home-project-$projectId'));
     await waitFor(() => project.evaluate().isNotEmpty);
     await tap(project);
-    await tap(
-      find.descendant(
-        of: find.byKey(const Key('home-qa-$qaId')),
-        matching: find.text('열기'),
-      ),
-    );
+    await tap(find.byKey(const Key('home-qa-$qaId')));
     final add = find.text('디자인 기준 추가');
     await waitFor(() => add.evaluate().isNotEmpty && !desktop.busy);
     await tap(add);

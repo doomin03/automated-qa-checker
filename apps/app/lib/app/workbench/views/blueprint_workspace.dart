@@ -10,7 +10,10 @@ import 'package:provider/provider.dart';
 import '../view_models/desktop_workspace_view_model.dart';
 import '../view_models/canvas_layout_view_model.dart';
 import '../../../core/widgets/qa_brand.dart';
+import '../../../features/run_review/models/engine_execution.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
+
+part 'blueprint_graph_parts.dart';
 
 class BlueprintWorkspace extends StatefulWidget {
   const BlueprintWorkspace({super.key});
@@ -24,7 +27,7 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
   String? _dragging, _wireFrom, _wireLabel;
   Offset? _wireEnd;
   final Map<String, Offset> _drag = {};
-  bool _properties = false, _runSnapshot = false;
+  bool _properties = true, _runSnapshot = false;
   String? _fitIdentity;
   String? _shownFailure;
   @override
@@ -37,7 +40,14 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
     final scale = math
         .min(viewport.width / canvas.width, viewport.height / canvas.height)
         .clamp(.02, 1.0);
-    _transform.value = Matrix4.identity()..scaleByDouble(scale, scale, 1, 1);
+    _transform.value = Matrix4.identity()
+      ..translateByDouble(
+        (viewport.width - canvas.width * scale) / 2,
+        (viewport.height - canvas.height * scale) / 2,
+        0,
+        1,
+      )
+      ..scaleByDouble(scale, scale, 1, 1);
   }
 
   @override
@@ -56,8 +66,14 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
             _drag[nodes[i]['id']] ?? layout.position(b!, nodes[i]['id'], i),
     };
     final size = Size(
-      positions.values.fold<double>(1100, (v, p) => math.max(v, p.dx + 260)),
-      positions.values.fold<double>(650, (v, p) => math.max(v, p.dy + 180)),
+      positions.values.fold<double>(
+        300,
+        (v, p) => math.max(v, p.dx + _BlockCard.width + 40),
+      ),
+      positions.values.fold<double>(
+        240,
+        (v, p) => math.max(v, p.dy + _BlockCard.height + 45),
+      ),
     );
     final fitIdentity =
         '${desktop.workspace.qaId}/${nodes.map((n) => n['id']).join('/')}';
@@ -108,6 +124,24 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
     final check = currentRun
         ? run.checks.where((c) => c['nodeId'] == selected?['id']).firstOrNull
         : null;
+    final failedStep = currentRun && selected != null
+        ? run.events
+              .where(
+                (event) =>
+                    event['type'] == 'step.finished' &&
+                    event['nodeId'] == selected['id'] &&
+                    event['outcome'] == 'failed',
+              )
+              .lastOrNull
+        : null;
+    final failureImages = (failedStep?['artifacts'] as List? ?? const [])
+        .whereType<Map>()
+        .where((entry) => entry['type'] == 'screenshot')
+        .map((entry) => entry['path'])
+        .toSet();
+    final failureImage = run.images
+        .where((image) => failureImages.contains(image.path))
+        .firstOrNull;
     final theme = Theme.of(context), colors = theme.colorScheme;
     return Theme(
       data: theme,
@@ -128,6 +162,33 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (bounds.maxWidth >= 1130 && b != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.account_tree_outlined,
+                                color: colors.primary,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                'QA 블루프린트',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Container(
+                                width: 1,
+                                height: 16,
+                                color: colors.outlineVariant,
+                              ),
+                            ],
+                          ),
+                        ),
                       PopupMenuButton<String>(
                         tooltip: '블록 추가',
                         enabled: !readonly,
@@ -270,6 +331,23 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (b != null && bounds.maxWidth >= 1130)
+                      SizedBox(
+                        width: (bounds.maxWidth * .15).clamp(162.0, 208.0),
+                        child: _BlueprintOutline(
+                          title:
+                              desktop.workspace.qa?.name ??
+                              b['name']?.toString() ??
+                              'QA',
+                          nodes: nodes,
+                          states: states,
+                          selected: desktop.selectedNode,
+                          onSelect: (id) {
+                            desktop.selectNode(id);
+                            setState(() => _properties = true);
+                          },
+                        ),
+                      ),
                     Expanded(
                       child: ClipRect(
                         key: _viewport,
@@ -292,369 +370,132 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                     ],
                                   ),
                                 )
-                              : InteractiveViewer(
-                                  key: const Key('blueprint-viewport'),
-                                  transformationController: _transform,
-                                  constrained: false,
-                                  minScale: .02,
-                                  maxScale: 2.5,
-                                  boundaryMargin: const EdgeInsets.all(500),
-                                  panEnabled:
-                                      _dragging == null && _wireFrom == null,
-                                  scaleEnabled:
-                                      _dragging == null && _wireFrom == null,
-                                  child: SizedBox(
-                                    key: const Key('blueprint-canvas'),
-                                    width: size.width,
-                                    height: size.height,
-                                    child: Stack(
-                                      children: [
-                                        Positioned.fill(
-                                          child: CustomPaint(
-                                            painter: _BlueprintPainter(
-                                              positions,
-                                              edges,
-                                              nodes,
-                                              _wireFrom,
-                                              _wireLabel,
-                                              _wireEnd,
+                              : CustomPaint(
+                                  painter: _BlueprintGrid(_transform),
+                                  child: InteractiveViewer(
+                                    key: const Key('blueprint-viewport'),
+                                    transformationController: _transform,
+                                    constrained: false,
+                                    minScale: .02,
+                                    maxScale: 2.5,
+                                    boundaryMargin: const EdgeInsets.all(500),
+                                    panEnabled:
+                                        _dragging == null && _wireFrom == null,
+                                    scaleEnabled:
+                                        _dragging == null && _wireFrom == null,
+                                    child: SizedBox(
+                                      key: const Key('blueprint-canvas'),
+                                      width: size.width,
+                                      height: size.height,
+                                      child: Stack(
+                                        children: [
+                                          Positioned.fill(
+                                            child: CustomPaint(
+                                              painter: _BlueprintPainter(
+                                                positions,
+                                                edges,
+                                                nodes,
+                                                _wireFrom,
+                                                _wireLabel,
+                                                _wireEnd,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        for (final node in nodes)
-                                          Positioned(
-                                            left: positions[node['id']]!.dx,
-                                            top: positions[node['id']]!.dy,
-                                            child: Container(
-                                              width: 200,
-                                              height: 112,
-                                              decoration: BoxDecoration(
-                                                color: Bp.node,
-                                                borderRadius:
-                                                    BorderRadius.circular(11),
-                                                border: Border.all(
-                                                  color:
-                                                      desktop.selectedNode ==
-                                                          node['id']
-                                                      ? Bp.select
-                                                      : states[node['id']] ==
-                                                            'failed'
-                                                      ? Bp.fail
-                                                      : Bp.nodeEdge,
-                                                  width:
-                                                      desktop.selectedNode ==
-                                                              node['id'] ||
-                                                          states[node['id']] ==
-                                                              'failed'
-                                                      ? 2
-                                                      : 1,
+                                          for (final node in nodes)
+                                            Positioned(
+                                              left: positions[node['id']]!.dx,
+                                              top: positions[node['id']]!.dy,
+                                              child: _BlockCard(
+                                                node: node,
+                                                ordinal:
+                                                    nodes.indexOf(node) + 1,
+                                                state: states[node['id']],
+                                                selected:
+                                                    desktop.selectedNode ==
+                                                    node['id'],
+                                                readonly: readonly,
+                                                onSelect: () {
+                                                  desktop.selectNode(
+                                                    node['id'],
+                                                  );
+                                                  setState(
+                                                    () => _properties = true,
+                                                  );
+                                                },
+                                                onStart: () {
+                                                  desktop.selectNode(
+                                                    node['id'],
+                                                  );
+                                                  setState(
+                                                    () =>
+                                                        _dragging = node['id'],
+                                                  );
+                                                },
+                                                onMove: (delta) => setState(
+                                                  () => _drag[node['id']] =
+                                                      positions[node['id']]! +
+                                                      delta,
                                                 ),
-                                                boxShadow: const [
-                                                  BoxShadow(
-                                                    color: Color(0x73000000),
-                                                    blurRadius: 24,
-                                                    offset: Offset(0, 10),
-                                                  ),
-                                                ],
-                                              ),
-                                              child: Column(
-                                                children: [
-                                                  GestureDetector(
-                                                    key: Key(
-                                                      'blueprint-node-${node['id']}',
-                                                    ),
-                                                    onTap: () {
-                                                      desktop.selectNode(
-                                                        node['id'],
-                                                      );
-                                                      setState(
-                                                        () =>
-                                                            _properties = true,
-                                                      );
-                                                    },
-                                                    onPanStart: readonly
-                                                        ? null
-                                                        : (_) {
-                                                            desktop.selectNode(
-                                                              node['id'],
-                                                            );
-                                                            setState(
-                                                              () => _dragging =
-                                                                  node['id'],
-                                                            );
-                                                          },
-                                                    onPanUpdate: readonly
-                                                        ? null
-                                                        : (e) {
-                                                            setState(
-                                                              () => _drag[node['id']] =
-                                                                  positions[node['id']]! +
-                                                                  e.delta,
-                                                            );
-                                                          },
-                                                    onPanEnd: readonly
-                                                        ? null
-                                                        : (_) {
-                                                            final point = _drag
-                                                                .remove(
-                                                                  node['id'],
-                                                                );
-                                                            if (point != null) {
-                                                              layout.move(
-                                                                node['id'],
-                                                                point,
-                                                              );
-                                                            }
-                                                            setState(
-                                                              () => _dragging =
-                                                                  null,
-                                                            );
-                                                          },
-                                                    child: Container(
-                                                      height: 32,
-                                                      width: 200,
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 10,
-                                                            vertical: 6,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: Bp.head(node),
-                                                        borderRadius:
-                                                            const BorderRadius.vertical(
-                                                              top:
-                                                                  Radius.circular(
-                                                                    10,
-                                                                  ),
-                                                            ),
-                                                      ),
-                                                      child: Text(
-                                                        '${node['type']} · ${node['id']}',
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 13,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  Expanded(
-                                                    child: Row(
-                                                      children: [
-                                                        if (node['type'] !=
-                                                            'start')
-                                                          DragTarget<String>(
-                                                            onWillAcceptWithDetails:
-                                                                (d) =>
-                                                                    !readonly &&
-                                                                    d.data !=
-                                                                        node['id'],
-                                                            onAcceptWithDetails:
-                                                                (d) {
-                                                                  flow.connect(
-                                                                    d.data,
-                                                                    node['id'],
-                                                                    _wireLabel ??
-                                                                        '',
-                                                                  );
-                                                                  setState(() {
-                                                                    _wireFrom =
-                                                                        null;
-                                                                    _wireEnd =
-                                                                        null;
-                                                                  });
-                                                                },
-                                                            builder:
-                                                                (
-                                                                  context,
-                                                                  c,
-                                                                  r,
-                                                                ) => Container(
-                                                                  key: Key(
-                                                                    'pin-in-${node['id']}',
-                                                                  ),
-                                                                  width: 24,
-                                                                  height: 60,
-                                                                  alignment:
-                                                                      Alignment
-                                                                          .center,
-                                                                  child: Icon(
-                                                                    Icons
-                                                                        .circle,
-                                                                    size: 12,
-                                                                    color:
-                                                                        c.isEmpty
-                                                                        ? Bp.muted
-                                                                        : Bp.wire,
-                                                                  ),
-                                                                ),
-                                                          ),
-                                                        Expanded(
-                                                          child: Padding(
-                                                            padding:
-                                                                const EdgeInsets.all(
-                                                                  6,
-                                                                ),
-                                                            child: Column(
-                                                              crossAxisAlignment:
-                                                                  CrossAxisAlignment
-                                                                      .start,
-                                                              mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .center,
-                                                              children: [
-                                                                Text(
-                                                                  '${node['action'] ?? node['condition']?['variable'] ?? node['type']}',
-                                                                  style: const TextStyle(
-                                                                    color:
-                                                                        Bp.text,
-                                                                  ),
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                ),
-                                                                const SizedBox(
-                                                                  height: 8,
-                                                                ),
-                                                                Text(
-                                                                  states[node['id']] ??
-                                                                      '미실행',
-                                                                  key: ValueKey(
-                                                                    'blueprint-outcome-${node['id']}',
-                                                                  ),
-                                                                  style: TextStyle(
-                                                                    fontSize:
-                                                                        11,
-                                                                    color:
-                                                                        states[node['id']] == 'passed'
-                                                                        ? Bp.pass
-                                                                        : states[node['id']] == 'failed'
-                                                                        ? Bp.fail
-                                                                        : states[node['id']] == 'running'
-                                                                        ? Bp.running
-                                                                        : Bp.muted,
-                                                                  ),
-                                                                ),
-                                                              ],
+                                                onStop: () {
+                                                  final position = _drag.remove(
+                                                    node['id'],
+                                                  );
+                                                  if (position != null) {
+                                                    layout.move(
+                                                      node['id'],
+                                                      position,
+                                                    );
+                                                  }
+                                                  setState(
+                                                    () => _dragging = null,
+                                                  );
+                                                },
+                                                onWire: (label) => setState(() {
+                                                  _wireFrom = node['id'];
+                                                  _wireLabel = label;
+                                                }),
+                                                onPointer: (point) {
+                                                  final box =
+                                                      _viewport.currentContext
+                                                              ?.findRenderObject()
+                                                          as RenderBox?;
+                                                  if (box != null) {
+                                                    setState(
+                                                      () => _wireEnd =
+                                                          _transform.toScene(
+                                                            box.globalToLocal(
+                                                              point,
                                                             ),
                                                           ),
-                                                        ),
-                                                        if (node['type'] !=
-                                                            'end')
-                                                          Column(
-                                                            mainAxisAlignment:
-                                                                MainAxisAlignment
-                                                                    .center,
-                                                            children: [
-                                                              for (final label
-                                                                  in node['type'] ==
-                                                                          'branch'
-                                                                      ? [
-                                                                          'true',
-                                                                          'false',
-                                                                        ]
-                                                                      : [''])
-                                                                Draggable<
-                                                                  String
-                                                                >(
-                                                                  data:
-                                                                      node['id'],
-                                                                  maxSimultaneousDrags:
-                                                                      readonly
-                                                                      ? 0
-                                                                      : 1,
-                                                                  feedback: const Icon(
-                                                                    Icons
-                                                                        .circle,
-                                                                    size: 14,
-                                                                    color:
-                                                                        Bp.wire,
-                                                                  ),
-                                                                  onDragStarted: () => setState(() {
-                                                                    _wireFrom =
-                                                                        node['id'];
-                                                                    _wireLabel =
-                                                                        label;
-                                                                  }),
-                                                                  onDragUpdate: (d) {
-                                                                    final box =
-                                                                        _viewport.currentContext?.findRenderObject()
-                                                                            as RenderBox?;
-                                                                    if (box !=
-                                                                        null) {
-                                                                      setState(
-                                                                        () => _wireEnd = _transform.toScene(
-                                                                          box.globalToLocal(
-                                                                            d.globalPosition,
-                                                                          ),
-                                                                        ),
-                                                                      );
-                                                                    }
-                                                                  },
-                                                                  onDragEnd: (_) =>
-                                                                      setState(() {
-                                                                        _wireFrom =
-                                                                            null;
-                                                                        _wireEnd =
-                                                                            null;
-                                                                      }),
-                                                                  child: Container(
-                                                                    key: Key(
-                                                                      'pin-out-${node['id']}-$label',
-                                                                    ),
-                                                                    height: 30,
-                                                                    padding:
-                                                                        const EdgeInsets.symmetric(
-                                                                          horizontal:
-                                                                              5,
-                                                                        ),
-                                                                    child: Row(
-                                                                      children: [
-                                                                        if (label
-                                                                            .isNotEmpty)
-                                                                          Text(
-                                                                            label,
-                                                                            style: const TextStyle(
-                                                                              fontSize: 10,
-                                                                            ),
-                                                                          ),
-                                                                        const SizedBox(
-                                                                          width:
-                                                                              4,
-                                                                        ),
-                                                                        const Icon(
-                                                                          Icons
-                                                                              .circle,
-                                                                          size:
-                                                                              12,
-                                                                          color:
-                                                                              Bp.wire,
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  ),
-                                                                ),
-                                                            ],
-                                                          ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ],
+                                                    );
+                                                  }
+                                                },
+                                                onConnect: (from) {
+                                                  flow.connect(
+                                                    from,
+                                                    node['id'],
+                                                    _wireLabel ?? '',
+                                                  );
+                                                  setState(() {
+                                                    _wireFrom = null;
+                                                    _wireEnd = null;
+                                                  });
+                                                },
+                                                onWireEnd: () => setState(() {
+                                                  _wireFrom = null;
+                                                  _wireEnd = null;
+                                                }),
                                               ),
                                             ),
-                                          ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                         ),
                       ),
                     ),
-                    if (_properties && bounds.maxWidth >= 950)
+                    if (b != null && _properties && bounds.maxWidth >= 950)
                       SizedBox(
                         width: 270,
                         child: Material(
@@ -670,96 +511,102 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        const _DetailCaption('세부 정보'),
+                                        Text(
+                                          desktop.workspace.qa?.name ??
+                                              'QA 그래프',
+                                          style: theme.textTheme.titleMedium,
+                                        ),
+                                        const SizedBox(height: 10),
                                         const Text('블록을 선택하여 속성을 편집하세요.'),
                                         const SizedBox(height: 16),
-                                        Text(
-                                          '${nodes.length} blocks · ${edges.length} connections',
-                                        ),
-                                        if (b != null)
-                                          TextButton(
-                                            onPressed: readonly
-                                                ? null
-                                                : () async {
-                                                    final result =
-                                                        await showDialog<
-                                                          Map<String, dynamic>
-                                                        >(
-                                                          context: context,
-                                                          builder: (_) => TargetForm(
-                                                            blueprint: b,
-                                                            strategies: flow
-                                                                .locatorStrategies,
-                                                            platformStrategies:
-                                                                flow.platformStrategies,
-                                                          ),
-                                                        );
-                                                    if (result != null &&
-                                                        mounted) {
-                                                      flow.settings(result);
-                                                    }
-                                                  },
-                                            child: const Text('대상 / 선택자 설정'),
+                                        if (b['target']?['platform']
+                                            case final String platform)
+                                          Text(
+                                            '실행 대상  $platform',
+                                            style: theme.textTheme.labelMedium,
                                           ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${nodes.length}개 블록 · ${edges.length}개 연결',
+                                        ),
+                                        TextButton(
+                                          onPressed: readonly
+                                              ? null
+                                              : () async {
+                                                  final result =
+                                                      await showDialog<
+                                                        Map<String, dynamic>
+                                                      >(
+                                                        context: context,
+                                                        builder: (_) => TargetForm(
+                                                          blueprint: b,
+                                                          strategies: flow
+                                                              .locatorStrategies,
+                                                          platformStrategies: flow
+                                                              .platformStrategies,
+                                                        ),
+                                                      );
+                                                  if (result != null &&
+                                                      mounted) {
+                                                    flow.settings(result);
+                                                  }
+                                                },
+                                          child: const Text('대상 / 선택자 설정'),
+                                        ),
                                       ],
                                     ),
                                   ),
                                 )
-                              : Column(
-                                  children: [
-                                    Expanded(
-                                      child: AbsorbPointer(
-                                        absorbing: readonly,
-                                        child: NodeForm(
-                                          key: ValueKey(
-                                            '${desktop.workspace.qaId}/${selected['id']}/${jsonEncode(selected)}',
-                                          ),
-                                          node: selected,
-                                          editor: flow,
-                                          onSaved: (n) => flow.updateNode(
-                                            selected['id'],
-                                            n,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    if (!readonly)
-                                      TextButton(
-                                        onPressed: () =>
-                                            flow.removeNode(selected['id']),
-                                        child: const Text('블록 삭제'),
-                                      ),
-                                    SizedBox(
-                                      height: 90,
-                                      child: ListView(
-                                        children: [
-                                          for (var i = 0; i < edges.length; i++)
-                                            if (edges[i]['from'] ==
-                                                    selected['id'] ||
-                                                edges[i]['to'] ==
-                                                    selected['id'])
-                                              ListTile(
-                                                dense: true,
-                                                title: Text(
-                                                  '${edges[i]['from']} → ${edges[i]['to']} ${edges[i]['label'] ?? ''}',
-                                                  style: const TextStyle(
-                                                    fontSize: 11,
-                                                  ),
+                              : _BlockInspector(
+                                  node: selected,
+                                  ordinal: nodes.indexOf(selected) + 1,
+                                  edges: edges,
+                                  state: states[selected['id']],
+                                  check: failedStep == null
+                                      ? check
+                                      : {
+                                          if (selected['params']?['expected'] !=
+                                              null)
+                                            'expected':
+                                                selected['params']['expected'],
+                                          if (failedStep['failure']?['message'] !=
+                                              null)
+                                            'reason':
+                                                failedStep['failure']['message'],
+                                          ...?check,
+                                        },
+                                  image: failureImage,
+                                  onEdit: readonly
+                                      ? null
+                                      : () async {
+                                          final revision = flow.revision,
+                                              qa = desktop.workspace.qaId;
+                                          final changed =
+                                              await showDialog<
+                                                Map<String, dynamic>
+                                              >(
+                                                context: context,
+                                                builder: (_) => NodeForm(
+                                                  node: selected,
+                                                  editor: flow,
                                                 ),
-                                                trailing: readonly
-                                                    ? null
-                                                    : IconButton(
-                                                        icon: const Icon(
-                                                          Icons.close,
-                                                          size: 14,
-                                                        ),
-                                                        onPressed: () =>
-                                                            flow.removeEdge(i),
-                                                      ),
-                                              ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
+                                              );
+                                          if (mounted &&
+                                              qa == desktop.workspace.qaId &&
+                                              flow.revision == revision &&
+                                              !run.running &&
+                                              changed != null) {
+                                            flow.updateNode(
+                                              selected['id'],
+                                              changed,
+                                            );
+                                          }
+                                        },
+                                  onDelete: readonly
+                                      ? null
+                                      : () => flow.removeNode(selected['id']),
+                                  onUnlink: readonly ? null : flow.removeEdge,
                                 ),
                         ),
                       ),
@@ -789,12 +636,44 @@ class _BlueprintPainter extends CustomPainter {
   final Offset? pointer;
   @override
   void paint(Canvas canvas, Size size) {
-    const BpGrid().paint(canvas, size);
+    for (final node in nodes) {
+      final pos = positions[node['id']];
+      if (pos == null) continue;
+      final bounds = Rect.fromLTWH(
+        pos.dx - 12,
+        pos.dy - 29,
+        _BlockCard.width + 24,
+        _BlockCard.height + 42,
+      );
+      final group = RRect.fromRectAndRadius(bounds, const Radius.circular(10));
+      final color = Bp.head(node);
+      canvas.drawRRect(group, Paint()..color = color.withValues(alpha: .055));
+      canvas.drawRRect(
+        group,
+        Paint()
+          ..color = color.withValues(alpha: .28)
+          ..style = PaintingStyle.stroke,
+      );
+      final title = TextPainter(
+        text: TextSpan(
+          text: _blockGroup(node),
+          style: TextStyle(
+            color: Color.lerp(Bp.muted, color, .18),
+            fontSize: 10.5,
+            fontFamily: 'Pretendard',
+            fontFamilyFallback: ['Malgun Gothic', 'Segoe UI'],
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      title.paint(canvas, Offset(bounds.left + 11, bounds.top + 6));
+      title.dispose();
+    }
     void wire(String id, String? tag, Offset end) {
       final start = positions[id];
       if (start == null) return;
-      final branch = nodes.any((n) => n['id'] == id && n['type'] == 'branch');
-      final a = start + Offset(200, branch ? (tag == 'false' ? 86 : 56) : 72);
+      final a = start + Offset(_BlockCard.width - 6, _BlockCard.outputY(tag));
       final distance = math.max(70, (end.dx - a.dx).abs() * .5);
       final pen = Paint()
         ..color = tag == 'false'
@@ -820,7 +699,11 @@ class _BlueprintPainter extends CustomPainter {
     for (final edge in edges) {
       final end = positions[edge['to']];
       if (end != null) {
-        wire(edge['from'], edge['label'], end + const Offset(0, 72));
+        wire(
+          edge['from'],
+          edge['label'],
+          end + const Offset(6, _BlockCard.pinY),
+        );
       }
     }
     if (from != null && pointer != null) wire(from!, label, pointer!);

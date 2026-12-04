@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 import '../../../features/xml_blocks/models/xml_block_document.dart';
 import '../../../features/xml_blocks/repositories/document_authoring_repository.dart';
@@ -165,11 +164,21 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
   }
 
   Future<String?> chooseFile({bool allowJson = false}) async {
-    if (busy || desktop.busy || identity == null) return null;
+    final project = desktop.workspace.projectId;
+    if (busy ||
+        desktop.busy ||
+        project == null ||
+        (!allowJson && identity == null)) {
+      return null;
+    }
     final owner = identity, ticket = _generation;
+    error = null;
     try {
       final path = await picker.choose(allowJson: allowJson);
-      return !_disposed && identity == owner && ticket == _generation
+      return !_disposed &&
+              desktop.workspace.projectId == project &&
+              identity == owner &&
+              ticket == _generation
           ? path
           : null;
     } catch (e) {
@@ -177,6 +186,83 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
         error = '파일 선택 창을 열 수 없습니다. 경로 입력을 사용하세요. ($e)';
         _notify();
       }
+      return null;
+    }
+  }
+
+  Future<bool> importProjectDocument(String path) async {
+    final ws = desktop.workspace, project = desktop.workspace.project;
+    if (project == null || busy || desktop.busy || _disposed) return false;
+    if (ws.repository.projectPath(project.id) == null) {
+      error = 'QA를 저장할 프로젝트 폴더를 먼저 연결하세요.';
+      _notify();
+      return false;
+    }
+    final stamp = desktop.stamp;
+    final ticket = _generation;
+    busy = true;
+    error = null;
+    _notify();
+    try {
+      final source = await files.read(path);
+      if (_disposed || desktop.stamp != stamp) return false;
+      final existing = project.documents
+          .where((q) => q.source == source)
+          .firstOrNull;
+      final settings = desktop.work.settings.execution.copyWith(
+        referenceRoot: existing?.referenceRoot ?? '',
+        appiumConfig: existing?.appiumConfig ?? '',
+      );
+      final prepared = await engine.prepare(settings, source);
+      if (_disposed || desktop.stamp != stamp || desktop.busy) return false;
+      if (existing != null) {
+        desktop.select(project.id, existing.id);
+      } else {
+        final fileName = path.replaceAll('\\', '/').split('/').last;
+        final dot = fileName.lastIndexOf('.');
+        final base = dot > 0 ? fileName.substring(0, dot) : fileName;
+        final names = project.documents.map((q) => q.name).toSet();
+        var name = base, index = 2;
+        while (names.contains(name)) {
+          name = '$base (${index++})';
+        }
+        if (!await desktop.createQaFromSource(name, source)) {
+          throw StateError(ws.error ?? 'QA 파일을 프로젝트에 저장하지 못했습니다.');
+        }
+      }
+      final owner = ws.qaId;
+      await loadingDocument;
+      if (_disposed || ws.projectId != project.id || ws.qaId != owner) {
+        return false;
+      }
+      if (!enabled) {
+        desktop.work.flow.load(
+          Map<String, dynamic>.from(prepared.plan['blueprint']),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (!_disposed && ws.projectId == project.id) error = '$e';
+      return false;
+    } finally {
+      if (ticket == _generation) busy = false;
+      _notify();
+    }
+  }
+
+  Future<String?> chooseXmlDestination() async {
+    final qa = desktop.workspace.qa;
+    if (qa == null || busy || desktop.busy) return null;
+    final owner = identity;
+    error = null;
+    try {
+      final name = qa.name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_');
+      final path = await picker.saveXml('$name.xml');
+      if (_disposed || owner != identity || path == null) return null;
+      return path.toLowerCase().endsWith('.xml') ? path : '$path.xml';
+    } catch (e) {
+      if (!_disposed && owner == identity) error = '저장 위치를 선택할 수 없습니다. $e';
+      _notify();
       return null;
     }
   }
@@ -189,9 +275,7 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
     error = null;
     _notify();
     try {
-      final runtime = jsonDecode(
-        await rootBundle.loadString('assets/desktop-engine-runtime.json'),
-      ) as Map<String, dynamic>;
+      final runtime = await desktop.catalog.runtime();
       final engineIdentity = {
         for (final key in [
           'packageName',
@@ -536,20 +620,46 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> export(String path) async {
-    if (!current) {
-      error = '현재 조합을 먼저 검증하세요.';
-      _notify();
-      return;
-    }
-    final ticket = _generation;
+  Future<bool> export(String path) async {
+    if (busy || desktop.busy || identity == null || _disposed) return false;
+    final owner = identity;
+    if (enabled && !current && !await compile()) return false;
+    if (_disposed || owner != identity || busy || desktop.busy) return false;
+    final settings = desktop.work.settings.execution;
+    final stamp = desktop.stamp, flowRevision = desktop.work.flow.revision;
+    final source = enabled
+        ? compiledXml!
+        : desktop.work.flow.isDirty
+        ? desktop.work.flow.source
+        : desktop.work.source;
+    final ticket = _generation, blockRevision = revision;
+    busy = true;
+    error = null;
+    _notify();
     try {
-      await files.write(path, compiledXml!);
-      if (ticket == _generation) error = null;
+      if (!path.toLowerCase().endsWith('.xml')) {
+        throw const FormatException('XML 파일 확장자는 .xml이어야 합니다.');
+      }
+      final xml = source.trimLeft().startsWith('<')
+          ? source
+          : await engine.exportXml(settings, source);
+      await engine.prepare(settings, xml);
+      if (_disposed ||
+          desktop.stamp != stamp ||
+          ticket != _generation ||
+          blockRevision != revision ||
+          flowRevision != desktop.work.flow.revision) {
+        return false;
+      }
+      await files.write(path, xml);
+      return true;
     } catch (e) {
       if (ticket == _generation) error = '$e';
+      return false;
+    } finally {
+      if (ticket == _generation) busy = false;
+      _notify();
     }
-    _notify();
   }
 
   Future<void> validateDocument() async {

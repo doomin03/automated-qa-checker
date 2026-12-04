@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:automated_qa_desktop/features/interactive_terminal/repositories/terminal_preferences_repository.dart';
 import 'package:automated_qa_desktop/features/interactive_terminal/services/terminal_profile_service.dart';
 import 'package:automated_qa_desktop/features/interactive_terminal/view_models/project_agent_sessions.dart';
@@ -95,9 +97,102 @@ void main() {
       await tester.tap(find.text('터미널 열기'));
       await tester.pumpAndSettle();
       expect(pool.forProject(project, root), same(third));
+      expect(find.byKey(const ValueKey('project-tab-3')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('project-tab-close-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('project-tab-close-3')));
+      await tester.pumpAndSettle();
+      expect(pool.tabsForProject(project, root), isEmpty);
+      expect(pool.selectedForProject(project, root), isNull);
+      expect(find.byType(TerminalView), findsNothing);
+      await tester.tap(find.byKey(const Key('project-terminal-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('project-tab-1')), findsOneWidget);
+      expect(pool.tabsForProject(project, root).single.tabId, first.tabId);
       await tester.tap(find.byTooltip('닫기'));
       await tester.pumpAndSettle();
       await pool.closeAll();
     },
   );
+  testWidgets('clicking a project tab sends Enter to the actual Windows PTY', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('qa-project-tab-input-');
+    final sessions = ProjectAgentSessions(
+      TerminalProfileService(),
+      TerminalPreferencesRepository(temp.path),
+    );
+    final first = sessions.forProject('test', temp.path);
+    final second = sessions.addTab('test', temp.path);
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showProjectTerminalTabs(
+                  context,
+                  sessions: sessions,
+                  projectId: 'test',
+                  projectRoot: temp.path,
+                  title: '실제 PTY',
+                  actions: (_) => const SizedBox(),
+                ),
+                child: const Text('열기'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('열기'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        final node = (await Process.run('where.exe', [
+          'node.exe',
+        ])).stdout.toString().trim().split('\r\n').first;
+        await first.service.start(node, [
+          File('test/fixtures/pty_fixture.cjs').absolute.path,
+          'echo',
+          '${temp.path}/receipt.json',
+        ], temp.path);
+        await _until(() => first.terminal.buffer.getText().contains('READY'));
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('project-tab-1')));
+      await tester.pumpAndSettle();
+      final view = tester.widget<TerminalView>(
+        find.byKey(const Key('project-agent-pty')),
+      );
+      expect(view.focusNode!.hasFocus, isTrue);
+      final prefix =
+          tester.testTextInput.editingState?['text'] as String? ?? '';
+      tester.testTextInput.enterText('$prefix한글');
+      await tester.pump();
+      await tester.runAsync(
+        () => _until(
+          () => first.terminal.buffer.getText().contains('INPUT:ed959ceab880'),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.runAsync(
+        () =>
+            _until(() => first.terminal.buffer.getText().contains('INPUT:0d')),
+      );
+      expect(second.terminal.buffer.getText(), isNot(contains('INPUT:0d')));
+      expect(first.service.pid, isNotNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(sessions.closeAll);
+      sessions.dispose();
+      temp.deleteSync(recursive: true);
+    }
+  }, skip: !Platform.isWindows);
+}
+
+Future<void> _until(bool Function() condition) async {
+  final end = DateTime.now().add(const Duration(seconds: 10));
+  while (!condition() && DateTime.now().isBefore(end)) {
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+  }
+  expect(condition(), isTrue);
 }

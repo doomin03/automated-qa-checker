@@ -179,7 +179,9 @@ void main() {
       await tester.runAsync(() async {
         await desktop.createProject('A');
         await desktop.createQa('QA-A');
-        while (blocks.busy) { await Future<void>.delayed(const Duration(milliseconds: 10)); }
+        while (blocks.busy) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
         blocks.setEnabled(false);
         engine.blueprint = jsonDecode(desktop.work.source);
         desktop.ai.configure(
@@ -188,9 +190,14 @@ void main() {
         await terminal.start();
         expect(terminal.state, 'synced');
         final file = File('${terminal.session!.path}/scenario.json');
-        final projectGuides = await desktop.workspace.repository.guides(desktop.workspace.projectId!);
+        final projectGuides = await desktop.workspace.repository.guides(
+          desktop.workspace.projectId!,
+        );
         for (final guide in projectGuides.entries) {
-          expect(await File('${terminal.session!.path}/${guide.key}').readAsString(), guide.value);
+          expect(
+            await File('${terminal.session!.path}/${guide.key}').readAsString(),
+            guide.value,
+          );
         }
         final first = jsonDecode(desktop.work.source) as Map<String, dynamic>;
         first['name'] = '외부수정';
@@ -437,6 +444,24 @@ void main() {
     final branch = desktop.work.flow.nodes.last['id'];
     expect(find.byKey(Key('pin-out-$branch-true')), findsOneWidget);
     expect(find.byKey(Key('pin-out-$branch-false')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('outline-name')));
+    await tester.pump();
+    expect(desktop.selectedNode, 'name');
+    expect(find.byKey(const Key('blueprint-edit-node')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('blueprint-edit-node')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '취소'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(700, 610);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('outline-name')), findsNothing);
+    expect(find.byKey(const Key('blueprint-edit-node')), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, '속성'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '취소'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(

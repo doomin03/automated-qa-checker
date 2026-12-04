@@ -93,6 +93,7 @@ class ProjectHome extends StatelessWidget {
     required this.onStoryboard,
     this.onNewSession,
     this.onWebQa,
+    this.onImportFile,
     this.onSession,
     required this.onOpen,
     required this.onReceived,
@@ -103,6 +104,7 @@ class ProjectHome extends StatelessWidget {
   final VoidCallback onStoryboard;
   final VoidCallback? onNewSession;
   final VoidCallback? onWebQa;
+  final VoidCallback? onImportFile;
   final ValueChanged<String>? onSession;
   @override
   Widget build(BuildContext context) {
@@ -382,6 +384,8 @@ class ProjectHome extends StatelessWidget {
           Wrap(
             spacing: 4,
             children: [
+              if (onImportFile != null)
+                action('QA 파일 열기', Icons.file_open_outlined, onImportFile),
               action(
                 ws.repository.projectPath(project.id) == null
                     ? '프로젝트 폴더 연결'
@@ -587,11 +591,13 @@ class ProjectHome extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             )
           : null,
-      trailing: TextButton(
-        onPressed: disabled ? null : () => onOpen(p.id, q.id),
-        child: const Text('열기'),
+      trailing: IconButton(
+        key: Key('home-qa-detail-${q.id}'),
+        tooltip: 'QA 상세',
+        icon: const Icon(Icons.info_outline),
+        onPressed: disabled ? null : () => home.chooseLocalQa(q.id),
       ),
-      onTap: disabled ? null : () => home.chooseLocalQa(q.id),
+      onTap: disabled ? null : () => onOpen(p.id, q.id),
     );
   }
 

@@ -129,6 +129,10 @@ class _TerminalDockState extends State<TerminalDock> {
   void initState() {
     super.initState();
     _open = widget.inDialog;
+    if (_open) {
+      final vm = context.read<TerminalWorkbenchViewModel>();
+      _focusInput(vm, vm.selectedId);
+    }
   }
 
   @override
@@ -197,12 +201,29 @@ class _TerminalDockState extends State<TerminalDock> {
     if (mounted) setState(() => _dialogOpen = false);
   }
 
+  void _focusInput(TerminalWorkbenchViewModel vm, String? id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          id == null ||
+          vm.selectedId != id ||
+          vm.selected.service.state != 'running') {
+        return;
+      }
+      final focus = _handles[id]?.focus;
+      if (focus?.context != null && focus!.canRequestFocus) {
+        focus.requestFocus();
+      }
+    });
+  }
+
   void _openDock(bool compact) {
     widget.onOpen?.call();
     if (compact) {
       _showPanel();
     } else {
       setState(() => _open = true);
+      final vm = context.read<TerminalWorkbenchViewModel>();
+      _focusInput(vm, vm.selectedId);
     }
   }
 
@@ -220,7 +241,10 @@ class _TerminalDockState extends State<TerminalDock> {
     if (selection == null || !mounted) return;
     _openDock(compact);
     await WidgetsBinding.instance.endOfFrame;
-    await vm.add(selection.$1, writer: selection.$2);
+    final started = vm.add(selection.$1, writer: selection.$2);
+    final id = vm.selectedId;
+    await started;
+    if (mounted) _focusInput(vm, id);
   }
 
   Future<void> _rename(TerminalWorkbenchViewModel vm) async {
@@ -420,9 +444,14 @@ class _TerminalDockState extends State<TerminalDock> {
                                 : () => _closeTab(vm, item),
                           ),
                       ],
-                      onSelect: (id) {
+                      onSelect: vm.select,
+                      onActivate: (id) {
                         vm.select(id);
-                        if (!open && !widget.inDialog) _openDock(compact);
+                        if (!open && !widget.inDialog) {
+                          _openDock(compact);
+                        } else {
+                          _focusInput(vm, id);
+                        }
                       },
                       addKey: const Key('terminal-add'),
                       onAdd: vm.canStart ? () => _add(vm, compact) : null,
@@ -519,28 +548,35 @@ class _TerminalDockState extends State<TerminalDock> {
               child: Column(
                 children: [
                   Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, bounds) {
-                        final second = vm.split && bounds.maxWidth >= 720
-                            ? vm.secondary
-                            : null;
-                        return Row(
-                          children: [
-                            Expanded(
-                              key: ValueKey('split-${selected.id}'),
-                              child: _pane(vm, selected),
+                    child: vm.selectedId == null
+                        ? const Center(
+                            child: Text(
+                              '새 세션(+)을 눌러 터미널을 여세요.',
+                              style: TextStyle(color: Color(0xffcccccc)),
                             ),
-                            if (second != null) ...[
-                              const VerticalDivider(width: 1),
-                              Expanded(
-                                key: ValueKey('split-${second.id}'),
-                                child: _pane(vm, second),
-                              ),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
+                          )
+                        : LayoutBuilder(
+                            builder: (context, bounds) {
+                              final second = vm.split && bounds.maxWidth >= 720
+                                  ? vm.secondary
+                                  : null;
+                              return Row(
+                                children: [
+                                  Expanded(
+                                    key: ValueKey('split-${selected.id}'),
+                                    child: _pane(vm, selected),
+                                  ),
+                                  if (second != null) ...[
+                                    const VerticalDivider(width: 1),
+                                    Expanded(
+                                      key: ValueKey('split-${second.id}'),
+                                      child: _pane(vm, second),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
                   ),
                 ],
               ),
