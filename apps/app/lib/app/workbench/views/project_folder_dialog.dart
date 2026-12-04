@@ -88,21 +88,21 @@ Future<void> openProjectAgentTerminal(
     return;
   }
   if (!context.mounted || ws.projectId != project.id) return;
-  final session = context.read<ProjectAgentSessions>().forProject(
-    project.id,
-    root,
-  );
+  final sessions = context.read<ProjectAgentSessions>();
   final desktop = context.read<DesktopWorkspaceViewModel>();
-  await showAgentTerminalPanel(
+  final blocks = context.read<XmlBlockWorkbenchViewModel>();
+  await showProjectTerminalTabs(
     context,
-    session,
+    sessions: sessions,
+    projectId: project.id,
+    projectRoot: root,
     title: '${project.name} · 프로젝트 에이전트',
     initialProvider: ws.project?.agentProvider,
     chooseProvider: (provider) => ws.chooseProjectAgent(project.id, provider),
-    projectActions: ProjectTerminalQaActions(
+    actions: (session) => ProjectTerminalQaActions(
       projectId: project.id,
       desktop: desktop,
-      blocks: context.read<XmlBlockWorkbenchViewModel>(),
+      blocks: blocks,
       session: session,
       importDraft: (panel, notify) =>
           importProjectAgentDraft(panel, desktop, feedback: notify),

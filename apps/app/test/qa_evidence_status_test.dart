@@ -243,8 +243,8 @@ void main() {
       );
       expect(find.text('이전 근거로 생성됨'), findsOneWidget);
       expect(find.text('생성 근거 확인 불가'), findsOneWidget);
-      expect(find.text('마지막 실행 · passed'), findsOneWidget);
-      expect(find.text('과거 실행 · passed'), findsNWidgets(2));
+      expect(find.text('마지막 실행 · 통과'), findsOneWidget);
+      expect(find.text('과거 실행 · 통과'), findsNWidgets(2));
       await tester.tap(find.byKey(const ValueKey('story-open-qa-previous')));
       expect(opened, 'previous');
     },

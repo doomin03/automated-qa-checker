@@ -96,10 +96,7 @@ class TerminalService {
       }
       if (identical(_session, session)) await close();
     } catch (_) {
-      if (identical(_session, session)) {
-        cleanupUnknown = true;
-        _state('cleanup_unknown');
-      }
+      if (identical(_session, session)) await close();
     }
   }
 
@@ -142,12 +139,18 @@ class TerminalService {
       if (pending != null) {
         try {
           await pending.timeout(closeBudget);
-        } catch (_) {
+        } on TimeoutException {
           if (_session == null) rethrow;
+        } catch (_) {
+          // A failed spawn has already reported its error to the starter.
         }
       }
       final session = _session;
-      if (session != null) await _closeSession(session);
+      if (session != null) {
+        await _closeSession(session);
+      } else {
+        cleanupUnknown = false;
+      }
       if (!cleanupUnknown) _state('closed');
     } catch (_) {
       cleanupUnknown = true;
@@ -159,8 +162,12 @@ class TerminalService {
     try {
       await session.close().timeout(closeBudget);
       await _output?.cancel();
-      if (identical(_session, session)) _session = null;
-      if (!cleanupUnknown) _state('closed');
+      if (identical(_session, session)) {
+        _session = null;
+        _output = null;
+        cleanupUnknown = false;
+        _state('closed');
+      }
     } catch (_) {
       cleanupUnknown = true;
       _state('cleanup_unknown');

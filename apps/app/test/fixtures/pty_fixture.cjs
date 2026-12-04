@@ -14,6 +14,19 @@ if (mode === 'echo') {
   const child = spawn(process.execPath, ['-e','setInterval(()=>{},1000)'], {stdio:'inherit'});
   fs.writeFileSync(receipt+'.child', String(child.pid));
   setTimeout(()=>process.exit(0), 500);
+} else if (mode === 'tab-root' || mode === 'tab-child' || mode === 'tab-grandchild') {
+  if (mode !== 'tab-grandchild') {
+    const next = mode === 'tab-root' ? 'tab-child' : 'tab-grandchild';
+    spawn(process.execPath, [__filename, next, receipt+'.child'], {
+      detached: true, stdio:'ignore', windowsHide:true,
+    }).unref();
+  }
+  if (mode === 'tab-root') {
+    process.stdin.setRawMode(true);
+    process.stdin.on('data', bytes => { if (bytes.includes(4)) process.exit(0); });
+  }
+  // A broken ownership regression cannot leave these synthetic fixtures indefinitely.
+  setTimeout(() => process.exit(0), 90000);
 } else if (mode === 'flood') {
   process.stdout.write('X'.repeat(1024*1024));
   process.stdout.write('END\r\n');

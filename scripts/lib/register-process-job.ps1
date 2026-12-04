@@ -8,7 +8,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-public static class FlutterTestJob {
+public static class OwnedProcessJob {
     [StructLayout(LayoutKind.Sequential)]
     private struct BasicLimits {
         public long ProcessTime, JobTime;
@@ -45,7 +45,7 @@ public static class FlutterTestJob {
             if (job.IsInvalid) throw new Win32Exception();
             var ownerHandle = owner.Handle;
             if (owner.StartTime.ToUniversalTime() > helper.StartTime.ToUniversalTime())
-                throw new InvalidOperationException("Test launcher has already exited.");
+                throw new InvalidOperationException("Process owner has already exited.");
             var limits = new ExtendedLimits();
             limits.Basic.LimitFlags = KillOnJobClose;
             if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits,
@@ -59,4 +59,4 @@ public static class FlutterTestJob {
     }
 }
 '@
-[FlutterTestJob]::Register($OwnerProcessId)
+[OwnedProcessJob]::Register($OwnerProcessId)

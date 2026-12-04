@@ -1,4 +1,5 @@
-import {spawn, spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {ownWindowsProcessTree} from './lib/windows-process-job.mjs';
 import {existsSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -31,13 +32,10 @@ export function runFlutter(args) {
 
   const useJob = windows && isTestCommand(args);
   if (useJob) {
-    const powershell = resolve(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
-    const registration = spawnSync(powershell, [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
-      resolve(scripts, 'lib/register-flutter-test-job.ps1'), String(process.pid),
-    ], {stdio: 'inherit', windowsHide: true});
-    if (registration.error || registration.status !== 0) {
-      console.error('Windows 테스트 프로세스 그룹을 준비하지 못했습니다.', registration.error?.message ?? '');
+    try {
+      ownWindowsProcessTree();
+    } catch (error) {
+      console.error(error.message);
       process.exitCode = 1;
       return;
     }

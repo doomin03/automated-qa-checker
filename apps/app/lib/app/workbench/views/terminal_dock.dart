@@ -6,6 +6,7 @@ import 'package:xterm2/xterm.dart';
 import '../../../features/interactive_terminal/models/terminal_profile.dart';
 import '../view_models/terminal_workbench_view_model.dart';
 import '../view_models/terminal_session_view_model.dart';
+import '../../../features/interactive_terminal/views/terminal_tab_strip.dart';
 import 'adaptive_workbench.dart';
 import 'terminal_readiness_dialog.dart';
 import '../../../features/interactive_terminal/view_models/terminal_readiness_view_model.dart';
@@ -99,6 +100,31 @@ class _TerminalDockState extends State<TerminalDock> {
   late final _handles = widget._shared ?? <String, _PaneHandles>{};
   bool _open = false, _maximized = false, _dialogOpen = false;
   double _height = 240;
+  final _closingTabs = <String>{};
+
+  Future<void> _closeTab(
+    TerminalWorkbenchViewModel vm,
+    TerminalSessionViewModel item,
+  ) async {
+    if (!_closingTabs.add(item.id)) return;
+    setState(() {});
+    try {
+      if (item.active || item.service.cleanupUnknown) await item.close();
+      if (!item.active && !item.service.cleanupUnknown) {
+        await vm.remove(item.id);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('터미널 종료를 확인할 수 없습니다. 탭에서 상태를 확인하세요.')),
+        );
+      }
+    } finally {
+      _closingTabs.remove(item.id);
+      if (mounted) setState(() {});
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -298,6 +324,14 @@ class _TerminalDockState extends State<TerminalDock> {
             (window.height < 700 && (window.width < 1000 || largeText)));
     final open = _open && !widget.collapsed && !compact && !_dialogOpen;
     final selected = vm.selected;
+    if (widget._shared == null) {
+      final live = {selected.id, for (final session in vm.sessions) session.id};
+      for (final id
+          in _handles.keys.where((id) => !live.contains(id)).toList()) {
+        final handle = _handles.remove(id)!;
+        WidgetsBinding.instance.addPostFrameCallback((_) => handle.dispose());
+      }
+    }
     return ColoredBox(
       color: const Color(0xff1e1e1e),
       child: Column(
@@ -350,80 +384,63 @@ class _TerminalDockState extends State<TerminalDock> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: open
-                                      ? const Color(0xff007acc)
-                                      : Colors.transparent,
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                            child: TextButton(
-                              key: const Key('terminal-toggle'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: const Color(0xffcccccc),
-                                shape: const RoundedRectangleBorder(),
-                                minimumSize: const Size(0, 40),
-                                textStyle: const TextStyle(fontSize: 12),
-                              ),
-                              onPressed: widget.inDialog
-                                  ? null
-                                  : () {
-                                      if (open) {
-                                        setState(() => _open = false);
-                                      } else {
-                                        _openDock(compact);
-                                      }
-                                    },
-                              child: Text(open ? '터미널 접기' : '터미널 열기'),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text(
-                              '${vm.sessions.length}/8 · ${_stateLabel(selected.service.state)}',
-                              key: const Key('terminal-status'),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xffaaaaaa),
-                              ),
-                            ),
-                          ),
-                        ],
+                  if (!widget.inDialog)
+                    TextButton(
+                      key: const Key('terminal-toggle'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xffcccccc),
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: () => open
+                          ? setState(() => _open = false)
+                          : _openDock(compact),
+                      child: Text(
+                        open ? '터미널 접기' : '터미널 열기',
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
+                  Expanded(
+                    child: TerminalTabStrip<String>(
+                      selected: vm.selectedId,
+                      tabs: [
+                        for (final item in vm.sessions)
+                          TerminalTabItem(
+                            item.id,
+                            item.displayName,
+                            running: item.active,
+                            detail: [
+                              vm.isWriter(item) ? '작성' : '검토',
+                              if (item.qaIdentity != vm.identity) '다른 QA',
+                              _stateLabel(item.state),
+                            ].join(' · '),
+                            close:
+                                item.closing || _closingTabs.contains(item.id)
+                                ? null
+                                : () => _closeTab(vm, item),
+                          ),
+                      ],
+                      onSelect: (id) {
+                        vm.select(id);
+                        if (!open && !widget.inDialog) _openDock(compact);
+                      },
+                      addKey: const Key('terminal-add'),
+                      onAdd: vm.canStart ? () => _add(vm, compact) : null,
+                    ),
                   ),
-                  _tool(
-                    key: const Key('terminal-add'),
-                    tooltip: '새 세션',
-                    icon: Icons.add,
-                    onPressed: vm.canStart ? () => _add(vm, compact) : null,
-                  ),
-                  _tool(
-                    tooltip: vm.split ? '분할 해제' : '분할',
-                    icon: Icons.vertical_split_outlined,
-                    onPressed: vm.sessions.length > 1 ? vm.toggleSplit : null,
-                    selected: vm.split,
-                  ),
-                  _tool(
-                    tooltip: '확대',
-                    icon: Icons.open_in_full,
-                    onPressed: widget.inDialog ? null : _showPanel,
-                  ),
-                  _tool(
-                    key: const Key('terminal-close'),
-                    tooltip: '선택 종료',
-                    icon: Icons.delete_outline,
-                    onPressed: selected.active ? selected.close : null,
-                  ),
+                  if (window.width >= 640)
+                    _tool(
+                      tooltip: vm.split ? '분할 해제' : '분할',
+                      icon: Icons.vertical_split_outlined,
+                      onPressed: vm.sessions.length > 1 ? vm.toggleSplit : null,
+                      selected: vm.split,
+                    ),
+                  if (!widget.inDialog && window.width >= 640)
+                    _tool(
+                      tooltip: '확대',
+                      icon: Icons.open_in_full,
+                      onPressed: _showPanel,
+                    ),
                   PopupMenuButton<String>(
                     key: const Key('terminal-menu'),
                     tooltip: '세션 메뉴',
@@ -445,9 +462,28 @@ class _TerminalDockState extends State<TerminalDock> {
                           selected.input('\x03');
                         case 'remove':
                           vm.remove(selected.id);
+                        case 'stop':
+                          selected.close();
+                        case 'split':
+                          vm.toggleSplit();
+                        case 'expand':
+                          _showPanel();
                       }
                     },
                     itemBuilder: (_) => [
+                      if (window.width < 640)
+                        PopupMenuItem(
+                          value: 'split',
+                          enabled: vm.sessions.length > 1,
+                          child: Text(vm.split ? '분할 해제' : '분할'),
+                        ),
+                      if (!widget.inDialog && window.width < 640)
+                        const PopupMenuItem(value: 'expand', child: Text('확대')),
+                      PopupMenuItem(
+                        value: 'stop',
+                        enabled: selected.active,
+                        child: const Text('선택 세션 종료'),
+                      ),
                       PopupMenuItem(
                         value: 'rename',
                         enabled: selected.session != null,
@@ -482,59 +518,6 @@ class _TerminalDockState extends State<TerminalDock> {
                     ),
               child: Column(
                 children: [
-                  SizedBox(
-                    height: workbenchLineHeight(context),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final item in vm.sessions)
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: selected.id == item.id
-                                    ? const Color(0xff252526)
-                                    : Colors.transparent,
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: selected.id == item.id
-                                        ? const Color(0xff007acc)
-                                        : Colors.transparent,
-                                  ),
-                                ),
-                              ),
-                              child: Semantics(
-                                selected: selected.id == item.id,
-                                child: TextButton(
-                                  key: ValueKey('terminal-tab-${item.id}'),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: const Color(0xffcccccc),
-                                    shape: const RoundedRectangleBorder(),
-                                    textStyle: const TextStyle(fontSize: 12),
-                                  ),
-                                  onPressed: () => vm.select(item.id),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.circle,
-                                        size: 6,
-                                        color: item.active
-                                            ? const Color(0xff89b395)
-                                            : const Color(0xff858585),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '${item.displayName}${vm.isWriter(item) ? ' · 작성' : ' · 검토'}${item.qaIdentity == vm.identity ? '' : ' · 다른 QA'}',
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, bounds) {

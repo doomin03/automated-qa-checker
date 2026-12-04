@@ -155,7 +155,9 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('닫기'));
+      await tester.tap(
+        find.descendant(of: find.byType(Dialog), matching: find.byTooltip('닫기')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('tc/input'), findsNothing);
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);

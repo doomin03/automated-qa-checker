@@ -15,6 +15,10 @@ import '../../run_review/view_models/voice_qa_view_model.dart';
 import '../repositories/terminal_preferences_repository.dart';
 import '../services/terminal_profile_service.dart';
 import '../view_models/project_agent_terminal_model.dart';
+import '../view_models/project_agent_sessions.dart';
+import 'terminal_tab_strip.dart';
+
+part 'project_terminal_tabs.dart';
 
 Future<void> showVoicePlanTerminal(
   BuildContext context, {
@@ -81,8 +85,9 @@ class _AgentPanel extends StatefulWidget {
     this.initialProvider,
     this.chooseProvider,
     this.voiceBridge,
-    this.projectActions,
-  );
+    this.projectActions, {
+    this.projectTab = false,
+  });
   final ProjectAgentTerminalModel model;
   final String title;
   final Future<void> Function(Map<String, dynamic>)? apply;
@@ -90,6 +95,7 @@ class _AgentPanel extends StatefulWidget {
   final Future<bool> Function(String)? chooseProvider;
   final VoiceAgentRunBridge? voiceBridge;
   final Widget? projectActions;
+  final bool projectTab;
   @override
   State<_AgentPanel> createState() => _AgentPanelState();
 }
@@ -182,7 +188,8 @@ class _AgentPanelState extends State<_AgentPanel> {
         widget.voiceBridge,
         widget.voiceBridge?.voice,
       ]),
-      builder: (context, _) => Dialog(
+      builder: (context, _) => _panelFrame(
+        embedded: widget.projectTab,
         insetPadding: const EdgeInsets.all(12),
         child: SizedBox(
           width: 1000,
@@ -203,35 +210,38 @@ class _AgentPanelState extends State<_AgentPanel> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.only(right: 8),
-                              child: CircleAvatar(
-                                radius: 16,
-                                backgroundColor: WorkbenchStyle.active,
-                                child: Icon(
-                                  Icons.terminal,
-                                  size: 18,
-                                  color: WorkbenchStyle.accent,
+                        if (!widget.projectTab)
+                          Row(
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(right: 8),
+                                child: CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: WorkbenchStyle.active,
+                                  child: Icon(
+                                    Icons.terminal,
+                                    size: 18,
+                                    color: WorkbenchStyle.accent,
+                                  ),
                                 ),
                               ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                widget.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium,
+                              Expanded(
+                                child: Text(
+                                  widget.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: '닫기',
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.close),
-                            ),
-                          ],
-                        ),
+                              IconButton(
+                                tooltip: '닫기',
+                                onPressed: () => Navigator.pop(context),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ],
+                          ),
                         Wrap(
                           spacing: 8,
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -268,7 +278,9 @@ class _AgentPanelState extends State<_AgentPanel> {
                                   Text('${m.providerId} · 실행 중'),
                                 ],
                               ),
-                            if (m.running && widget.apply == null)
+                            if (m.running &&
+                                widget.apply == null &&
+                                !widget.projectTab)
                               TextButton(
                                 onPressed: m.busy ? null : m.service.close,
                                 child: const Text('세션 종료'),
@@ -473,3 +485,9 @@ class _AgentPanelState extends State<_AgentPanel> {
     );
   }
 }
+
+Widget _panelFrame({
+  required bool embedded,
+  required EdgeInsets insetPadding,
+  required Widget child,
+}) => embedded ? child : Dialog(insetPadding: insetPadding, child: child);

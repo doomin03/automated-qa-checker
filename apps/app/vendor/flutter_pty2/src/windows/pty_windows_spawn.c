@@ -243,7 +243,7 @@ int pty_windows_create_process(const PtySpawnOptions *options,
     CloseHandle(output_write);
     output_write = NULL;
 
-    InitializeProcThreadAttributeList(NULL, 1, 0, &attribute_size);
+    InitializeProcThreadAttributeList(NULL, 2, 0, &attribute_size);
     attributes = malloc(attribute_size);
     if (attributes == NULL) {
         pty_error_set(error,
@@ -254,7 +254,7 @@ int pty_windows_create_process(const PtySpawnOptions *options,
         goto failure;
     }
     if (!InitializeProcThreadAttributeList(attributes,
-                                           1,
+                                           2,
                                            0,
                                            &attribute_size)) {
         pty_error_set(error,
@@ -265,6 +265,22 @@ int pty_windows_create_process(const PtySpawnOptions *options,
         goto failure;
     }
     attributes_initialized = 1;
+    // Assign the job during CreateProcessW. If the desktop exits during
+    // startup, no suspended child can outlive its owning job handle.
+    if (!UpdateProcThreadAttribute(attributes,
+                                   0,
+                                   PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                   job,
+                                   sizeof(*job),
+                                   NULL,
+                                   NULL)) {
+        pty_error_set(error,
+                      PTY_ERROR_DOMAIN_WIN32,
+                      PTY_ERROR_SPAWN_FAILED,
+                      GetLastError(),
+                      "configuring ConPTY process job ownership failed");
+        goto failure;
+    }
     if (!UpdateProcThreadAttribute(attributes,
                                    0,
                                    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
@@ -346,14 +362,6 @@ int pty_windows_create_process(const PtySpawnOptions *options,
                       "creating ConPTY process failed");
         goto failure;
     }
-    if (!AssignProcessToJobObject(*job, process_info.hProcess)) {
-        pty_error_set(error,
-                      PTY_ERROR_DOMAIN_WIN32,
-                      PTY_ERROR_SPAWN_FAILED,
-                      GetLastError(),
-                      "assigning process to Job Object failed");
-        goto process_failure;
-    }
     *process = process_info.hProcess;
     *process_thread = process_info.hThread;
     *process_id = process_info.dwProcessId;
@@ -364,11 +372,6 @@ int pty_windows_create_process(const PtySpawnOptions *options,
     free(working_directory);
     return 1;
 
-process_failure:
-    TerminateProcess(process_info.hProcess, 1);
-    WaitForSingleObject(process_info.hProcess, INFINITE);
-    CloseHandle(process_info.hThread);
-    CloseHandle(process_info.hProcess);
 failure:
     if (attributes_initialized) DeleteProcThreadAttributeList(attributes);
     free(attributes);

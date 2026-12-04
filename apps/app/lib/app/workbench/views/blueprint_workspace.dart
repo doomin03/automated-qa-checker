@@ -516,6 +516,7 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                                 Text(
                                                                   states[node['id']] ??
                                                                       '미실행',
+                                                                  key: ValueKey('blueprint-outcome-${node['id']}'),
                                                                   style: TextStyle(
                                                                     fontSize:
                                                                         11,

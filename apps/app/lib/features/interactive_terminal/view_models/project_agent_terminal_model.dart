@@ -291,7 +291,8 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     }
   }
 
-  Future<void> close() => _ending ??= _close();
+  Future<void> close() =>
+      _ending ??= _close().whenComplete(() => _ending = null);
   Future<void> _close() async {
     _closing = true;
     try {

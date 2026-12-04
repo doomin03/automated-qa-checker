@@ -1598,6 +1598,78 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     ),
   );
 
+  Future<void> _showRunImages(DesktopWorkspaceViewModel vm) async {
+    final images = List.of(vm.work.run.images);
+    if (images.isEmpty) return;
+    var index = 0;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) {
+          final frame = images[index];
+          final filename = frame.path.replaceAll('\\', '/').split('/').last;
+          return AlertDialog(
+            title: const Text('실행 화면 증거'),
+            content: WorkbenchDialogBody(
+              width: 850,
+              height: 500,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: InteractiveViewer(
+                      key: ValueKey(frame.path),
+                      child: Center(
+                        child: Image.memory(
+                          frame.bytes,
+                          key: ValueKey('evidence-preview-${frame.path}'),
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      if (images.length > 1)
+                        IconButton(
+                          tooltip: '이전 화면',
+                          onPressed: index > 0
+                              ? () => refresh(() => index--)
+                              : null,
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                      Expanded(
+                        child: Text(
+                          '${index + 1} / ${images.length}   $filename',
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (images.length > 1)
+                        IconButton(
+                          tooltip: '다음 화면',
+                          onPressed: index + 1 < images.length
+                              ? () => refresh(() => index++)
+                              : null,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('닫기'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _resultSummary(
     DesktopWorkspaceViewModel vm,
     XmlBlockWorkbenchViewModel blocks,
@@ -1640,28 +1712,11 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 child: const Text('원인 블록 보기'),
               ),
             if (run.images.isNotEmpty)
-              TextButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('실행 화면 증거'),
-                    content: WorkbenchDialogBody(
-                      width: 850,
-                      height: 500,
-                      child: Image.memory(
-                        run.images.first.bytes,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('닫기'),
-                      ),
-                    ],
-                  ),
-                ),
-                child: Text('PNG ${run.images.length}개'),
+              TextButton.icon(
+                key: const Key('workspace-png'),
+                icon: const Icon(Icons.photo_outlined, size: 17),
+                onPressed: () => _showRunImages(vm),
+                label: Text('PNG ${run.images.length}개'),
               ),
             if (run.result?['outcome'] == 'failed' &&
                 run.result?['runId'] is String)

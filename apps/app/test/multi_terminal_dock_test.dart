@@ -102,7 +102,7 @@ void main() {
     expect(again.scrollController!.offset,offset);
     // The compact icon toolbar must still operate the selected real session.
     expect(find.byTooltip('새 세션'), findsOneWidget);
-    expect(find.byTooltip('선택 종료'), findsOneWidget);
+    expect(find.byKey(ValueKey('terminal-tab-close-${b.id}')), findsOneWidget);
     await tester.tap(find.byTooltip('세션 메뉴'));await tester.pumpAndSettle();
     await tester.tap(find.text('Ctrl+C'));await tester.pumpAndSettle();
     expect(services[1].inputs, contains('\x03'));
@@ -112,6 +112,17 @@ void main() {
     expect(services.every((s)=>s.alive), true);
     await tester.tap(find.byKey(const Key('terminal-toggle')));await tester.pumpAndSettle();
     expect(tester.widget<TerminalView>(find.byKey(ValueKey('interactive-terminal-${b.id}'))).controller, same(bv.controller));
+    // An inactive tab's own X must close that PTY and keep the selected pane.
+    await tester.tap(find.byKey(ValueKey('terminal-tab-close-${a.id}')));
+    await tester.runAsync(() async {
+      final until=DateTime.now().add(const Duration(seconds:5));
+      while(pool.sessions.contains(a)&&DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(const Duration(milliseconds:20));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(pool.sessions,[b]);expect(pool.selected,b);
+    expect(services[0].alive,false);expect(services[1].alive,true);
     await tester.runAsync(pool.closeAll);
     await tester.pumpWidget(const SizedBox());await tester.pump();
     engine.dispose();documents.dispose();await tester.runAsync(()=>folder.delete(recursive:true));

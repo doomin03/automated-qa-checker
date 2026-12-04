@@ -14,7 +14,7 @@ for(const [path,sha] of Object.entries(frozen.files)){
  assert.equal(digest(await readFile(input)),sha,`Source changed after build: ${path}`);
 }
 const files={};
-for(const path of ['scripts/install-desktop-engine.mjs','scripts/lib/authoring-artifact.mjs','scripts/prepare-portable-runtime.mjs','scripts/build-portable-desktop.mjs','scripts/record-portable-release.mjs','scripts/record-portable-tooling.mjs','scripts/smoke-portable-release.ps1','scripts/test-portable-relocation.mjs','scripts/lib/portable-release-path.mjs','scripts/lib/android-tool-bundle.mjs','scripts/package-android-qa.mjs','scripts/android-runtime/package.json','scripts/android-runtime/package-lock.json','scripts/start-android-qa.mjs','Android-QA.cmd','docs/android-windows-release.md']){
+for(const path of ['scripts/install-desktop-engine.mjs','scripts/lib/authoring-artifact.mjs','scripts/prepare-portable-runtime.mjs','scripts/build-portable-desktop.mjs','scripts/record-portable-release.mjs','scripts/record-portable-tooling.mjs','scripts/smoke-portable-release.ps1','scripts/test-portable-relocation.mjs','scripts/lib/portable-release-path.mjs','scripts/lib/android-tool-bundle.mjs','scripts/lib/windows-process-job.mjs','scripts/lib/register-process-job.ps1','scripts/package-android-qa.mjs','scripts/android-runtime/package.json','scripts/android-runtime/package-lock.json','scripts/start-android-qa.mjs','Android-QA.cmd','docs/android-windows-release.md']){
  files[path]=digest(await readFile(resolve(root,path)));
  frozen.files[path]=files[path];
 }

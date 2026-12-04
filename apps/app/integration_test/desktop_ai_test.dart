@@ -25,6 +25,7 @@ void main() {
       final output = await Directory('$root/artifacts/windows-desktop-ai')
           .create(recursive: true);
       final session = await output.createTemp('run-');
+      final workspaceRoot = await Directory.systemTemp.createTemp('qa-chat-');
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         request.response.headers.contentType = ContentType.html;
@@ -151,7 +152,7 @@ void main() {
           AppProviders(
             engineService: service,
             workspaceFileService: WorkspaceFileService(
-              directory: Directory('${session.path}/workspace'),
+              directory: workspaceRoot,
             ),
             child: Builder(
               builder: (context) {
@@ -172,9 +173,10 @@ void main() {
         expect(
           await ws.createProject('합성 웹 프로젝트', agentProvider: 'codex'),
           isTrue,
+          reason: ws.error,
         );
         projectId = ws.project!.id;
-        expect(await ws.createQa('인사 표시 검사', xml), isTrue);
+        expect(await ws.createQa('인사 표시 검사', xml), isTrue, reason: ws.error);
         qaId = ws.qa!.id;
         vm.select(projectId, qaId);
         blocks.setEnabled(false);
@@ -236,34 +238,38 @@ void main() {
         await finish(null, 'passed');
         expect(vm.work.run.images, isNotEmpty);
         evidence['passRun'] = vm.workspace.qa!.lastRun!.runId;
-        final imageTitle = find.textContaining('검증된 PNG').first;
-        await tap(imageTitle);
+        await tap(find.byKey(const Key('workspace-png')));
         await tester.pumpAndSettle();
         final images = vm.work.run.images;
         expect(
-          images.any(
-            (image) => find
-                .byKey(Key('evidence-image-${image.path}'))
-                .evaluate()
-                .isNotEmpty,
-          ),
-          isTrue,
+          find.byKey(ValueKey('evidence-preview-${images.first.path}')),
+          findsOneWidget,
         );
         await capture('04-passed-png');
+        if (images.length > 1) {
+          await tap(find.byTooltip('다음 화면'));
+          expect(
+            find.byKey(ValueKey('evidence-preview-${images[1].path}')),
+            findsOneWidget,
+          );
+        }
+        await tap(find.widgetWithText(TextButton, '닫기'));
+        await tester.pumpAndSettle();
         await closeResults();
         await tap(find.text('Flow').first);
         await tester.pumpAndSettle();
-        final startBlock = find.byKey(const Key('flow-node-start'));
+        final startBlock = find.byKey(const Key('blueprint-node-start'));
         await tester.ensureVisible(startBlock);
         await tester.tap(startBlock);
         await tester.pumpAndSettle();
         expect(vm.selectedNode, 'start');
         expect(
-          find.descendant(
-            of: startBlock,
-            matching: find.textContaining('passed'),
-          ),
-          findsOneWidget,
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('blueprint-outcome-start')),
+              )
+              .data,
+          'passed',
         );
         await capture('06-flow-passed');
         evidence['flowSelectionAndPassedBadge'] = true;
@@ -307,9 +313,8 @@ void main() {
         await tap(find.text('취소').first);
         await finish(failedRun, 'cancelled');
         evidence['cancelledRun'] = vm.workspace.qa!.lastRun!.runId;
-        final saved = await WorkspaceFileService(
-          directory: Directory('${session.path}/workspace'),
-        ).read();
+        final saved = await WorkspaceFileService(directory: workspaceRoot)
+            .read();
         expect(
           saved.projects.single.documents.single.lastRun?.outcome,
           'cancelled',
@@ -325,7 +330,7 @@ void main() {
           AppProviders(
             engineService: service,
             workspaceFileService: WorkspaceFileService(
-              directory: Directory('${session.path}/workspace'),
+              directory: workspaceRoot,
             ),
             child: Builder(
               builder: (context) {
@@ -339,7 +344,12 @@ void main() {
         await pumpUntil(() => vm.initialized);
         expect(identical(vm, previousScope), isFalse);
         await tap(find.byKey(Key('home-project-$projectId')));
-        await tap(find.byKey(Key('home-qa-$qaId')));
+        await tap(
+          find.descendant(
+            of: find.byKey(Key('home-qa-$qaId')),
+            matching: find.widgetWithText(TextButton, '열기'),
+          ),
+        );
         await pumpUntil(
           () => vm.workspace.qa?.id == qaId && vm.work.source == savedSource,
         );
@@ -380,6 +390,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         service.dispose();
         await server.close(force: true);
+        await workspaceRoot.delete(recursive: true);
       }
     },
     timeout: const Timeout(Duration(minutes: 12)),

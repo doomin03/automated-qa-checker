@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { ownWindowsProcessTree } from './lib/windows-process-job.mjs';
 import { prepareAndroidTools } from './lib/android-tool-bundle.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -37,6 +38,7 @@ async function ready() {
 }
 
 async function run() {
+  ownWindowsProcessTree();
   if (!sdk) throw new Error('Android SDK Platform-Tools를 설치하고 ANDROID_HOME에 SDK 폴더를 지정하세요.');
   if (!java) throw new Error('Android Studio의 JBR 또는 JDK가 필요합니다. JAVA_HOME을 확인하세요.');
   if (!existsSync(desktop)) throw new Error('Windows 배포 앱을 찾지 못했습니다. ' + desktop);

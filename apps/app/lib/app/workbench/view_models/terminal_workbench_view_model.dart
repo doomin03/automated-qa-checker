@@ -194,15 +194,21 @@ class TerminalWorkbenchViewModel extends ChangeNotifier {
   Future<void> remove(String id) async {
     final item = _sessions.where((s) => s.id == id).firstOrNull;
     if (item == null || item.active || item.service.cleanupUnknown) return;
+    final position = currentSessions.indexOf(item);
     if (_writers[item.qaIdentity] == id) {
       _writers.remove(item.qaIdentity);
       _epochs[item.qaIdentity!] = (_epochs[item.qaIdentity] ?? 0) + 1;
     }
     item.removeListener(_sessionChanged);
     await item.detach();
+    if (!_sessions.remove(item)) return;
     item.dispose();
     if (!identical(item.service, _firstService)) item.service.dispose();
-    _sessions.remove(item); selectedId = currentSessions.firstOrNull?.id;
+    final wasSelected = selectedId == id;
+    if (wasSelected) {
+      final remaining = currentSessions;
+      selectedId = remaining.isEmpty ? null : remaining[position.clamp(0, remaining.length - 1)].id;
+    }
     if (secondaryId == id) secondaryId = null;
     _sessionChanged();
   }

@@ -516,7 +516,7 @@
     },
     "src/windows/pty_windows_spawn.c": {
       "original": "98c50002545edb11b947e69f9bc57299ef3220cbff3038081ec33738ab606783",
-      "installed": "58d8b51007223c7a74437545b86e7543926cc1e3dc26d47c9443fd4f27fb1fcd"
+      "installed": "73b75a7ad2d13e34b814b6fb535319bf12bc2ca59a3b979221583dbeaa5c34a5"
     },
     "src/windows/pty_windows_spawn.h": {
       "original": "13939cfd9af3b26d96c2ddfa4a8cbde317ef4434090b67d9d0b11f5238395941",
@@ -692,6 +692,6 @@
     }
   },
   "extra": {
-    "QA-PATCH.md": "6a2d98f0c5e97b28cb948e3550d27c379f6e23cde0db1f1d150ba66f368a569e"
+    "QA-PATCH.md": "677abd64f9c8fb78fd5fdcf0e68cc37d05906754ba3aefefab7bb6e7eaa39f3c"
   }
 }

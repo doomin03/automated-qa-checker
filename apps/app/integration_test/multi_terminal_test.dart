@@ -22,6 +22,15 @@ void main() {
     tester,
   ) async {
     const root = String.fromEnvironment('QA_REPO');
+    expect(
+      root,
+      isNotEmpty,
+      reason: 'QA_REPO must point to the current Checker checkout.',
+    );
+    final resizeScript = File(
+      '$root/apps/app/integration_test/fixtures/resize-owned-window.ps1',
+    );
+    expect(resizeScript.existsSync(), isTrue);
     final folder = await Directory('$root/artifacts/multi-terminal/native')
         .create(recursive: true);
     final out = await folder.createTemp('run-');
@@ -65,7 +74,7 @@ void main() {
         '-ExecutionPolicy',
         'Bypass',
         '-File',
-        '$root/apps/app/integration_test/fixtures/resize-owned-window.ps1',
+        resizeScript.path,
         '-TargetProcessId',
         '$pid',
         '-ExpectedExecutable',
@@ -120,13 +129,13 @@ void main() {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
       if (writer) {
-        await tester.tap(find.widgetWithText(CheckboxListTile, '이 QA의 자동 반영 작성자로 시작'));
+        await tester.tap(
+          find.widgetWithText(CheckboxListTile, '이 QA의 자동 반영 작성자로 시작'),
+        );
         await tester.pump();
       }
       await tester.tap(find.text('준비 확인'));
-      await wait(
-        () => find.text('실행 파일 확인됨').evaluate().isNotEmpty,
-      );
+      await wait(() => find.text('실행 파일 확인됨').evaluate().isNotEmpty);
       await tester.tap(find.byKey(const Key('terminal-start')));
       await wait(
         () =>
@@ -152,16 +161,16 @@ void main() {
       );
       await wait(() => desktop.initialized);
       await resize(const Size(1440, 900));
-      await desktop.createProject('터미널 작업실');
+      final projects = await Directory('${out.path}/projects').create();
+      await desktop.createProject('터미널 작업실', parent: projects.path);
       await desktop.createQa('문서 A');
       final original = jsonDecode(desktop.work.source) as Map<String, dynamic>;
       original['name'] = 'Terminal fixture';
       desktop.work.editor.edit(jsonEncode(original));
       await desktop.save();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('직접 문서 / Flow'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('직접 문서 편집'));
+      await wait(() => !blocks.busy);
+      blocks.setEnabled(false);
       await tester.pumpAndSettle();
       await add('PowerShell', writer: true);
       final a = pool.selected, aPid = pool.service.pid;
@@ -181,9 +190,21 @@ void main() {
         ).readAsString()).trim(),
         'B_READY',
       );
+      expect(aPid, greaterThan(0));
+      expect(bPid, greaterThan(0));
       expect(aPid, isNot(bPid));
+      final bDirectory = b.session!.path;
+      final tabA = find.byKey(ValueKey('terminal-tab-${a.id}'));
+      final tabB = find.byKey(ValueKey('terminal-tab-${b.id}'));
+      expect(tabA.hitTestable(), findsOneWidget);
+      expect(tabB.hitTestable(), findsOneWidget);
+      await tester.tap(tabA);
+      await wait(() => pool.selected == a);
+      await tester.tap(tabB);
+      await wait(() => pool.selected == b);
+      await shot('00-two-live-tabs');
       expect(a.session!.path, isNot(b.session!.path));
-      await tester.tap(find.text('분할'));
+      await tester.tap(find.byTooltip('분할'));
       await tester.pumpAndSettle();
       final paneKey = ValueKey('pane-${b.id}');
       final oldHeight = tester.getSize(find.byKey(paneKey)).height;
@@ -194,7 +215,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byKey(paneKey)).height, lessThan(oldHeight));
       final preferredHeight = tester.getSize(find.byKey(paneKey)).height;
-      await tester.tap(find.text('확대').first);
+      await tester.tap(find.byTooltip('확대').first);
       await tester.pumpAndSettle();
       expect(
         tester.getSize(find.byKey(paneKey)).height,
@@ -212,9 +233,9 @@ void main() {
       await wait(() => desktop.work.source.contains('PTY edit'));
       expect(a.state, 'synced');
       b.input('echo PENDING_INPUT');
-      pool.select(a.id);
+      await tester.tap(tabA);
       await tester.pumpAndSettle();
-      pool.select(b.id);
+      await tester.tap(tabB);
       await tester.pumpAndSettle();
       expect(b.terminal.buffer.getText(), contains('PENDING_INPUT'));
       b.input('\r');
@@ -242,21 +263,46 @@ void main() {
       expect(b.service.pid, bPid);
       desktop.select(p, q);
       await tester.pumpAndSettle();
-      await b.close();
-      expect(a.service.state, 'running');
-      a.input("Write-Output 'STILL_ALIVE'\r");
-      await wait(() => a.terminal.buffer.getText().contains('STILL_ALIVE'));
+      await tester.tap(tabA);
+      await wait(() => pool.selected == a);
+      // Close the other live tab with its own X; verify the survivor can still execute a new command.
+      await tester.tap(find.byKey(ValueKey('terminal-tab-close-${b.id}')));
+      await wait(() => !pool.sessions.contains(b) && !b.service.active);
+      expect(tabB, findsNothing);
+      expect(pool.selected, same(a));
+      expect(b.service.cleanupUnknown, false);
+      expect(a.service.pid, aPid);
+      final marker = File('${a.session!.path}/after-peer-close.txt');
+      expect(marker.existsSync(), false);
+      a.input(
+        "[IO.File]::WriteAllText('after-peer-close.txt', ('SHELL_'+'SURVIVED'))\r",
+      );
+      await wait(() => marker.existsSync());
+      expect(await marker.readAsString(), 'SHELL_SURVIVED');
       await shot('04-one-closed');
       evidence.addAll({
+        'twoRealNativeTabs': true,
+        'switchedUsingTabStrip': true,
+        'closedOtherTabUsingX': true,
+        'survivingShellExecutedCommand': true,
         'aPid': aPid,
         'bPid': bPid,
         'aDirectory': a.session!.path,
-        'bDirectory': b.session!.path,
+        'bDirectory': bDirectory,
         'fileApplied': desktop.work.source.contains('PTY edit'),
       });
       await pool.closeAll();
       expect(pool.sessions.every((s) => !s.service.cleanupUnknown), true);
       evidence['cleanupConfirmed'] = true;
+      if (const bool.fromEnvironment('QA_TERMINAL_TABS_ONLY')) {
+        evidence['scope'] = 'native-terminal-tabs';
+        await File(
+          '${out.path}/verification.json',
+        ).writeAsString(const JsonEncoder.withIndent('  ').convert(evidence));
+        await File('$root/artifacts/multi-terminal/native-tabs-latest.json')
+            .writeAsString(jsonEncode({'directory': out.path}));
+        return;
+      }
       // Start the installed Codex TUI; no trust, auth, configuration or model request.
       await add('Codex');
       final codex = pool.selected;
