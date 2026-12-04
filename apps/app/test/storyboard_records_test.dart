@@ -118,19 +118,19 @@ void main() {
         isNull,
       );
       await tester.enterText(find.byType(TextField), '앱 복귀 후 로그인 유지');
-      await tester.tap(find.byType(DropdownButtonFormField<StorySource?>));
-      await tester.pumpAndSettle();
+      await tap('근거 자료 선택');
       await tap('docs/confirm.md');
       vm.fail = true;
       await tap('기록 저장');
       expect(find.textContaining('저장 실패'), findsOneWidget);
       vm.fail = false;
       await tap('기록 저장');
-      await tap('저장한 근거');
+      await tap('저장한 근거 보기');
       expect(
         find.textContaining(vm.board.sources.first.version.substring(0, 12)),
         findsOneWidget,
       );
+      await tap('닫기');
       expect(vm.board.records.single.stateKey, vm.board.states.first.key);
       final old = vm.board;
       vm.board = Storyboard.parse(

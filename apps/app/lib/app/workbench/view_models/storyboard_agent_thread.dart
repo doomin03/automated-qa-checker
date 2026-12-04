@@ -30,7 +30,7 @@ class StoryboardAgentThread {
   String get threadId => storyDigest([
     'followup',
     author.projectId,
-    author.sessionId,
+    author.session?.conversationId ?? author.sessionId,
     provider,
     if (document != null)
       'qa:${document!.id}'
@@ -103,9 +103,12 @@ class StoryboardAgentThread {
 
   Future<AiSettings> _settings() async {
     final settings = await author.desktop.settingsForAuthoring(provider, model);
-    final sessionId = author.sessionId;
-    if (document == null && state == null && sessionId != null) {
-      return settings.forAuthoringSession(sessionId);
+    final session = author.session;
+    if (document == null && state == null && session != null) {
+      return settings.forAuthoringSession(
+        session.conversationId,
+        create: session.filteredEvidenceContext,
+      );
     }
     return settings.forAuthoringSession(threadId, create: true);
   }

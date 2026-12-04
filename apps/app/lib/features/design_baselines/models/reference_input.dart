@@ -1,5 +1,9 @@
 import 'reference_region.dart';
 
+enum ReferenceAssetKind { png, json }
+
+typedef ReferenceAssetPath = ({String root, String relativePath});
+
 class ReferenceInput {
   const ReferenceInput({
     required this.root,

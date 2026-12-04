@@ -8,7 +8,22 @@ import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:xml/xml.dart';
 
+import 'android_golden_service.dart';
+
+import 'android_recording_segment.dart';
+
 typedef AndroidDevice = ({String serial, String state, String model});
+
+class AndroidHierarchyInterrupted extends FormatException {
+  const AndroidHierarchyInterrupted()
+    : super('Android에서 화면 요소 조회가 중단되었습니다. 현재 화면과 동시에 실행 중인 검사 상태를 확인하세요.');
+}
+
+typedef AndroidApkInfo = ({
+  String package,
+  String versionName,
+  String versionCode,
+});
 typedef _AndroidActivity = ({
   String package,
   String component,
@@ -19,6 +34,47 @@ typedef _AndroidActivity = ({
 enum AndroidSelectorStrategy { id, accessibilityId }
 
 typedef AndroidSelector = ({AndroidSelectorStrategy strategy, String value});
+
+enum AndroidTextField {
+  visibleText('화면 문구', 'text'),
+  accessibilityLabel('접근성 문구', 'content-desc');
+
+  const AndroidTextField(this.label, this.attribute);
+  final String label, attribute;
+}
+
+enum AndroidTextStatus {
+  matched,
+  mismatched,
+  notFound,
+  ambiguous,
+  wrongApp,
+  screenChanged,
+  protectedElement,
+  unavailableText,
+}
+
+class AndroidTextObservation {
+  AndroidTextObservation(
+    this.status,
+    this.expected,
+    this.foregroundPackage, {
+    this.actual,
+    this.elementClass,
+    this.matches = 0,
+    this.field = AndroidTextField.visibleText,
+    this.targetTreeVisible = true,
+  }) : observedAt = DateTime.now().toUtc();
+
+  final AndroidTextStatus status;
+  final AndroidTextField field;
+  final bool targetTreeVisible;
+  final String expected, foregroundPackage;
+  final String? actual, elementClass;
+  final int matches;
+  final DateTime observedAt;
+}
+
 typedef DeviceScreen = ({
   String serial,
   String package,
@@ -41,14 +97,25 @@ class AndroidInspectorService {
   static bool validPackage(String value) =>
       _packageName.hasMatch(value) && value.length <= 255;
 
+  Iterable<String> get _sdkRoots sync* {
+    final env = Platform.environment;
+    for (final key in ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
+      final value = env[key];
+      if (value != null && Directory(value).isAbsolute) yield value;
+    }
+    if (env['LOCALAPPDATA'] case final String local) yield '$local/Android/Sdk';
+    if (env['HOME'] case final String home) {
+      yield Platform.isMacOS
+          ? '$home/Library/Android/sdk'
+          : '$home/Android/Sdk';
+    }
+  }
+
   String _adb() {
     final env = Platform.environment;
     final exe = Platform.isWindows ? 'adb.exe' : 'adb';
     for (final base in [
-      for (final key in ['ANDROID_HOME', 'ANDROID_SDK_ROOT'])
-        if (env[key] case final String sdk) '$sdk/platform-tools',
-      if (env['LOCALAPPDATA'] case final String local)
-        '$local/Android/Sdk/platform-tools',
+      for (final sdk in _sdkRoots) '$sdk/platform-tools',
       ...?env['PATH']?.split(Platform.isWindows ? ';' : ':'),
     ]) {
       final clean = base.replaceAll('"', '');
@@ -64,11 +131,16 @@ class AndroidInspectorService {
     );
   }
 
-  Future<Uint8List> command(
+  Future<Uint8List> command(List<String> args, {int limit = 4 * 1024 * 1024}) =>
+      _runTool(_adb(), args, limit: limit);
+
+  Future<Uint8List> _runTool(
+    String executable,
     List<String> args, {
-    int limit = 4 * 1024 * 1024,
+    required int limit,
+    Duration? timeout,
   }) async {
-    final process = await Process.start(_adb(), args, runInShell: false);
+    final process = await Process.start(executable, args, runInShell: false);
     Future<Uint8List> collect(Stream<List<int>> stream, int max) async {
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in stream) {
@@ -83,8 +155,11 @@ class AndroidInspectorService {
 
     final installing = args.length >= 3 && args[2] == 'install';
     var timedOut = false;
-    final timeout = Timer(
-      installing ? const Duration(minutes: 5) : const Duration(seconds: 25),
+    final timer = Timer(
+      timeout ??
+          (installing
+              ? const Duration(minutes: 5)
+              : const Duration(seconds: 25)),
       () {
         timedOut = true;
         process.kill();
@@ -104,6 +179,13 @@ class AndroidInspectorService {
         );
       }
       if (status != 0) {
+        if (status == 137 &&
+            args.length == 6 &&
+            args[2] == 'shell' &&
+            args[3] == 'uiautomator' &&
+            args[4] == 'dump') {
+          throw const AndroidHierarchyInterrupted();
+        }
         final message = utf8
             .decode(err.isEmpty && installing ? out : err, allowMalformed: true)
             .trim();
@@ -113,7 +195,7 @@ class AndroidInspectorService {
       }
       return out;
     } finally {
-      timeout.cancel();
+      timer.cancel();
     }
   }
 
@@ -158,11 +240,85 @@ class AndroidInspectorService {
     return (await sha256.bind(file.openRead()).first).toString();
   }
 
-  Future<void> installApk(String serial, String path) async {
+  static AndroidApkInfo? parseApkBadging(String output) {
+    final line = const LineSplitter()
+        .convert(output)
+        .where((s) => s.startsWith("package: name='"))
+        .firstOrNull;
+    if (line == null) return null;
+    final name = RegExp(r"^package: name='([^']+)'").firstMatch(line)?[1];
+    if (name == null || !validPackage(name)) return null;
+    final code =
+        RegExp(r" versionCode='([0-9]{1,20})'").firstMatch(line)?[1] ?? '';
+    final version =
+        RegExp(r" versionName='([^'\x00-\x1f\x7f]{0,128})'")
+            .firstMatch(line)?[1] ??
+        '';
+    return (package: name, versionCode: code, versionName: version);
+  }
+
+  Future<AndroidApkInfo?> apkInfo(String path) async {
+    final apk = File(path);
+    if (!apk.isAbsolute ||
+        !path.toLowerCase().endsWith('.apk') ||
+        !await apk.exists()) {
+      return null;
+    }
+    final deadline = DateTime.now().add(const Duration(seconds: 8));
+    for (final sdk in _sdkRoots.toSet()) {
+      try {
+        final builds = Directory('$sdk/build-tools');
+        if (!await builds.exists()) continue;
+        final versions =
+            (await builds
+                  .list(followLinks: false)
+                  .where((f) => f is Directory)
+                  .toList())
+              ..sort((a, b) => b.path.compareTo(a.path));
+        for (final version in versions) {
+          for (final name in ['aapt2', 'aapt']) {
+            final tool = File(
+              '${version.path}/$name${Platform.isWindows ? '.exe' : ''}',
+            );
+            if (!await tool.exists()) continue;
+            final remaining = deadline.difference(DateTime.now());
+            if (remaining <= Duration.zero) return null;
+            try {
+              final bytes = await _runTool(
+                tool.path,
+                ['dump', 'badging', path],
+                limit: 2 * 1024 * 1024,
+                timeout: remaining,
+              );
+              final info = parseApkBadging(
+                utf8.decode(bytes, allowMalformed: true),
+              );
+              if (info != null) return info;
+            } on ProcessException {
+              continue;
+            } on FormatException {
+              continue;
+            } on ParallelWaitError {
+              continue;
+            }
+          }
+        }
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _requireDevice(String serial) async {
     final connected = await devices();
     if (!connected.any((d) => d.serial == serial && d.state == 'device')) {
       throw const FormatException('선택한 기기 연결과 USB 디버깅 승인을 확인하고 기기를 다시 선택하세요.');
     }
+  }
+
+  Future<void> installApk(String serial, String path) async {
+    await _requireDevice(serial);
     try {
       final result = utf8.decode(
         await command(['-s', serial, 'install', '-r', path]),
@@ -194,6 +350,100 @@ class AndroidInspectorService {
       };
       throw FormatException(
         [detail, if (guidance.isNotEmpty) guidance].join('\n'),
+      );
+    }
+  }
+
+  Future<void> openInstalledApp(String serial, String package) async {
+    if (!validPackage(package)) {
+      throw const FormatException('설치한 앱의 패키지를 확인하세요.');
+    }
+    await _requireDevice(serial);
+    const intent = [
+      '-a',
+      'android.intent.action.MAIN',
+      '-c',
+      'android.intent.category.LAUNCHER',
+    ];
+    final shell = ['-s', serial, 'shell'];
+    final resolved = utf8.decode(
+      await command([
+        ...shell,
+        'cmd',
+        'package',
+        'resolve-activity',
+        '--brief',
+        '--user',
+        'current',
+        ...intent,
+        '-p',
+        package,
+      ], limit: 64 * 1024),
+      allowMalformed: true,
+    );
+    final rows = const LineSplitter().convert(resolved).map((s) => s.trim());
+    final components = rows
+        .where(
+          RegExp(r'^[A-Za-z][A-Za-z0-9_.]*/\.?[A-Za-z_$][A-Za-z0-9_.$]*$')
+              .hasMatch,
+        )
+        .toSet();
+    final component = components.singleOrNull;
+    if (component == null || !component.startsWith('$package/')) {
+      throw FormatException(
+        '현재 Android 사용자에서 $package 앱의 단일 런처를 확인하지 못했습니다. '
+        '${components.isEmpty ? "Android가 실행 대상을 반환하지 않았습니다." : "동일 패키지의 실행 대상이 필요합니다."}',
+      );
+    }
+    // adb shell joins arguments remotely. Quote a Java inner-class name containing a dollar sign.
+    final argument = component.contains(r'$') ? "'$component'" : component;
+    final response = utf8.decode(
+      await command([
+        ...shell,
+        'am',
+        'start',
+        '-W',
+        '--user',
+        'current',
+        ...intent,
+        '-n',
+        argument,
+      ], limit: 64 * 1024),
+      allowMalformed: true,
+    );
+    final output = const LineSplitter()
+        .convert(response)
+        .map((s) => s.trim())
+        .toList();
+    final status = output
+        .where((s) => s.startsWith('Status:'))
+        .firstOrNull
+        ?.substring(7)
+        .trim()
+        .toLowerCase();
+    final failed = output.any(
+      (s) => RegExp(
+        r'^(?:Error\b|Exception\b|SecurityException\b)',
+        caseSensitive: false,
+      ).hasMatch(s),
+    );
+    if (failed || (status != null && status != 'ok' && status != 'timeout')) {
+      final reason =
+          response.contains('Permission Denial') ||
+              response.contains('SecurityException')
+          ? 'Android 권한 거부'
+          : response.contains('does not exist')
+          ? '컴포넌트 없음'
+          : response.contains('unable to resolve')
+          ? '인텐트 해석 실패'
+          : 'Android 시작 오류';
+      throw FormatException('런처 $component · $reason');
+    }
+    final observed = await foreground(serial);
+    if (observed != package) {
+      throw FormatException(
+        '전면 앱이 설치한 앱과 다릅니다. 현재 $observed · 런처 $component'
+        '${status == 'timeout' ? ' · Android 시작 대기 시간 초과' : ''}',
       );
     }
   }
@@ -232,28 +482,223 @@ class AndroidInspectorService {
   Future<String> foreground(String serial) async =>
       (await _resumed(serial)).package;
 
-  Future<_AndroidActivity> _resumed(String serial) async => _foregroundActivity(
-    utf8.decode(
-      await command([
-        '-s',
-        serial,
-        'shell',
-        'dumpsys',
-        'activity',
-        'activities',
-      ]),
+  Future<void> scrollList(DeviceScreen screen, {required bool forward}) async {
+    final (width, height) = AndroidGoldenService.size(screen.png);
+    final original = await _resumed(screen.serial);
+    if (original.package != screen.package) {
+      throw const FormatException('검사한 앱을 다시 열고 화면을 확인하세요.');
+    }
+    final bounds = RegExp(r'^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$');
+    final regions = <({int left, int top, int right, int bottom})>[];
+    for (final node in _nodes(await _readHierarchy(screen.serial))) {
+      if (node.getAttribute('package') != screen.package ||
+          node.getAttribute('scrollable') != 'true' ||
+          node.getAttribute('enabled') == 'false' ||
+          node.getAttribute('displayed') == 'false' ||
+          node.getAttribute('class')?.endsWith('HorizontalScrollView') ==
+              true) {
+        continue;
+      }
+      final match = bounds.firstMatch(node.getAttribute('bounds') ?? '');
+      if (match == null) continue;
+      final left = int.parse(match[1]!).clamp(0, width);
+      final top = int.parse(match[2]!).clamp(0, height);
+      final right = int.parse(match[3]!).clamp(0, width);
+      final bottom = int.parse(match[4]!).clamp(0, height);
+      if (right - left >= 48 && bottom - top >= 96) {
+        regions.add((left: left, top: top, right: right, bottom: bottom));
+      }
+    }
+    if (regions.isEmpty) {
+      throw const FormatException('이 화면에서 세로로 이동할 목록을 찾지 못했습니다.');
+    }
+    int area(({int left, int top, int right, int bottom}) r) =>
+        (r.right - r.left) * (r.bottom - r.top);
+    regions.sort((a, b) => area(b).compareTo(area(a)));
+    final region = regions.first;
+    if (regions
+        .skip(1)
+        .any((other) => other != region && area(region) == area(other))) {
+      throw const FormatException(
+        '같은 크기의 목록이 여러 개입니다. 원하는 목록을 단독으로 연 뒤 다시 검사하세요.',
+      );
+    }
+    final x = (region.left + region.right) ~/ 2;
+    final inset = (region.bottom - region.top) ~/ 5;
+    final top = region.top + inset, bottom = region.bottom - inset;
+    await verifyJourneySurface(
+      screen.serial,
+      screen.package,
+      checkFields: false,
+    );
+    if (await _resumed(screen.serial) != original) {
+      throw const FormatException('검사 중 화면이 바뀌었습니다. 다시 검사하세요.');
+    }
+    await command([
+      '-s',
+      screen.serial,
+      'shell',
+      'input',
+      'swipe',
+      '$x',
+      '${forward ? bottom : top}',
+      '$x',
+      '${forward ? top : bottom}',
+      '420',
+    ]);
+  }
+
+  Future<AndroidRecordingSegment> beginJourneySegment(
+    String serial,
+    String token,
+    int seconds,
+  ) => AdbRecordingSegment.start(_adb(), command, serial, token, seconds);
+
+  Future<void> verifyJourneySurface(
+    String serial,
+    String package, {
+    bool checkFields = true,
+  }) async {
+    if (!validPackage(package) || await foreground(serial) != package) {
+      throw const FormatException('잠금 또는 다른 앱 화면에서 녹화를 중지합니다.');
+    }
+    final windows = utf8.decode(
+      await command(['-s', serial, 'shell', 'dumpsys', 'window', 'windows']),
       allowMalformed: true,
-    ),
-  );
+    );
+    final focusedWindow = RegExp(
+      r'\bmCurrentFocus=Window\{[^\r\n}]*?\bu\d+\s+([A-Za-z][A-Za-z0-9_.]*)/',
+    );
+    final focus = focusedWindow.allMatches(windows).map((m) => m[1]).toSet();
+    // Several Android releases expose mCurrentFocus only in the displays dump.
+    if (focus.isEmpty) {
+      final displays = utf8.decode(
+        await command(['-s', serial, 'shell', 'dumpsys', 'window', 'displays']),
+        allowMalformed: true,
+      );
+      focus.addAll(focusedWindow.allMatches(displays).map((m) => m[1]));
+    }
+    if (focus.length != 1 || focus.single != package) {
+      throw const FormatException('현재 입력 창이 대상 앱인지 확인할 수 없어 녹화를 중지합니다.');
+    }
+    final ime = utf8.decode(
+      await command(['-s', serial, 'shell', 'dumpsys', 'input_method']),
+      allowMalformed: true,
+    );
+    final currentEditor =
+        RegExp(
+          r'\bm(?:CurAttribute|CurrentEditorInfo)[:=][^\n]*(?:\n[^\n]*){0,2}',
+        ).firstMatch(ime)?[0] ??
+        '';
+    final type = RegExp(r'\binputType=0x([0-9a-fA-F]+)')
+        .firstMatch(currentEditor)?[1];
+    final variation = (int.tryParse(type ?? '', radix: 16) ?? 0) & 0xfff;
+    if (!RegExp(r'\bmInputShown=false\b').hasMatch(ime) ||
+        RegExp(r'\bmInputShown=true\b').hasMatch(ime) ||
+        const {0x81, 0x91, 0xe1, 0x12, 0x21, 0xd1}.contains(variation)) {
+      throw const FormatException('키보드 또는 입력 화면에서는 기록을 보존하지 않습니다.');
+    }
+    if (checkFields) {
+      final nodes = _nodes(await _readHierarchy(serial)).toList();
+      if (!nodes.any((n) => n.getAttribute('package') == package) ||
+          nodes.any(
+            (n) =>
+                n.getAttribute('password') == 'true' ||
+                n.getAttribute('class')?.endsWith('EditText') == true ||
+                (n.getAttribute('package')?.isNotEmpty == true &&
+                    n.getAttribute('package') != package),
+          )) {
+        throw const FormatException(
+          '대상 앱의 단독 화면을 확인할 수 없거나 민감한 입력란이 있어 기록을 보존하지 않습니다.',
+        );
+      }
+    }
+  }
+
+  Future<Uint8List> journeyFailurePng(String serial, String package) async {
+    await verifyJourneySurface(serial, package);
+    final png = await command([
+      '-s',
+      serial,
+      'exec-out',
+      'screencap',
+      '-p',
+    ], limit: 32 * 1024 * 1024);
+    if (png.length < 33 ||
+        ByteData.sublistView(png).getUint32(0) != 0x89504e47 ||
+        ByteData.sublistView(png).getUint32(4) != 0x0d0a1a0a ||
+        ByteData.sublistView(png).getUint32(png.length - 8) != 0x49454e44) {
+      throw const FormatException('완성된 실패 화면 PNG를 받지 못했습니다.');
+    }
+    await verifyJourneySurface(serial, package);
+    return png;
+  }
+
+  Future<_AndroidActivity> _resumed(String serial) async {
+    final policy = utf8.decode(
+      await command(['-s', serial, 'shell', 'dumpsys', 'window', 'policy']),
+      allowMalformed: true,
+    );
+    if (RegExp(
+      r'^\s*(?:mShowingLockscreen|mInputRestricted)\s*=\s*true\s*$',
+      multiLine: true,
+    ).hasMatch(policy)) {
+      throw const FormatException('기기가 잠겨 있습니다. 휴대전화에서 잠금을 풀고 검사할 앱을 여세요.');
+    }
+    return _foregroundActivity(
+      utf8.decode(
+        await command([
+          '-s',
+          serial,
+          'shell',
+          'dumpsys',
+          'activity',
+          'activities',
+        ]),
+        allowMalformed: true,
+      ),
+    );
+  }
+
+  static Iterable<XmlElement> _nodes(String source) {
+    try {
+      final document = XmlDocument.parse(source);
+      if (document.rootElement.name.local == 'hierarchy') {
+        return document.findAllElements('node');
+      }
+    } on XmlException {
+      throw const FormatException(
+        'Android 화면 요소 XML을 읽을 수 없습니다. 화면을 다시 확인하세요.',
+      );
+    }
+    throw const FormatException('Android 화면 요소를 읽을 수 없습니다.');
+  }
+
+  Future<String> _readHierarchy(String serial) async {
+    try {
+      return await _dumpHierarchy(serial);
+    } on AndroidHierarchyInterrupted {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      return _dumpHierarchy(serial);
+    }
+  }
+
+  Future<String> _dumpHierarchy(String serial) async {
+    final nonce = Random.secure().nextInt(1 << 30);
+    final tmp =
+        '/data/local/tmp/automated-qa-${DateTime.now().microsecondsSinceEpoch}-$nonce.xml';
+    try {
+      await command(['-s', serial, 'shell', 'uiautomator', 'dump', tmp]);
+      return utf8.decode(await command(['-s', serial, 'exec-out', 'cat', tmp]));
+    } finally {
+      await command(['-s', serial, 'shell', 'rm', '-f', tmp]);
+    }
+  }
 
   static List<AndroidSelector> uniqueSelectors(String source, String package) {
     final counts = <AndroidSelector, int>{};
-    final document = XmlDocument.parse(source);
-    if (document.rootElement.name.local != 'hierarchy') {
-      throw const FormatException('Android 화면 요소를 읽을 수 없습니다.');
-    }
     final owned = <AndroidSelector>{};
-    for (final node in document.findAllElements('node')) {
+    for (final node in _nodes(source)) {
       final eligible =
           node.getAttribute('package') == package &&
           node.getAttribute('password') != 'true';
@@ -274,6 +719,88 @@ class AndroidInspectorService {
       (a, b) => a.strategy == b.strategy
           ? a.value.compareTo(b.value)
           : a.strategy.index.compareTo(b.strategy.index),
+    );
+  }
+
+  Future<AndroidTextObservation> checkCurrentText(
+    String serial,
+    String package,
+    AndroidSelector selector,
+    String expected, {
+    AndroidTextField field = AndroidTextField.visibleText,
+  }) async {
+    if (!validPackage(package) ||
+        selector.value.trim().isEmpty ||
+        selector.value.length > 4096 ||
+        expected.trim().isEmpty ||
+        expected.length > 4096) {
+      throw const FormatException('대상 앱, 선택한 요소와 기대 문구를 확인하세요.');
+    }
+    AndroidTextObservation observed(
+      AndroidTextStatus status, {
+      String? foreground,
+      String? actual,
+      String? elementClass,
+      int matches = 0,
+      bool targetTreeVisible = true,
+    }) => AndroidTextObservation(
+      status,
+      expected,
+      foreground ?? package,
+      field: field,
+      actual: actual,
+      elementClass: elementClass,
+      matches: matches,
+      targetTreeVisible: targetTreeVisible,
+    );
+    final before = await _resumed(serial);
+    if (before.package != package) {
+      return observed(AndroidTextStatus.wrongApp, foreground: before.package);
+    }
+    final xml = await _readHierarchy(serial);
+    final after = await _resumed(serial);
+    if (after.package != package) {
+      return observed(AndroidTextStatus.wrongApp, foreground: after.package);
+    }
+    if (before != after) {
+      return observed(AndroidTextStatus.screenChanged);
+    }
+    final attribute = selector.strategy == AndroidSelectorStrategy.id
+        ? 'resource-id'
+        : 'content-desc';
+    final nodes = _nodes(xml).toList();
+    // A system overlay can hide the app tree while its activity still reports
+    // resumed. A missing target in that snapshot cannot establish absence.
+    if (!nodes.any((node) => node.getAttribute('package') == package)) {
+      return observed(AndroidTextStatus.notFound, targetTreeVisible: false);
+    }
+    final matches = nodes
+        .where((node) => node.getAttribute(attribute) == selector.value)
+        .toList();
+    if (!matches.any((node) => node.getAttribute('package') == package)) {
+      return observed(AndroidTextStatus.notFound);
+    }
+    if (matches.length != 1) {
+      return observed(AndroidTextStatus.ambiguous, matches: matches.length);
+    }
+    final node = matches.single, elementClass = node.getAttribute('class');
+    if (node.getAttribute('password') == 'true') {
+      return observed(
+        AndroidTextStatus.protectedElement,
+        elementClass: elementClass,
+        matches: 1,
+      );
+    }
+    final actual = node.getAttribute(field.attribute);
+    return observed(
+      actual == null
+          ? AndroidTextStatus.unavailableText
+          : actual == expected
+          ? AndroidTextStatus.matched
+          : AndroidTextStatus.mismatched,
+      actual: actual,
+      elementClass: elementClass,
+      matches: 1,
     );
   }
 
@@ -321,17 +848,7 @@ class AndroidInspectorService {
     }
 
     final display = await displayProfile();
-    final nonce = Random.secure().nextInt(1 << 30);
-    final tmp =
-        '/data/local/tmp/automated-qa-${DateTime.now().microsecondsSinceEpoch}-$nonce.xml';
-    late List<AndroidSelector> selectors;
-    try {
-      await command(['-s', serial, 'shell', 'uiautomator', 'dump', tmp]);
-      final raw = await command(['-s', serial, 'exec-out', 'cat', tmp]);
-      selectors = uniqueSelectors(utf8.decode(raw), package);
-    } finally {
-      await command(['-s', serial, 'shell', 'rm', '-f', tmp]);
-    }
+    final selectors = uniqueSelectors(await _readHierarchy(serial), package);
     await match();
     final png = await command([
       '-s',

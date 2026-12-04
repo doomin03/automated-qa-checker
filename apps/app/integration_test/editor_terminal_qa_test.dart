@@ -197,6 +197,8 @@ void main() {
           'two embedded terminals',
           () => find.byType(TerminalView).evaluate().length == 2,
         );
+        expect(find.text('세션 도구'), findsNWidgets(2));
+        expect(find.text('파일 다시 읽기'), findsNothing);
         reviewer.input('echo %COMSPEC%\r');
         await until(
           'review shell output',
@@ -238,31 +240,61 @@ void main() {
             "[IO.File]::WriteAllText('scenario.json', [IO.File]::ReadAllText('scenario.json').Replace('Welcome qa-user','Ready qa-user'))",
           );
         }
+        final syncTime = Stopwatch()..start();
         await until(
           'source applied',
           () =>
               desktop.work.source.contains('Ready qa-user') &&
               writerSession.state == 'synced',
         );
+        syncTime.stop();
         expect(jsonDecode(desktop.work.source), equals(expected));
-        expect(await desktop.save(), isTrue);
+        expect(
+          desktop.work.flow.nodes.singleWhere((node) => node['id'] == 'home'),
+          equals(assertion),
+        );
+        final returnToEditor = find.text('작업실로');
+        if (returnToEditor.evaluate().isNotEmpty) {
+          await tester.tap(returnToEditor);
+          await tester.pumpAndSettle();
+        }
+        expect(find.byKey(const Key('blueprint-node-home')), findsOneWidget);
+        await screenshot('flow-applied.png');
+        await tester.tap(find.widgetWithText(TextButton, '저장').first);
+        await until('saved in editor', () => !desktop.busy && !desktop.dirty);
         final project = desktop.workspace;
         final saved = project.repository.sourcePath(
           project.projectId!,
           project.qa!,
         )!;
         expect(jsonDecode(await File(saved).readAsString()), equals(expected));
-        await desktop.validate();
-        expect(desktop.work.canUsePlan, isTrue);
-        await desktop.execute();
+        await tester.tap(find.byKey(const Key('workspace-validate')));
+        await until('validated in editor', () => desktop.work.canUsePlan);
+        final run = find.byKey(const Key('workspace-run'));
+        await tester.tap(run);
+        await until(
+          'first run completed',
+          () => !desktop.work.run.running && desktop.work.run.result != null,
+        );
         final first = desktop.work.run.result!;
         expect(first['outcome'], 'passed');
+        final closeResults = find.text('결과 닫기');
+        if (closeResults.evaluate().isNotEmpty) {
+          await tester.tap(closeResults);
+          await tester.pumpAndSettle();
+        }
         regress = true;
-        await desktop.validate();
-        await desktop.execute();
+        await tester.tap(run);
+        await until(
+          'regression run completed',
+          () =>
+              !desktop.work.run.running &&
+              desktop.work.run.result != null &&
+              desktop.work.run.result!['runId'] != first['runId'],
+        );
         final second = desktop.work.run.result!;
         expect(second['outcome'], 'failed');
-        expect(second['runId'], isNot(first['runId']));
+        expect(second['failure']['nodeId'], 'home');
         await terminals.closeAll();
         expect(writerSession.service.cleanupUnknown, isFalse);
         await File('${out.path}/verification.json').writeAsString(
@@ -270,6 +302,8 @@ void main() {
             'visibleTerminal': 'PowerShell',
             'output': 'EDITOR_PTY_READY',
             'liveCodex': useCodex,
+            'flowAssertion': assertion,
+            'sourceAppliedMs': syncTime.elapsedMilliseconds,
             'savedRevision': File(saved).parent.uri.pathSegments
                 .where((p) => p.isNotEmpty)
                 .last,

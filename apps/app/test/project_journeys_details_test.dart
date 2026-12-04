@@ -55,6 +55,21 @@ class _Board extends Fake implements Storyboard {
 
 class _Author extends Fake implements StoryboardAuthoring {
   @override
+  final documents = const [
+    QaDocument(
+      id: 'fixture',
+      name: 'Login Android',
+      source: '<qa/>',
+      storyEvidence: '{"journey":"Login","steps":[{}]}',
+    ),
+    QaDocument(
+      id: 'other',
+      name: 'Login Web',
+      source: '<qa/>',
+      storyEvidence: '{"journey":"Login","steps":[{}]}',
+    ),
+  ];
+  @override
   final _Board board = _Board();
   @override
   bool get hasLinkedQa => false;
@@ -99,10 +114,12 @@ void main() {
       Future<void> dismissDetail() async {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(find.text('AI가 설계한 QA 흐름'), findsOneWidget);
+        expect(find.text('여정별 QA 현황'), findsOneWidget);
       }
 
       await tap('여정 열기');
+      expect(find.text('XML 저장 1/2'), findsOneWidget);
+      expect(find.text('실행 기록 0/2'), findsOneWidget);
       expect(find.text(original), findsNothing);
       await tap('AI에 초안 수정 요청');
       expect(find.text('어떻게 바꿀까요?'), findsOneWidget);

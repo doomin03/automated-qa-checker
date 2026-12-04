@@ -25,8 +25,8 @@ class _StoryboardSessionSetupState extends State<StoryboardSessionSetup> {
   late final initialProvider = provider;
   late final savedModel = widget.authoring.model;
   late final model = TextEditingController(text: savedModel);
-  final choices = <String, (String, bool)>{};
-  bool custom = false, connecting = false, cancelling = false;
+  final choices = <String, String>{};
+  bool connecting = false, cancelling = false;
   String error = '';
 
   @override
@@ -40,22 +40,16 @@ class _StoryboardSessionSetupState extends State<StoryboardSessionSetup> {
 
   void select(String next) {
     if (provider == next) return;
-    choices[provider] = (model.text, custom);
-    final previous = choices[next];
+    choices[provider] = model.text;
     setState(() {
       provider = next;
-      model.text = previous?.$1 ?? (next == initialProvider ? savedModel : '');
-      custom = previous?.$2 ?? false;
+      model.text = choices[next] ?? (next == initialProvider ? savedModel : '');
       error = '';
     });
   }
 
   Future<void> start() async {
     if (connecting) return;
-    if (custom && model.text.trim().isEmpty) {
-      setState(() => error = '사용할 모델 ID를 입력하세요.');
-      return;
-    }
     setState(() {
       connecting = true;
       cancelling = false;
@@ -124,15 +118,9 @@ class _StoryboardSessionSetupState extends State<StoryboardSessionSetup> {
               StoryboardAgentFields(
                 provider: provider,
                 savedModel: initialProvider == provider ? savedModel : '',
-                custom: custom,
                 controller: model,
                 busy: connecting,
                 onProvider: select,
-                onModel: (value) => setState(() {
-                  custom = value == 'custom';
-                  if (value == 'default') model.clear();
-                  if (value == 'saved') model.text = savedModel;
-                }),
               ),
               const SizedBox(height: 20),
               if (error.isNotEmpty)

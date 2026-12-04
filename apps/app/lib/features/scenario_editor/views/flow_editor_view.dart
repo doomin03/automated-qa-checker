@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/widgets/field_caption.dart';
 import '../view_models/flow_editor_view_model.dart';
 import '../../run_review/view_models/run_view_model.dart';
 import 'flow_forms.dart';
@@ -26,13 +27,131 @@ class FlowEditorView extends StatefulWidget {
 
 class _FlowEditorViewState extends State<FlowEditorView> {
   String? _selected;
-  String? _from;
-  String? _to;
-  String _label = '';
   String? _error;
   bool _showRun = false;
   final Map<String, Offset> _drag = {};
   final Map<String, Offset> _dragOrigins = {};
+
+  Future<void> _connect(
+    FlowEditorViewModel vm,
+    List<Map<String, dynamic>> nodes,
+  ) async {
+    final revision = vm.revision;
+    final sources = {
+      for (final n in nodes)
+        if (n['type'] != 'end') n['id'] as String: n['type'] as String,
+    };
+    String? from = sources.containsKey(_selected) ? _selected : null;
+    String? to, branch;
+    final edge = await showDialog<(String, String, String)>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          final isBranch = sources[from] == 'branch';
+          final destinations = [
+            for (final n in nodes)
+              if (n['type'] != 'start' && n['id'] != from) n['id'] as String,
+          ];
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('노드 연결'),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  FieldCaption(
+                    '출발 노드',
+                    child: DropdownButton<String>(
+                      key: const Key('flow-connect-from'),
+                      isExpanded: true,
+                      value: from,
+                      hint: const Text('노드 선택'),
+                      items: [
+                        for (final id in sources.keys)
+                          DropdownMenuItem(
+                            value: id,
+                            child: Text(id, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: (value) => update(() {
+                        from = value;
+                        if (to == from) to = null;
+                        branch = null;
+                      }),
+                    ),
+                  ),
+                  if (isBranch)
+                    FieldCaption(
+                      '분기 결과',
+                      child: SegmentedButton<String>(
+                        emptySelectionAllowed: true,
+                        segments: const [
+                          ButtonSegment(value: 'true', label: Text('참 (true)')),
+                          ButtonSegment(
+                            value: 'false',
+                            label: Text('거짓 (false)'),
+                          ),
+                        ],
+                        selected: {?branch},
+                        onSelectionChanged: (values) =>
+                            update(() => branch = values.firstOrNull),
+                      ),
+                    ),
+                  FieldCaption(
+                    '도착 노드',
+                    child: DropdownButton<String>(
+                      key: const Key('flow-connect-to'),
+                      isExpanded: true,
+                      value: to,
+                      hint: const Text('노드 선택'),
+                      items: [
+                        for (final id in destinations)
+                          DropdownMenuItem(
+                            value: id,
+                            child: Text(id, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: from == null
+                          ? null
+                          : (value) => update(() => to = value),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('취소'),
+              ),
+              FilledButton(
+                onPressed:
+                    from == null || to == null || (isBranch && branch == null)
+                    ? null
+                    : () => Navigator.pop(context, (
+                        from!,
+                        to!,
+                        isBranch ? branch! : '',
+                      )),
+                child: const Text('연결 적용'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || edge == null) return;
+    if (vm.revision != revision) {
+      setState(() => _error = 'Flow가 변경되었습니다. 연결할 노드를 다시 선택하세요.');
+      return;
+    }
+    setState(() => _error = null);
+    vm.connect(edge.$1, edge.$2, edge.$3);
+  }
+
   Future<void> _nodeForm(
     FlowEditorViewModel vm,
     Map<String, dynamic> node,
@@ -246,6 +365,13 @@ class _FlowEditorViewState extends State<FlowEditorView> {
                               onPressed: () => _targetForm(vm, b),
                               child: const Text('대상·선택자·TC 설정'),
                             ),
+                            TextButton.icon(
+                              onPressed: nodes.length < 2
+                                  ? null
+                                  : () => _connect(vm, nodes),
+                              icon: const Icon(Icons.link),
+                              label: const Text('노드 연결'),
+                            ),
                             if (selected != null)
                               TextButton(
                                 onPressed: () => _nodeForm(vm, selected),
@@ -265,74 +391,6 @@ class _FlowEditorViewState extends State<FlowEditorView> {
                                 onPressed: () => vm.removeNode(_selected!),
                                 child: const Text('노드 삭제'),
                               ),
-                          ],
-                        ),
-                      if (!_showRun)
-                        Wrap(
-                          spacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: math.min(150.0, space.maxWidth),
-                              child: DropdownButton<String>(
-                                isExpanded: true,
-                                hint: const Text('출발 노드'),
-                                value: ids.contains(_from) ? _from : null,
-                                items: ids
-                                    .map(
-                                      (id) => DropdownMenuItem(
-                                        value: id,
-                                        child: Text(
-                                          id,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (v) => setState(() => _from = v),
-                              ),
-                            ),
-                            SizedBox(
-                              width: math.min(150.0, space.maxWidth),
-                              child: DropdownButton<String>(
-                                isExpanded: true,
-                                hint: const Text('도착 노드'),
-                                value: ids.contains(_to) ? _to : null,
-                                items: ids
-                                    .map(
-                                      (id) => DropdownMenuItem(
-                                        value: id,
-                                        child: Text(
-                                          id,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (v) => setState(() => _to = v),
-                              ),
-                            ),
-                            DropdownButton<String>(
-                              value: _label,
-                              items: ['', 'true', 'false']
-                                  .map(
-                                    (label) => DropdownMenuItem(
-                                      value: label,
-                                      child: Text(
-                                        label.isEmpty ? '일반 연결' : label,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) => setState(() => _label = v!),
-                            ),
-                            TextButton(
-                              onPressed:
-                                  ids.contains(_from) && ids.contains(_to)
-                                  ? () => vm.connect(_from!, _to!, _label)
-                                  : null,
-                              child: const Text('연결 추가'),
-                            ),
                           ],
                         ),
                       if (vm.actions.isNotEmpty)

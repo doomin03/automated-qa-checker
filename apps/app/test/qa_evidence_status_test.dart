@@ -43,6 +43,29 @@ void main() {
   final state = draft.states.first;
   final board = draft.review(state.key, 0);
   final original = _snapshot(board, state, 0);
+  test('only an unambiguous saved storyboard row supplies design defaults', () {
+    final row = {'screen': '로그인', 'state': '오류'};
+    final next = {'screen': '홈', 'state': '완료'};
+    final expected = (screen: '로그인', state: '오류');
+    expect(_document('row', row).singleStoryboardRow, expected);
+    expect(
+      _document('one-step', {...row, 'steps': [row]}).singleStoryboardRow,
+      expected,
+    );
+    for (final evidence in [
+      {...row, 'steps': [row, next]},
+      {...row, 'steps': [next]},
+      {...row, 'steps': 'old format'},
+      {...row, 'journey': 'missing steps'},
+      {'screen': '로그인', 'state': ' '},
+    ]) {
+      expect(_document('ambiguous', evidence).singleStoryboardRow, isNull);
+    }
+    const direct = QaDocument(id: 'direct', name: '직접 QA');
+    const legacy = QaDocument(id: 'legacy', name: '이전 QA', storyEvidence: 'text');
+    expect(direct.singleStoryboardRow, isNull);
+    expect(legacy.singleStoryboardRow, isNull);
+  });
   test(
     'compares the accepted snapshot and preserves historical XML and runs',
     () {

@@ -13,6 +13,7 @@ import 'package:automated_qa_desktop/app/workbench/view_models/xml_block_workben
 import 'package:automated_qa_desktop/app/workbench/views/terminal_dock.dart';
 import 'package:automated_qa_desktop/features/interactive_terminal/models/terminal_profile.dart';
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
+
 import 'multi_terminal_test.dart' show RecordingTerminal;
 import 'terminal_workspace_test.dart'
     show DelayedCompiler, GatedDocuments, FileCatalog, FakeDefaults;
@@ -96,8 +97,8 @@ void main() {
             await Future<void>.delayed(const Duration(milliseconds: 10));
           }
           blocks.setEnabled(false);
-          (documents.compiler as DelayedCompiler).blueprint =
-              engine.blueprint = jsonDecode(desktop.work.source);
+          (documents.compiler as DelayedCompiler).blueprint = engine.blueprint =
+              jsonDecode(desktop.work.source);
           for (final provider in ['codex', 'claude']) {
             await pool.add(
               TerminalProfile(
@@ -117,12 +118,19 @@ void main() {
         final source = desktop.work.source;
         pool.select(a.id);
         await tester.pumpAndSettle();
+        final tools = find.byKey(ValueKey('terminal-tools-${a.id}'));
+        expect(find.text('작성 환경'), findsNothing);
+        await tester.tap(tools);
+        await tester.pumpAndSettle();
+        expect(find.text('작성 환경'), findsOneWidget);
 
         Future<void> openEnvironment() async {
           await tester.runAsync(() async {
             documents.finished = Completer<void>();
             await tester.tap(find.text('작성 환경'));
-            await documents.finished!.future.timeout(const Duration(seconds: 5));
+            await documents.finished!.future.timeout(
+              const Duration(seconds: 5),
+            );
             await Future<void>.delayed(const Duration(milliseconds: 20));
           });
           await tester.pumpAndSettle();

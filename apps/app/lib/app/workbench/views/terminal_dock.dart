@@ -53,6 +53,7 @@ class _PaneHandles {
   final ScrollController scroll;
   final focus = FocusNode();
   final bool ownsController, ownsScroll;
+  bool toolsOpen = false;
   void dispose() {
     focus.dispose();
     if (ownsController) controller.dispose();
@@ -593,6 +594,7 @@ class _TerminalDockState extends State<TerminalDock> {
           constraints: const BoxConstraints(maxHeight: 90),
           child: SingleChildScrollView(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (item.session == null)
                   const Padding(
@@ -600,14 +602,33 @@ class _TerminalDockState extends State<TerminalDock> {
                     child: Text('새 세션에서 프로그램을 선택하세요. 세션별 QA 사본을 사용합니다.'),
                   ),
                 if (item.session != null) ...[
-                  Tooltip(
-                    message: item.session!.path,
-                    child: Text(
-                      '${item.displayName} · ${item.state == 'synced' && item.canUndo && vm.desktop.dirty ? '초안에 반영됨 · 저장 필요' : _stateLabel(item.state)} · ${item.session!.path}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Tooltip(
+                            message: item.session!.path,
+                            child: Text(
+                              '${item.displayName} · ${item.state == 'synced' && item.canUndo && vm.desktop.dirty ? '초안에 반영됨 · 저장 필요' : _stateLabel(item.state)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Semantics(
+                        expanded: h.toolsOpen,
+                        child: TextButton.icon(
+                          key: ValueKey('terminal-tools-${item.id}'),
+                          onPressed: () =>
+                              setState(() => h.toolsOpen = !h.toolsOpen),
+                          icon: const Icon(Icons.tune, size: 15),
+                          label: const Text('세션 도구'),
+                        ),
+                      ),
+                    ],
                   ),
                   Wrap(
                     spacing: 4,
@@ -619,48 +640,14 @@ class _TerminalDockState extends State<TerminalDock> {
                               : () => widget.onOpenQa!(item.qaIdentity!),
                           child: const Text('시작 QA로 이동'),
                         ),
-                      TextButton(
-                        onPressed: current
-                            ? () => vm.grantWriter(item.id)
-                            : null,
-                        child: Text(
-                          vm.isWriter(item) ? '작성 권한 재지정' : '작성 권한 받기',
-                        ),
-                      ),
-                      if (vm.isWriter(item))
-                        TextButton(
-                          onPressed: vm.revokeWriter,
-                          child: const Text('작성 해제'),
-                        ),
-                      TextButton(
-                        onPressed: current ? item.updateContext : null,
-                        child: const Text('문맥 갱신'),
-                      ),
-                      TextButton(
-                        onPressed: () => _environment(item),
-                        child: const Text('작성 환경'),
-                      ),
-                      TextButton(
-                        onPressed: current
-                            ? () => item.refresh(force: true)
-                            : null,
-                        child: const Text('파일 다시 읽기'),
-                      ),
-                      TextButton(
-                        onPressed:
-                            current &&
-                                vm.isWriter(item) &&
-                                item.canEditDocument()
-                            ? item.saveGui
-                            : null,
-                        child: const Text('GUI → 파일 저장'),
-                      ),
                       if (current && !item.canEditDocument())
                         TextButton(
                           onPressed: widget.onDirectDocument,
                           child: const Text('직접 문서로 전환'),
                         ),
-                      if (item.state == 'conflict' && vm.isWriter(item)) ...[
+                      if (current &&
+                          item.state == 'conflict' &&
+                          vm.isWriter(item)) ...[
                         TextButton(
                           onPressed: () => item.acceptFile('xml'),
                           child: const Text('XML 수용 · 사본 보존'),
@@ -670,10 +657,6 @@ class _TerminalDockState extends State<TerminalDock> {
                           child: const Text('JSON 수용 · 사본 보존'),
                         ),
                       ],
-                      TextButton(
-                        onPressed: item.canUndo ? item.undo : null,
-                        child: const Text('반영 되돌리기'),
-                      ),
                     ],
                   ),
                   if (item.error != null)
@@ -684,6 +667,57 @@ class _TerminalDockState extends State<TerminalDock> {
                         fontSize: 12,
                       ),
                     ),
+                  if (h.toolsOpen) ...[
+                    Wrap(
+                      spacing: 4,
+                      children: [
+                        TextButton(
+                          onPressed: current
+                              ? () => vm.grantWriter(item.id)
+                              : null,
+                          child: Text(
+                            vm.isWriter(item) ? '작성 권한 재지정' : '작성 권한 받기',
+                          ),
+                        ),
+                        if (vm.isWriter(item))
+                          TextButton(
+                            onPressed: current ? vm.revokeWriter : null,
+                            child: const Text('작성 해제'),
+                          ),
+                        TextButton(
+                          onPressed: current ? item.updateContext : null,
+                          child: const Text('문맥 갱신'),
+                        ),
+                        TextButton(
+                          onPressed: () => _environment(item),
+                          child: const Text('작성 환경'),
+                        ),
+                        TextButton(
+                          onPressed: current
+                              ? () => item.refresh(force: true)
+                              : null,
+                          child: const Text('파일 다시 읽기'),
+                        ),
+                        TextButton(
+                          onPressed:
+                              current &&
+                                  vm.isWriter(item) &&
+                                  item.canEditDocument()
+                              ? item.saveGui
+                              : null,
+                          child: const Text('GUI → 파일 저장'),
+                        ),
+                        TextButton(
+                          onPressed: item.canUndo ? item.undo : null,
+                          child: const Text('반영 되돌리기'),
+                        ),
+                      ],
+                    ),
+                    SelectableText(
+                      item.session!.path,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ],
                 ],
               ],
             ),

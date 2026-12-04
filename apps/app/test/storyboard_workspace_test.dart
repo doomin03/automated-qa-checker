@@ -163,20 +163,21 @@ void main() {
       expect(ws.project!.sessions.length, 1);
       final created = ws.project!.sessions.single.id;
       Future<void> mode(String label) async {
-        await tester.tap(find.byKey(const ValueKey('story-source-mode')));
+        final choice = find.widgetWithText(ChoiceChip, label);
+        await tester.ensureVisible(choice);
         await tester.pumpAndSettle();
-        await tester.tap(find.text(label).last);
+        await tester.tap(choice);
         await tester.pumpAndSettle();
       }
 
-      await mode('Git 기획 + 디자인 목업');
+      await mode('기획 + 디자인 목업');
       final plan = find.byKey(const ValueKey('source-path-plan'));
       final mock = find.byKey(const ValueKey('source-path-mockup'));
       expect(tester.getTopLeft(mock).dy, tester.getTopLeft(plan).dy);
       await tester.enterText(mock, 'design/login.html');
-      await mode('Git 기획 + Figma');
+      await mode('기획 + Figma');
       expect(find.textContaining('Figma에서 내보낸 텍스트를 아래에 붙여넣으세요'), findsOneWidget);
-      await mode('Git 기획 + 디자인 목업');
+      await mode('기획 + 디자인 목업');
       expect(
         tester.widget<TextField>(mock).controller!.text,
         'design/login.html',
@@ -317,6 +318,20 @@ void main() {
       );
       expect(find.text('생성 범위'), findsNothing);
       final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.byType(DropdownButton<String>)),
+        findsNothing,
+      );
+      final platform = find.byKey(const ValueKey('session-target-platform'));
+      Future<void> choosePlatform(String label) async {
+        final choice = find.descendant(of: platform, matching: find.text(label));
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+      }
+      await choosePlatform('Android');
+      expect(find.text('앱 식별자'), findsOneWidget);
+      await choosePlatform('웹');
       final create = find.descendant(
         of: dialog,
         matching: find.byType(FilledButton),
@@ -326,15 +341,48 @@ void main() {
         'https://qa.test',
       );
       await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(create).onPressed, isNull);
-      await tester.tap(
-        find.descendant(of: dialog, matching: find.text('기대 결과와 근거')),
+      await choosePlatform('웹');
+      expect(
+        tester.widget<TextField>(
+          find.byKey(const ValueKey('session-execution-target')),
+        ).controller!.text,
+        'https://qa.test',
       );
+      expect(tester.widget<FilledButton>(create).onPressed, isNull);
+      final option = find.descendant(
+        of: dialog,
+        matching: find.byKey(const ValueKey('story-review-option-1')),
+      );
+      final staleReview = tester.widget<TextButton>(option).onPressed!;
+      await tester.runAsync(() async {
+        expect(
+          await ws.saveStoryboard(
+            ws.projectId!,
+            ws.workspace.revision,
+            ws.project!.storyboard!.review(current.key, 0),
+            isCurrent: () => true,
+          ),
+          isTrue,
+        );
+      });
+      staleReview();
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('story-review-option-1')));
+      expect(ws.project!.storyboard!.states[1].choice, 0);
+      expect(find.textContaining('최신 근거를 확인해 주세요.'), findsOneWidget);
+      final evidence = find.descendant(
+        of: dialog,
+        matching: find.text('근거 검토'),
+      );
+      await tester.ensureVisible(evidence);
+      await tester.tap(evidence);
+      await tester.pumpAndSettle();
+      final updatedOption = find.byKey(const ValueKey('story-review-option-1'));
+      await tester.ensureVisible(updatedOption);
+      await tester.pumpAndSettle();
+      await tester.tap(updatedOption);
       for (
         var i = 0;
-        i < 60 && ws.project!.storyboard!.states[1].choice == null;
+        i < 60 && ws.project!.storyboard!.states[1].choice != 1;
         i++
       ) {
         await tester.pump(const Duration(milliseconds: 20));
@@ -344,6 +392,13 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('story-qa-request')))
+            .controller!
+            .text,
+        '작은 화면에서 버튼이 잘 보인다',
+      );
       expect(ws.project!.storyboard!.states[1].choice, 1);
       expect(ws.project!.storyboard!.states.first.choice, isNull);
       await tester.tap(find.widgetWithText(TextButton, '닫기'));

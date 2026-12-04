@@ -16,10 +16,17 @@ class AndroidInspectorViewModel extends ChangeNotifier {
   List<AndroidDevice> devices = [];
   String? serial, error, saved;
   AndroidApkSelection? pendingApk;
+  AndroidApkInfo? pendingApkInfo;
+  ({String serial, String package})? _installed;
+  String? get installedPackage =>
+      _installed?.serial == serial ? _installed?.package : null;
   String? installMessage;
   AndroidSelector? selected;
   String package = '', expected = '';
   DeviceScreen? screen;
+  AndroidTextObservation? textObservation;
+  AndroidTextField observationField = AndroidTextField.visibleText;
+  int _textRevision = 0;
   List<({String id, String name})> goldens = [];
   String? goldenId, comparison, comparisonPath;
   Uint8List? diff;
@@ -41,6 +48,8 @@ class AndroidInspectorViewModel extends ChangeNotifier {
   }
 
   void _clear() {
+    _invalidateObservedText();
+    observationField = AndroidTextField.visibleText;
     screen = null;
     saved = null;
     selected = null;
@@ -52,8 +61,10 @@ class AndroidInspectorViewModel extends ChangeNotifier {
 
   void chooseDevice(String? value) {
     if (busy) return;
+    if (serial != value) _installed = null;
     serial = value;
     pendingApk = null;
+    pendingApkInfo = null;
     installMessage = null;
     package = '';
     error = null;
@@ -75,18 +86,54 @@ class AndroidInspectorViewModel extends ChangeNotifier {
 
   void select(AndroidSelector? value) {
     if (busy) return;
-    selected = screen?.selectors.contains(value) == true ? value : null;
+    final next = screen?.selectors.contains(value) == true ? value : null;
+    if (next == selected) return;
+    _invalidateObservedText();
+    selected = next;
     expected = '';
     notifyListeners();
   }
 
   void setExpected(String value) {
+    if (value == expected) return;
+    _invalidateObservedText();
     expected = value;
     notifyListeners();
   }
 
+  void _invalidateObservedText() {
+    _textRevision++;
+    textObservation = null;
+  }
+
+  void selectObservationField(AndroidTextField field) {
+    if (field == observationField || busy) return;
+    _invalidateObservedText();
+    observationField = field;
+    notifyListeners();
+  }
+
+  Future<void> checkCurrentText() => operate(() async {
+    _invalidateObservedText();
+    final revision = _textRevision, snapshot = screen, selector = selected;
+    if (!canCheckCurrentText || snapshot == null || selector == null) {
+      throw const FormatException('검사할 요소와 기대 문구를 선택하세요.');
+    }
+    final result = await service.checkCurrentText(
+      snapshot.serial,
+      snapshot.package,
+      selector,
+      expected,
+      field: observationField,
+    );
+    if (!_closed && revision == _textRevision) textObservation = result;
+  });
+
   Future<void> refresh() => operate(() async {
     pendingApk = null;
+    pendingApkInfo = null;
+    final installed = _installed;
+    _installed = null;
     installMessage = null;
     _clear();
     package = '';
@@ -100,26 +147,41 @@ class AndroidInspectorViewModel extends ChangeNotifier {
     } else if (online.length == 1) {
       serial = online.single.serial;
     }
+    if (serial == installed?.serial) _installed = installed;
   });
 
   Future<void> chooseApk() => operate(() async {
+    final previous = _installed;
+    _installed = null;
     pendingApk = null;
+    pendingApkInfo = null;
     installMessage = null;
     final device = serial;
     if (device == null) throw const FormatException('연결된 기기를 먼저 선택하세요.');
     final path = await service.chooseApk();
-    if (path == null || _closed) return;
+    if (_closed) return;
+    if (path == null) {
+      _installed = previous;
+      return;
+    }
     final digest = await service.apkDigest(path);
-    if (!_closed) pendingApk = (path: path, serial: device, digest: digest);
+    final info = await service.apkInfo(path);
+    if (!_closed) {
+      pendingApk = (path: path, serial: device, digest: digest);
+      pendingApkInfo = info;
+    }
   });
 
   Future<void> installApk(AndroidApkSelection reviewed) => operate(() async {
     final choice = pendingApk;
+    final info = pendingApkInfo;
+    _installed = null;
+    installMessage = null;
     if (choice == null || choice != reviewed || choice.serial != serial) {
       throw const FormatException('설치할 APK와 대상 기기를 다시 선택하세요.');
     }
     pendingApk = null;
-    installMessage = null;
+    pendingApkInfo = null;
     if (await service.apkDigest(choice.path) != choice.digest) {
       throw const FormatException('선택한 뒤 APK 파일이 변경되었습니다. 파일을 다시 선택하세요.');
     }
@@ -127,7 +189,27 @@ class AndroidInspectorViewModel extends ChangeNotifier {
     _clear();
     package = '';
     await service.installApk(choice.serial, choice.path);
-    installMessage = '설치 완료 · 기기에서 앱을 연 뒤 전면 앱을 확인하세요.';
+    if (_closed) return;
+    if (info != null) {
+      _installed = (serial: choice.serial, package: info.package);
+    }
+    installMessage = info == null
+        ? '설치 완료 · 기기에서 앱을 연 뒤 전면 앱을 확인하세요.'
+        : '설치 완료 · ${info.package}';
+  });
+
+  Future<void> openInstalledApp() => operate(() async {
+    final target = _installed;
+    if (target == null || target.serial != serial) {
+      throw const FormatException('현재 기기에 설치한 앱을 확인할 수 없습니다.');
+    }
+    _clear();
+    package = '';
+    installMessage = '설치 완료 · ${target.package}';
+    await service.openInstalledApp(target.serial, target.package);
+    if (_closed) return;
+    package = target.package;
+    installMessage = '전면 앱 확인 · ${target.package}';
   });
 
   Future<void> identify() => operate(() async {
@@ -135,7 +217,9 @@ class AndroidInspectorViewModel extends ChangeNotifier {
     package = '';
     package = await service.foreground(serial!);
   });
-  Future<void> inspect() => operate(() async {
+  Future<void> inspect() => operate(_inspect);
+
+  Future<void> _inspect() async {
     final previous = goldenId;
     _clear();
     goldenId = previous;
@@ -144,6 +228,17 @@ class AndroidInspectorViewModel extends ChangeNotifier {
     goldenId = previous == null
         ? goldens.singleOrNull?.id
         : goldens.where((g) => g.id == previous).firstOrNull?.id;
+  }
+
+  Future<void> scrollList({required bool forward}) => operate(() async {
+    final current = screen;
+    if (current == null ||
+        current.serial != serial ||
+        current.package != package.trim()) {
+      throw const FormatException('이동할 기기와 앱 화면을 먼저 검사하세요.');
+    }
+    await service.scrollList(current, forward: forward);
+    await _inspect();
   });
 
   void _clearComparison() {
@@ -233,11 +328,14 @@ class AndroidInspectorViewModel extends ChangeNotifier {
     });
   });
 
-  bool get canCreate =>
+  bool get canCheckCurrentText =>
       screen != null &&
       selected != null &&
       expected.trim().isNotEmpty &&
       expected.length <= 4096;
+
+  bool get canCreate =>
+      canCheckCurrentText && observationField == AndroidTextField.visibleText;
 
   // Use the engine's public Blueprint contract for execution in the existing editor.
   String scenario() {

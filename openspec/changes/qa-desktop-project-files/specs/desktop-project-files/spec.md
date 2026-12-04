@@ -1,5 +1,37 @@
 ## ADDED Requirements
 
+### Requirement: Project-specific web and app QA
+Desktop SHALL create and run scenarios for independently configured web and app projects using each project's own target, source files and evidence.
+
+#### Scenario: Start a web check independently of a connected device
+- **WHEN** a user opens web QA from a project home
+- **THEN** Desktop offers web templates, accepts that project's HTTP(S) URL and element locator, and creates the QA through the pinned Engine without requiring an APK, mobile device or app source tree.
+
+#### Scenario: Switch project and resume its results
+- **WHEN** the user moves from a device-specific QA to a web QA in another project, saves and returns
+- **THEN** each QA retains its own saved inputs and result identity. The web project does not inherit the previous project's device or design-reference path.
+
+### Requirement: Project terminal draft import
+Desktop SHALL let the user choose Codex or Claude when creating or connecting a project, or defer the choice and open its terminal later.
+
+#### Scenario: Create the first QA from a project terminal
+- **WHEN** the project terminal opens for a connected project
+- **THEN** its working directory is the project folder, with project instructions, a drafts directory and the available runtime contract identified by digest.
+- **WHEN** the user selects an XML or JSON file from the top level of drafts through the import menu
+- **THEN** Desktop validates it using the configured Engine before opening it as a project QA.
+
+#### Scenario: Preserve a saved QA
+- **WHEN** the imported name and source already exist in the current project
+- **THEN** Desktop opens that QA. An invalid draft or an unsaved editor document leaves existing QA content intact.
+
+### Requirement: Project voice plans and receipts
+Desktop SHALL store a voice plan, any content-addressed WAV fixtures it references, and execution receipts in the connected project's audio-qa directory.
+
+#### Scenario: Observe a speech or silence outcome
+- **WHEN** a saved plan containing speech or silence ends in a device observation
+- **THEN** Desktop checks the selected Android device and package, executes the steps in order and records their timing and observed outcome.
+- **AND** a successful host audio output may support the input timeline. A claimed app recognition outcome requires its own device or service observation.
+
 ### Requirement: Project authoring files
 
 The Desktop SHALL materialize versioned QA source and project authoring guides under the chosen project folder.
@@ -25,7 +57,15 @@ Desktop SHALL show the ADB connection state and let the tester inspect a selecte
 
 #### Scenario: Install a single APK on the selected device
 - **WHEN** a tester selects one local APK, reviews its file name and the authorized device serial, and explicitly installs it
-- **THEN** Desktop uses ADB install with replacement on that serial, reports the result and lets the tester open the app manually
+- **THEN** Desktop uses ADB install with replacement on that serial and reports the result. When the local Android SDK identifies the package, the tester can review its version and explicitly open the installed app from Checker.
+
+#### Scenario: Open the installed app on an emulator
+- **WHEN** the tester chooses to open the APK that Checker installed on the selected emulator
+- **THEN** Checker resolves its launch activity for the current Android user, starts the matching package, and verifies its foreground identity. A launch failure keeps the installation available for retry on that device.
+
+#### Scenario: Inspect captured design details
+- **WHEN** the tester opens a captured screen or a comparison difference image
+- **THEN** Desktop provides a full-window view with zoom, pan and fit controls while preserving the inspection and its selected baseline.
 
 #### Scenario: Device changes or Android rejects the install
 - **WHEN** the selected device or APK changes, authorization is lost, or the package manager rejects the build
@@ -42,6 +82,13 @@ Desktop SHALL show the ADB connection state and let the tester inspect a selecte
 #### Scenario: Unavailable or changing device
 - **WHEN** a device is disconnected, unauthorized, offline or shows a different foreground package during inspection
 - **THEN** Desktop reports the reason and discards the inspection; it cannot use stale evidence to create a QA
+
+### Requirement: Project-owned web targets
+Desktop SHALL use the URL, locator and input provided by the tester for a new web scenario.
+
+#### Scenario: Start a web QA from either desktop template entry
+- **WHEN** a tester creates a web QA from the project home or from the editor's file menu
+- **THEN** the URL, target locator and input fields start empty and generation requires a valid web target
 
 ### Requirement: Android golden comparison
 Desktop SHALL let a tester explicitly approve a named native capture and compare an independent capture in the same project against the approved pixel region.

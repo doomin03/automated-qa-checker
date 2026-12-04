@@ -142,6 +142,21 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
     _notify();
   }
 
+  Future<bool> useSavedSource(String project, String qa) async {
+    await loadingDocument;
+    if (_disposed ||
+        identity != '$project/$qa' ||
+        busy ||
+        dirty ||
+        _loadFailed ||
+        instances.isNotEmpty) {
+      return false;
+    }
+    if (!enabled) return true;
+    setEnabled(false);
+    return save();
+  }
+
   void select(String? id) {
     selected = id;
     _notify();
@@ -528,6 +543,32 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
       if (ticket == _generation) error = '$e';
     }
     _notify();
+  }
+
+  Future<void> validateDocument() async {
+    final selected = identity;
+    if (selected == null || desktop.busy || busy) return;
+    if (enabled && !await compile()) return;
+    if (identity == selected) await desktop.validate();
+  }
+
+  bool get canExecuteDocument =>
+      identity != null &&
+      !desktop.busy &&
+      !busy &&
+      (!enabled || current) &&
+      !desktop.externalRunBlocked &&
+      desktop.work.canUsePlan;
+
+  Future<void> executeDocument() async {
+    if (!canExecuteDocument) return;
+    final composed = enabled;
+    if (composed) captureRunMap();
+    try {
+      await desktop.execute();
+    } finally {
+      if (composed) finishRunMap();
+    }
   }
 
   void captureRunMap() {

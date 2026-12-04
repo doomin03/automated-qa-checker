@@ -81,36 +81,70 @@ class WorkspaceViewModel extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> createProject(String name, {String? parent}) =>
+  Future<bool> createProject(
+    String name, {
+    String? parent,
+    String? agentProvider,
+  }) => _operation(() async {
+    if (name.trim().isEmpty) throw const FormatException('프로젝트 이름을 입력하세요.');
+    final p = QaProject(
+      id: _id(),
+      name: name.trim(),
+      agentProvider: agentProvider,
+    );
+    final value = await repository.save(
+      _workspace.copyWith(projects: [..._workspace.projects, p]),
+      projectId: p.id,
+      parent: parent ?? repository.defaultParent,
+    );
+    if (_disposed) return;
+    _workspace = value;
+    projectId = p.id;
+    qaId = null;
+    instructions = '';
+    prompt = '';
+    selectionRevision++;
+    promptRevision++;
+  });
+  Future<bool> connectFolder(
+    String parent, {
+    String? destination,
+    String? agentProvider,
+  }) => _operation(() async {
+    final p = _workspace.projects
+        .where((p) => p.id == (destination ?? projectId))
+        .firstOrNull;
+    if (p == null || repository.projectPath(p.id) != null) {
+      throw const FormatException('연결할 기존 프로젝트를 선택하세요.');
+    }
+    _workspace = await repository.save(
+      _workspace.copyWith(
+        projects: [
+          for (final item in _workspace.projects)
+            item.id == p.id
+                ? item.copyWith(agentProvider: agentProvider)
+                : item,
+        ],
+      ),
+      projectId: p.id,
+      parent: parent,
+    );
+  });
+  Future<bool> chooseProjectAgent(String destination, String provider) =>
       _operation(() async {
-        if (name.trim().isEmpty) throw const FormatException('프로젝트 이름을 입력하세요.');
-        final p = QaProject(id: _id(), name: name.trim());
-        final value = await repository.save(
-          _workspace.copyWith(projects: [..._workspace.projects, p]),
-          projectId: p.id,
-          parent: parent ?? repository.defaultParent,
-        );
-        if (_disposed) return;
-        _workspace = value;
-        projectId = p.id;
-        qaId = null;
-        instructions = '';
-        prompt = '';
-        selectionRevision++;
-        promptRevision++;
-      });
-  Future<bool> connectFolder(String parent, {String? destination}) =>
-      _operation(() async {
-        final p = _workspace.projects
-            .where((p) => p.id == (destination ?? projectId))
-            .firstOrNull;
-        if (p == null || repository.projectPath(p.id) != null) {
-          throw const FormatException('연결할 기존 프로젝트를 선택하세요.');
+        if (projectId != destination ||
+            !{'codex', 'claude'}.contains(provider)) {
+          throw const FormatException('프로젝트와 작성 에이전트를 확인하세요.');
         }
+        if (project?.agentProvider == provider) return;
         _workspace = await repository.save(
-          _workspace,
-          projectId: p.id,
-          parent: parent,
+          _workspace.copyWith(
+            projects: [
+              for (final p in _workspace.projects)
+                p.id == destination ? p.copyWith(agentProvider: provider) : p,
+            ],
+          ),
+          canCommit: () => !_disposed && projectId == destination,
         );
       });
   Future<bool> createQa(String name, String source, {String? appiumConfig}) =>
@@ -127,9 +161,6 @@ class WorkspaceViewModel extends ChangeNotifier {
         );
         final value = await repository.save(
           _workspace.copyWith(
-            settings: appiumConfig == null
-                ? null
-                : {..._workspace.settings, 'appiumConfig': appiumConfig},
             projects: _workspace.projects
                 .map(
                   (v) => v.id == p.id
@@ -189,6 +220,7 @@ class WorkspaceViewModel extends ChangeNotifier {
     int revision,
     Storyboard board, {
     String? sessionId,
+    bool filteredEvidenceContext = false,
     List<QaDocument> generated = const [],
     required bool Function() isCurrent,
   }) => _operation(() async {
@@ -213,7 +245,14 @@ class WorkspaceViewModel extends ChangeNotifier {
           ? p.sessions
           : [
               for (final s in p.sessions)
-                s.id == sessionId ? s.copyWith(board: board) : s,
+                s.id == sessionId
+                    ? s.copyWith(
+                        board: board,
+                        filteredEvidenceContext:
+                            s.filteredEvidenceContext ||
+                            filteredEvidenceContext,
+                      )
+                    : s,
             ],
       documents: [...p.documents, ...generated],
     );
@@ -284,6 +323,8 @@ class WorkspaceViewModel extends ChangeNotifier {
     String? projectName,
     String? qaName,
     Map<String, String>? settings,
+    String? appiumConfig,
+    String? referenceRoot,
   }) => _operation(() async {
     final p = project;
     final q = qa;
@@ -300,9 +341,8 @@ class WorkspaceViewModel extends ChangeNotifier {
                                 name: qaName,
                                 source: source,
                                 prompt: prompt,
-                                appiumConfig: d.appiumConfig == null
-                                    ? null
-                                    : settings?['appiumConfig'],
+                                appiumConfig: appiumConfig,
+                                referenceRoot: referenceRoot,
                               )
                             : d,
                       )

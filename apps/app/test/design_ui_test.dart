@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/qa_app.dart';
+import 'package:automated_qa_desktop/app/workbench/view_models/workbench_view_model.dart';
 import 'package:automated_qa_desktop/features/design_baselines/view_models/design_view_model.dart';
 import 'package:automated_qa_desktop/features/run_review/services/engine_cli_service.dart';
 import 'package:automated_qa_desktop/features/run_review/view_models/run_view_model.dart';
@@ -91,6 +92,7 @@ void main() {
     addTearDown(() => server.close(force: true));
     late RunViewModel run;
     late DesignViewModel design;
+    late WorkbenchViewModel work;
     await tester.pumpWidget(
       AppProviders(
         engineService: service,
@@ -99,6 +101,7 @@ void main() {
           builder: (context) {
             run = context.read<RunViewModel>();
             design = context.read<DesignViewModel>();
+            work = context.read<WorkbenchViewModel>();
             return const QaApp(legacyEditor: true);
           },
         ),
@@ -121,6 +124,9 @@ void main() {
     await tester.tap(find.text('디자인 기준 / Appium 로컬 설정'));
     await tester.pumpAndSettle();
     await fill('engine-reference-root', resources);
+    await tester.runAsync(work.validate);
+    await tester.pumpAndSettle();
+    expect(work.canUsePlan, isTrue, reason: run.error);
     await tester.ensureVisible(find.text('PNG·수치 기준 연결'));
     await tester.runAsync(() async {
       await tester.tap(find.text('PNG·수치 기준 연결'));
@@ -136,10 +142,8 @@ void main() {
     await fill('design-height', '200');
     await fill('design-browserVersion', browserVersion);
     await fill('design-ready', 'entry');
-    await tester.tap(find.text('기준을 새 XML에 연결'));
-    await tester.pumpAndSettle();
-    expect(find.text('새 디자인 기준 버전'), findsNothing);
     await tester.runAsync(() async {
+      await tester.tap(find.text('기준을 새 XML에 연결'));
       final deadline = DateTime.now().add(const Duration(seconds: 60));
       while (design.summary == null &&
           design.error == null &&
@@ -148,6 +152,7 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
+    expect(find.text('새 디자인 기준 버전'), findsNothing);
     expect(design.error, isNull);
     expect(design.summary, contains('미실행'));
     expect(

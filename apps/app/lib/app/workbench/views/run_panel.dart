@@ -28,14 +28,6 @@ class RunPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final work = context.watch<WorkbenchViewModel>();
     final run = work.run;
-    final definitions = context
-        .watch<DesktopWorkspaceViewModel?>()
-        ?.contract?['schema']?['definitions'];
-    final profileSupport =
-        definitions is Map && definitions.containsKey('nativeCaptureProfile');
-    final platform =
-        run.plan?['blueprint']?['target']?['platform'] as String? ??
-        work.settings.platform;
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,30 +40,7 @@ class RunPanel extends StatelessWidget {
           ExpansionTile(
             title: const Text('디자인 기준 / Appium 로컬 설정'),
             children: [
-              TextButton(
-                onPressed: work.busy || (platform != 'web' && !profileSupport)
-                    ? null
-                    : () async {
-                        final ticket = work.stamp;
-                        final input = await showDialog<ReferenceInput>(
-                          context: context,
-                          builder: (_) => ReferenceForm(
-                            root: work.settings.execution.referenceRoot,
-                            selectors: work.selectorIds,
-                            platform: platform,
-                            supportsStableCapture: profileSupport,
-                            loadPreview: work.design.preview,
-                          ),
-                        );
-                        if (!context.mounted || input == null) return;
-                        await work.attachReference(input, ticket);
-                      },
-                child: Text(
-                  platform != 'web' && !profileSupport
-                      ? 'PNG·수치 기준 연결 (현재 Engine은 웹만 지원)'
-                      : 'PNG·수치 기준 연결',
-                ),
-              ),
+              DesignReferenceButton(blocked: blocked),
               if (work.design.busy) const Text('기준 파일·Engine 검증 중 (미실행)'),
               if (work.design.error != null) Text(work.design.error!),
               if (work.design.summary != null)
@@ -154,6 +123,126 @@ class RunPanel extends StatelessWidget {
             Text(work.message!, key: const Key('workbench-message')),
           RunResults(source: work.source),
         ],
+      ),
+    );
+  }
+}
+
+class DesignReferenceButton extends StatelessWidget {
+  const DesignReferenceButton({
+    this.compact = false,
+    this.blocked = false,
+    super.key,
+  });
+  final bool compact, blocked;
+
+  @override
+  Widget build(BuildContext context) {
+    final work = context.watch<WorkbenchViewModel>();
+    final desktop = context.watch<DesktopWorkspaceViewModel?>();
+    final definitions = desktop?.contract?['schema']?['definitions'];
+    final supportsNative =
+        definitions is Map && definitions.containsKey('nativeCaptureProfile');
+    final cached = work.canUsePlan
+        ? work.run.plan!['blueprint'] as Map<String, dynamic>
+        : null;
+    final unsupported =
+        cached != null &&
+        cached['target']['platform'] != 'web' &&
+        !supportsNative;
+    final label = compact ? '디자인 기준 추가' : 'PNG·수치 기준 연결';
+    return Tooltip(
+      message: work.flow.isDirty
+          ? 'Flow 변경을 적용한 뒤 기준을 추가하세요.'
+          : unsupported
+          ? '현재 Engine은 웹 디자인 기준을 지원합니다.'
+          : label,
+      child: TextButton.icon(
+        icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+        label: Text(
+          unsupported && !compact ? '$label (현재 Engine은 웹만 지원)' : label,
+        ),
+        onPressed: work.busy || blocked || work.flow.isDirty || unsupported
+            ? null
+            : () async {
+                final ticket = work.stamp;
+                final settings = work.settings.execution;
+                final document = desktop?.workspace.qa;
+                final row = document != null && document.source == work.source
+                    ? document.singleStoryboardRow
+                    : null;
+                final plan = cached == null
+                    ? work.design.blueprintFor(settings, work.source)
+                    : null;
+                final input = await showDialog<ReferenceInput>(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (context) => FutureBuilder<Map<String, dynamic>>(
+                    future: plan,
+                    initialData: cached,
+                    builder: (context, result) {
+                      final blueprint = result.data;
+                      final platform = blueprint?['target']?['platform'];
+                      if (blueprint == null ||
+                          (platform != 'web' && !supportsNative)) {
+                        final loading = blueprint == null && !result.hasError;
+                        return AlertDialog(
+                          title: const Text('디자인 기준 추가'),
+                          content: Text(
+                            loading
+                                ? '현재 QA의 캡처 환경을 확인하고 있습니다…'
+                                : result.hasError
+                                ? 'QA 원문과 엔진 설정을 확인하세요. ${result.error}'
+                                : '현재 Engine은 웹 디자인 기준을 지원합니다.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('닫기'),
+                            ),
+                          ],
+                        );
+                      }
+                      return ReferenceForm(
+                        root: settings.referenceRoot,
+                        selectors: List<String>.from(
+                          blueprint['selectors']?['selectors']?.keys ?? [],
+                        ),
+                        platform: platform,
+                        profile: blueprint['target']['profile'],
+                        storyboardRow: platform == 'web' ? row : null,
+                        existingIds: {
+                          for (final reference in blueprint['references'] ?? [])
+                            reference['id'] as String,
+                        },
+                        supportsStableCapture: supportsNative,
+                        loadPreview: work.design.preview,
+                        chooseAsset: work.design.choose,
+                        onAttach: (input) async {
+                          if (work.busy || work.flow.isDirty) {
+                            return '현재 작업을 마친 뒤 디자인 기준을 다시 열어 주세요.';
+                          }
+                          await work.attachReference(
+                            input,
+                            ticket,
+                            validatedBlueprint: blueprint,
+                          );
+                          return work.message ?? work.design.error;
+                        },
+                      );
+                    },
+                  ),
+                );
+                if (compact && context.mounted && input != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        '${input.id} 기준을 QA 초안에 추가했습니다. 저장하면 프로젝트에 반영됩니다.',
+                      ),
+                    ),
+                  );
+                }
+              },
       ),
     );
   }

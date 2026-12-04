@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/qa_app.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/workbench_view_model.dart';
+import 'package:automated_qa_desktop/features/design_baselines/models/reference_input.dart';
 import 'package:automated_qa_desktop/features/run_review/models/engine_execution.dart';
 import 'package:automated_qa_desktop/features/run_review/view_models/run_view_model.dart';
 import 'package:automated_qa_desktop/features/run_review/repositories/engine_repository.dart';
@@ -185,6 +188,74 @@ void main() {
       service.dispose();
     },
   );
+
+  testWidgets('a late design attachment preserves a newer unsaved Flow edit', (
+    tester,
+  ) async {
+    final service = ControlledService();
+    late WorkbenchViewModel work;
+    await tester.pumpWidget(
+      AppProviders(
+        engineService: service,
+        child: Builder(
+          builder: (context) {
+            work = context.read<WorkbenchViewModel>();
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      final directory = await Directory.systemTemp.createTemp(
+        'qa-flow-reference-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      await File('${directory.path}/rules.json')
+          .writeAsString('[{"id":"width"}]');
+      final contract = jsonDecode(
+        await File('assets/desktop-engine-contract.json').readAsString(),
+      );
+      final original = contract['example'] as Map<String, dynamic>;
+      final source = jsonEncode(original);
+      work.editor.loadWorkspaceDocument(source);
+      work.flow.load(original);
+      work.settings.update(
+        work.settings.value.copyWith(referenceRoot: directory.path),
+      );
+      service.exportResult = Completer<String>();
+      service.prepareResult = Completer<PreparedScenario>();
+      final pending = work.attachReference(
+        ReferenceInput(
+          root: directory.path,
+          id: 'design-v1',
+          pngPath: '',
+          measurementsPath: 'rules.json',
+          profileJson: '{}',
+          channelTolerance: 0,
+          maxDiffRatio: 0,
+        ),
+        work.stamp,
+        validatedBlueprint: original,
+      );
+      work.flow.edit((blueprint) => blueprint['name'] = 'new unsaved Flow');
+      service.exportResult.complete('<new-reference />');
+      service.prepareResult!.complete(
+        PreparedScenario(
+          settings: work.settings.execution,
+          inputPath: 'fixture',
+          reportRoot: 'reports',
+          plan: {'blueprint': original},
+        ),
+      );
+      await pending;
+      expect(service.exports, 1);
+      expect(work.source, source);
+      expect(work.flow.blueprint!['name'], 'new unsaved Flow');
+      expect(work.flow.isDirty, isTrue);
+      expect(work.message, contains('이전 결과'));
+    });
+  });
 
   testWidgets(
     'settings changes invalidate pending capabilities and earlier validation',

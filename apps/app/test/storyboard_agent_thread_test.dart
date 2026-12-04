@@ -222,7 +222,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 20));
       }
-      expect(find.text('Claude Code · QA 터미널'), findsOneWidget);
+      expect(find.text('Claude Code · QA 에이전트'), findsOneWidget);
       expect(find.text('다시 설명'), findsOneWidget);
       expect(find.text('현재 XML 수정안 검토'), findsWidgets);
       expect(

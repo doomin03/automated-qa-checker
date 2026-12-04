@@ -10,6 +10,7 @@ import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/qa_app.dart';
 import 'package:automated_qa_desktop/features/scenario_editor/repositories/blueprint_catalog.dart';
 import 'package:automated_qa_desktop/features/scenario_editor/view_models/flow_editor_view_model.dart';
+import 'package:automated_qa_desktop/features/scenario_editor/views/flow_editor_view.dart';
 import 'package:automated_qa_desktop/features/run_review/models/engine_execution.dart';
 import 'package:automated_qa_desktop/features/run_review/services/engine_cli_service.dart';
 
@@ -108,6 +109,89 @@ void main() {
     await service.prepare(settings, vm.source);
   }, timeout: const Timeout(Duration(minutes: 1)));
 
+  testWidgets('connection controls open on demand and preserve ordinary and branch ports', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FlowEditorViewModel vm;
+    final catalog = await tester.runAsync(
+      () async => MemoryCatalog(
+        jsonDecode(await File('assets/engine-contract.json').readAsString())
+            as Map<String, dynamic>,
+      ),
+    );
+    await tester.pumpWidget(
+      AppProviders(
+        blueprintCatalog: catalog,
+        child: Builder(builder: (context) {
+          vm = context.read<FlowEditorViewModel>();
+          return MaterialApp(home: Scaffold(body: FlowEditorView(
+            loadSource: () {},
+            loadPlan: () {},
+            applyFlow: () {},
+            canLoadPlan: false,
+          )));
+        }),
+      ),
+    );
+    vm.load({
+      'target': {'platform': 'web', 'launchTargets': {}},
+      'selectors': {'selectors': {}},
+      'flow': {
+        'entryNode': 'start',
+        'nodes': [
+          {'id': 'start', 'type': 'start'},
+          {'id': 'decision', 'type': 'branch'},
+          {'id': 'end', 'type': 'end'},
+        ],
+        'edges': [],
+      },
+    });
+    await tester.pumpAndSettle();
+    final from = find.byKey(const Key('flow-connect-from'));
+    final to = find.byKey(const Key('flow-connect-to'));
+    final apply = find.widgetWithText(FilledButton, '연결 적용');
+    Future<void> press(Finder control) async {
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+    Future<void> open(String id) async {
+      await press(find.byKey(Key('flow-node-$id')));
+      await press(find.text('노드 연결'));
+      expect(tester.widget<DropdownButton<String>>(from).value, id);
+    }
+    Future<void> destination(String id) async {
+      await press(to);
+      await press(find.text(id).last);
+    }
+
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    await open('start');
+    expect(find.text('분기 결과'), findsNothing);
+    expect(tester.widget<DropdownButton<String>>(from).items!.map((i) => i.value), isNot(contains('end')));
+    await destination('decision');
+    await press(find.text('취소'));
+    expect(vm.edges, isEmpty);
+    expect(from, findsNothing);
+    await open('start');
+    await destination('decision');
+    await press(apply);
+    expect(vm.edges.single, {'from': 'start', 'to': 'decision'});
+    for (final port in {'true': '참 (true)', 'false': '거짓 (false)'}.entries) {
+      await open('decision');
+      final targets = tester.widget<DropdownButton<String>>(to).items!;
+      expect(targets.map((i) => i.value), ['end']);
+      await destination('end');
+      expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+      await press(find.text(port.value));
+      await press(apply);
+      expect(vm.edges.last, {'from': 'decision', 'to': 'end', 'label': port.key});
+    }
+    expect(vm.edges.where((edge) => edge['from'] == 'decision').map((edge) => edge['label']), ['true', 'false']);
+    expect(find.byType(DropdownButton<String>), findsNothing);
+  });
   testWidgets('visual node drag stores presentation only and can undo', (
     tester,
   ) async {

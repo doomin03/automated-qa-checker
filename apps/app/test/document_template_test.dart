@@ -108,6 +108,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('empty · 1.0.0').last);
       await tester.pumpAndSettle();
+      final url = find.widgetWithText(TextField, '웹 시작 URL');
+      expect(tester.widget<TextField>(url).controller!.text, isEmpty);
+      await tester.tap(find.byKey(const Key('template-generate')));
+      await tester.pump();
+      expect(find.textContaining('HTTP 또는 HTTPS'), findsOneWidget);
+      await tester.enterText(url, 'https://orders.example.test/');
       engine.pending = Completer<Map<String, dynamic>>();
       await tester.tap(find.byKey(const Key('template-generate')));
       await tester.pump();

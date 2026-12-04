@@ -1,6 +1,6 @@
 # Windows에서 Android QA 시작하기
 
-1. `Android-QA-Windows-x64.zip`을 원하는 폴더에 모두 푼다. 실행기·앱·runtime·tools 폴더를 함께 둔다.
+1. `Android-QA-Windows-x64.zip`을 원하는 폴더에 모두 푼다. 실행기·앱·runtime·tools 폴더를 함께 둔다. 웹 프로젝트는 `QA-Checker.cmd` 또는 `automated_qa_desktop.exe`로 작업실을 열어 **웹 QA**에서 시작한다.
 2. Windows에 Android SDK Platform-Tools와 Android Studio JBR 또는 JDK를 준비한다. 기본 위치와 다른 SDK나 JDK는 `ANDROID_HOME`, `JAVA_HOME`으로 지정한다. 기기의 USB 디버깅을 켜고 이 PC 연결을 허용한다.
 3. `Android-QA.cmd`를 연다. 처음에는 번들의 Appium 4.0.2와 UiAutomator2 10.4.2가 사용자 프로필에 풀린다. 후속 실행은 같은 도구를 재사용한다. `Android-QA.cmd --check`는 제품 엔진·Android 환경과 로컬 Appium 응답을 확인한다.
 4. **내 프로젝트 → 새 프로젝트**에서 앱 폴더를 지정하고 **Android 앱 검사**에서 기기와 APK 또는 실행 중인 앱을 선택한다. 고유 요소와 기대 문구를 선택해 QA를 만들고 저장·검증·실행한다. 디자인 골든은 확인한 화면을 기준으로 승인한 후 별도로 촬영한 화면과 비교한다.

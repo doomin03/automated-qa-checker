@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../features/interactive_terminal/view_models/project_agent_sessions.dart';
+
 import '../../../core/widgets/qa_brand.dart';
 
 import '../view_models/desktop_workspace_view_model.dart';
@@ -19,6 +21,7 @@ import '../../../core/widgets/model_text_field.dart';
 import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
 import '../../../features/run_review/views/run_results.dart';
+import '../../../features/run_review/views/journey_media_dialog.dart';
 import '../../../features/run_review/views/jira_draft_dialog.dart';
 import '../../../features/run_review/views/engine_settings_fields.dart';
 import 'run_panel.dart';
@@ -122,12 +125,20 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     }
     if (!mounted || !await _leave() || !mounted) return AppExitResponse.cancel;
     final terminals = context.read<TerminalWorkbenchViewModel>();
-    if (terminals.active) {
+    final projectTerminals = context.read<ProjectAgentSessions>();
+    final recording = context.read<DesktopWorkspaceViewModel>().journeys;
+    if (terminals.active ||
+        projectTerminals.active ||
+        recording?.occupied == true) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('앱 종료'),
-          content: const Text('이 앱의 모든 터미널 세션을 종료하고 작업실을 닫습니다.'),
+          content: Text(
+            recording?.occupied == true
+                ? '진행 중인 녹화와 터미널 세션을 종료하고 작업실을 닫습니다.'
+                : '이 앱의 모든 터미널 세션을 종료하고 작업실을 닫습니다.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -143,9 +154,15 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
       if (confirmed != true) return AppExitResponse.cancel;
     }
     await terminals.closeAll();
+    try {
+      await projectTerminals.closeAll();
+    } on StateError {
+      return AppExitResponse.cancel;
+    }
     if (terminals.sessions.any((s) => s.service.cleanupUnknown)) {
       return AppExitResponse.cancel;
     }
+    await recording?.close();
     return AppExitResponse.exit;
   }
 
@@ -256,14 +273,27 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     if (!await _leave() || !mounted) return;
     final vm = context.read<DesktopWorkspaceViewModel>();
     if (project) {
+      String? selectedAgent;
       final result = await showDialog<(String, String)>(
         context: context,
         builder: (_) => ProjectFolderDialog(
           defaultParent: vm.workspace.repository.defaultParent,
+          initialAgentProvider: vm.ai.settings.provider,
+          onAgentSelected: (value) => selectedAgent = value,
         ),
       );
       if (!mounted || result == null) return;
-      await vm.createProject(result.$1, parent: result.$2);
+      final previous = vm.workspace.projectId;
+      await vm.createProject(
+        result.$1,
+        parent: result.$2,
+        agentProvider: selectedAgent,
+      );
+      if (mounted &&
+          selectedAgent != null &&
+          vm.workspace.projectId != previous) {
+        await openProjectAgent(context, vm.workspace);
+      }
     } else {
       if (vm.workspace.projectId != null &&
           vm.workspace.repository.projectPath(vm.workspace.projectId!) ==
@@ -278,7 +308,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     }
   }
 
-  Future<void> _templateQa() async {
+  Future<void> _templateQa({bool webOnly = false}) async {
     if (!await _leave() || !mounted) return;
     final ws = context.read<DesktopWorkspaceViewModel>().workspace;
     if (ws.projectId != null &&
@@ -289,18 +319,19 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     if (!mounted) return;
     final created = await showDialog<bool>(
       context: context,
-      builder: (_) => const DocumentTemplateDialog(),
+      builder: (_) => DocumentTemplateDialog(webOnly: webOnly),
     );
     if (!mounted) return;
     context.read<DocumentTemplateViewModel>().clear();
-    if (created == true) {
+    if (created == true && ws.projectId != null && ws.qaId != null) {
       final blocks = context.read<XmlBlockWorkbenchViewModel>();
-      while (blocks.busy && mounted) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      if (mounted) {
-        blocks.setEnabled(false);
+      final saved = await blocks.useSavedSource(ws.projectId!, ws.qaId!);
+      if (mounted && saved) {
         setState(() => _flow = true);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(blocks.error ?? '원문 편집 모드를 저장하지 못했습니다.')),
+        );
       }
     }
   }
@@ -706,10 +737,16 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       tooltip: '파일',
                       onSelected: (value) {
                         if (value == 'project') _select(null, null);
+                        if (value == 'agent-drafts') {
+                          importProjectAgentDraft(context, vm);
+                        }
                         if (value == 'settings') _settings();
                         if (value == 'import') _importBlock();
                         if (value == 'import-path') _importBlock(usePath: true);
                         if (value == 'template') _templateQa();
+                        if (value == 'direct-file') _openDirectFile();
+                        if (value == 'rename') _renameDocument(vm);
+                        if (value == 'export') _exportDocument(vm, blocks);
                         if (value == 'direct-path') {
                           _openDirectFile(usePath: true);
                         }
@@ -724,6 +761,11 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           value: 'project',
                           child: Text('프로젝트 열기'),
                         ),
+                        if (ws.project != null)
+                          const PopupMenuItem(
+                            value: 'agent-drafts',
+                            child: Text('작성한 QA 가져오기'),
+                          ),
                         const PopupMenuItem(
                           value: 'import',
                           child: Text('XML 블록 가져오기'),
@@ -732,6 +774,23 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           value: 'import-path',
                           child: Text('XML 블록 경로 입력'),
                         ),
+                        if (ws.qa != null) ...[
+                          PopupMenuItem(
+                            value: 'direct-file',
+                            enabled: !vm.busy && !blocks.busy,
+                            child: const Text('XML 직접 열기'),
+                          ),
+                          PopupMenuItem(
+                            value: 'rename',
+                            enabled: !vm.busy && !blocks.busy,
+                            child: const Text('문서 이름'),
+                          ),
+                          PopupMenuItem(
+                            value: 'export',
+                            enabled: !vm.busy && !blocks.busy,
+                            child: const Text('내보내기'),
+                          ),
+                        ],
                         const PopupMenuItem(
                           value: 'direct-path',
                           child: Text('직접 XML 경로 입력'),
@@ -779,6 +838,19 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           _showResults();
                         }
                         if (value == 'assistant') _openAssistant(compact);
+                        if (value == 'project-agent') {
+                          openProjectAgent(context, ws);
+                        }
+                        if (value == 'android-inspector') {
+                          showProjectAndroidInspector(context, vm);
+                        }
+                        if (value == 'journey-media' && ws.projectId != null) {
+                          showJourneyMedia(
+                            context,
+                            projectId: ws.projectId!,
+                            qa: ws.qa,
+                          );
+                        }
                         if (value == 'settings') _settings();
                       },
                       itemBuilder: (_) => [
@@ -794,6 +866,21 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           value: 'assistant',
                           child: Text('AI 작성 도구'),
                         ),
+                        if (ws.projectId != null) ...[
+                          const PopupMenuItem(
+                            value: 'project-agent',
+                            child: Text('프로젝트 에이전트 터미널'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'android-inspector',
+                            child: Text('Android 앱 검사'),
+                          ),
+                          if (vm.journeys != null)
+                            const PopupMenuItem(
+                              value: 'journey-media',
+                              child: Text('영상·사진'),
+                            ),
+                        ],
                         const PopupMenuItem(
                           value: 'settings',
                           child: Text('실행 환경 / 연결'),
@@ -889,6 +976,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 child: ws.qa == null
                     ? ProjectHome(
                         onStoryboard: _openStoryboard,
+                        onWebQa: () => _templateQa(webOnly: true),
                         onNewSession: () => _openStoryboard(newSession: true),
                         onSession: (id) => _openStoryboard(sessionId: id),
                         onCreate: _create,
@@ -1131,13 +1219,40 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
   }
 
   Future<void> _validateDocument() async {
-    final vm = context.read<DesktopWorkspaceViewModel>(),
-        blocks = context.read<XmlBlockWorkbenchViewModel>();
-    if (_composition) {
-      blocks.setEnabled(true);
-      if (!await blocks.compile()) return;
+    await context.read<XmlBlockWorkbenchViewModel>().validateDocument();
+  }
+
+  Future<void> _renameDocument(DesktopWorkspaceViewModel vm) async {
+    final document = vm.workspace.qa;
+    if (document == null) return;
+    final project = vm.workspace.projectId;
+    final name = await _input('QA 이름', initial: document.name);
+    if (mounted &&
+        name != null &&
+        vm.workspace.projectId == project &&
+        vm.workspace.qa?.id == document.id) {
+      await vm.save(qaName: name);
     }
-    await vm.validate();
+  }
+
+  Future<void> _exportDocument(
+    DesktopWorkspaceViewModel vm,
+    XmlBlockWorkbenchViewModel blocks,
+  ) async {
+    final owner = blocks.identity;
+    final composed = _composition;
+    final path = await _input('내보낼 XML / JSON 경로 · 기존 파일 교체');
+    if (path == null ||
+        !mounted ||
+        blocks.identity != owner ||
+        composed != _composition) {
+      return;
+    }
+    if (composed) {
+      await blocks.export(path);
+    } else {
+      await vm.work.editor.save(path);
+    }
   }
 
   Future<void> _saveDocument() async {
@@ -1196,6 +1311,33 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                     onPressed: vm.busy || blocks.busy ? null : _saveDocument,
                     child: const Text('저장'),
                   ),
+                  OutlinedButton(
+                    key: const Key('workspace-validate'),
+                    onPressed: vm.busy || blocks.busy
+                        ? null
+                        : _validateDocument,
+                    child: const Text('검증'),
+                  ),
+                  FilledButton(
+                    key: const Key('workspace-run'),
+                    onPressed: blocks.canExecuteDocument
+                        ? () async {
+                            _showResults(toggle: false);
+                            await blocks.executeDocument();
+                          }
+                        : null,
+                    child: const Text('실행'),
+                  ),
+                  if (vm.work.run.running)
+                    TextButton(
+                      onPressed: vm.work.cancel,
+                      child: const Text('취소'),
+                    ),
+                  if (!blocks.enabled)
+                    DesignReferenceButton(
+                      compact: true,
+                      blocked: vm.busy || blocks.busy,
+                    ),
                   if (vm.workspace.qa?.storyboardStateKey != null)
                     TextButton.icon(
                       onPressed: vm.busy ? null : _openStoryboard,
@@ -1233,71 +1375,9 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                                 document: document,
                               );
                             },
-                      icon: const Icon(Icons.terminal, size: 16),
-                      label: const Text('QA 터미널'),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                      label: const Text('QA 에이전트'),
                     ),
-                  TextButton(
-                    onPressed: vm.busy
-                        ? null
-                        : () async {
-                            final name = await _input(
-                              'QA 이름',
-                              initial: vm.workspace.qa!.name,
-                            );
-                            if (name != null) await vm.save(qaName: name);
-                          },
-                    child: const Text('문서 이름'),
-                  ),
-                  TextButton(
-                    onPressed: vm.busy ? null : _openDirectFile,
-                    child: const Text('XML 직접 열기'),
-                  ),
-                  TextButton(
-                    onPressed: vm.busy
-                        ? null
-                        : () async {
-                            final path = await _input(
-                              '내보낼 XML / JSON 경로 · 기존 파일 교체',
-                            );
-                            if (path != null) {
-                              if (_composition) {
-                                await blocks.export(path);
-                              } else {
-                                await vm.work.editor.save(path);
-                              }
-                            }
-                          },
-                    child: const Text('내보내기'),
-                  ),
-                  OutlinedButton(
-                    key: const Key('workspace-validate'),
-                    onPressed: vm.busy || blocks.busy
-                        ? null
-                        : _validateDocument,
-                    child: const Text('검증'),
-                  ),
-                  FilledButton(
-                    key: const Key('workspace-run'),
-                    onPressed:
-                        vm.busy ||
-                            blocks.busy ||
-                            (_composition && !blocks.current) ||
-                            vm.externalRunBlocked ||
-                            !vm.work.canUsePlan
-                        ? null
-                        : () async {
-                            _showResults(toggle: false);
-                            final composed = _composition;
-                            if (composed) blocks.captureRunMap();
-                            await vm.execute();
-                            if (composed) blocks.finishRunMap();
-                          },
-                    child: const Text('실행'),
-                  ),
-                  TextButton(
-                    onPressed: vm.work.run.running ? vm.work.cancel : null,
-                    child: const Text('취소'),
-                  ),
                   const SizedBox(width: 12),
                   if (blocks.busy)
                     const SizedBox(
@@ -1617,6 +1697,17 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 },
               ),
             if (run.reportDirectory != null)
+              if (vm.journeys != null && vm.workspace.projectId != null)
+                TextButton.icon(
+                  onPressed: () => showJourneyMedia(
+                    context,
+                    projectId: vm.workspace.projectId!,
+                    qa: vm.workspace.qa,
+                  ),
+                  icon: const Icon(Icons.perm_media_outlined, size: 16),
+                  label: const Text('영상·사진'),
+                ),
+            if (run.reportDirectory != null)
               TextButton(
                 onPressed: () async {
                   await Clipboard.setData(
@@ -1648,6 +1739,13 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
           ),
         if (run.images.isEmpty && run.result != null)
           const Text('수집된 화면 증거 없음', style: TextStyle(fontSize: 12)),
+        if (vm.journeys?.target?.projectId == vm.workspace.projectId &&
+            vm.journeys?.target?.qaId == vm.workspace.qaId &&
+            vm.journeys?.issue != null)
+          Text(
+            vm.journeys!.issue!,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
       ],
     );
   }

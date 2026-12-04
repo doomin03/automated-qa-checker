@@ -7,19 +7,24 @@ class AiSettings {
     this.model = '',
     this.sessionId,
     this.createSession = false,
+    this.sessionReadinessProbe = false,
   });
   final String provider, executable, model;
   final String? sessionId;
-  final bool createSession;
+  final bool createSession, sessionReadinessProbe;
 
-  AiSettings forAuthoringSession(String id, {bool create = false}) =>
-      AiSettings(
-        provider: provider,
-        executable: executable,
-        model: model,
-        sessionId: id,
-        createSession: create,
-      );
+  AiSettings forAuthoringSession(
+    String id, {
+    bool create = false,
+    bool readinessProbe = false,
+  }) => AiSettings(
+    provider: provider,
+    executable: executable,
+    model: model,
+    sessionId: id,
+    createSession: create,
+    sessionReadinessProbe: readinessProbe,
+  );
 
   AuthoringProfile get profile =>
       AuthoringProfile(provider, AuthoringProfile.normalizeModel(model));

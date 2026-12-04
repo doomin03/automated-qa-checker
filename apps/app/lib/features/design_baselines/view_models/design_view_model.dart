@@ -12,15 +12,32 @@ class DesignViewModel extends ChangeNotifier {
   DesignViewModel(this._references, this._engine);
   final ReferenceRepository _references;
   final EngineRepository _engine;
+  Future<ReferenceAssetPath?> choose(String root, ReferenceAssetKind kind) =>
+      _references.choose(root, kind);
   Future<ReferencePreview> preview(String root, String path) =>
       _references.preview(root, path);
+  Future<Map<String, dynamic>> blueprintFor(
+    EngineSettings settings,
+    String source,
+  ) async =>
+      (await _engine.validate(settings, source)).plan['blueprint']
+          as Map<String, dynamic>;
   bool busy = false, _disposed = false;
   String? error, summary;
+  void clearDocument() {
+    if (error == null && summary == null) return;
+    error = null;
+    summary = null;
+    notifyListeners();
+  }
+
   Future<String?> attach(
     EngineSettings settings,
     String source,
-    ReferenceInput input,
-  ) async {
+    ReferenceInput input, {
+    Map<String, dynamic>? validatedBlueprint,
+    ValueChanged<Map<String, dynamic>>? onValidated,
+  }) async {
     if (busy || _disposed) return null;
     busy = true;
     error = null;
@@ -30,9 +47,8 @@ class DesignViewModel extends ChangeNotifier {
         throw const FormatException('실행 설정의 기준 폴더와 입력 폴더를 일치시키세요.');
       }
       final reference = await _references.read(input);
-      final prepared = await _engine.validate(settings, source);
       final b = jsonDecode(
-        jsonEncode(prepared.plan['blueprint']),
+        jsonEncode(validatedBlueprint ?? await blueprintFor(settings, source)),
       ) as Map<String, dynamic>;
       final existing = List<Map<String, dynamic>>.from(b['references'] ?? []);
       if (existing.any((r) => r['id'] == input.id)) {
@@ -99,8 +115,9 @@ class DesignViewModel extends ChangeNotifier {
       nodes.addAll(additions);
       final xml = await _engine.exportXml(settings, jsonEncode(b));
       if (_disposed) return null;
-      await _engine.validate(settings, xml);
+      final verified = await blueprintFor(settings, xml);
       if (_disposed) return null;
+      onValidated?.call(verified);
       summary =
           '${input.id} · ${additions.length}개 검사 · 새 XML 초안 (미실행)\n${jsonEncode(reference)}';
       return xml;

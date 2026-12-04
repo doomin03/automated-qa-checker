@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:xml/xml.dart';
+
 import 'storyboard.dart';
 import 'qa_authoring_session.dart';
 export 'qa_authoring_session.dart';
@@ -17,26 +19,91 @@ class QaDocument {
     this.sessionId,
     this.lastRun,
     this.appiumConfig,
+    this.referenceRoot,
   });
   final String id, name, source, prompt, updatedAt;
   final LastRun? lastRun;
-  final String? appiumConfig;
+  final String? appiumConfig, referenceRoot;
+
+  /// A display hint until the engine validates the document. The engine also
+  /// accepts XML blueprints whose direct target element contains JSON.
+  static String? sourcePlatform(String source) {
+    try {
+      final text = source.trim();
+      dynamic target;
+      if (text.startsWith('{')) {
+        final document = jsonDecode(text);
+        if (document is Map) target = document['target'];
+      } else if (text.startsWith('<')) {
+        final root = XmlDocument.parse(text).rootElement;
+        if (root.name.local != 'blueprint') return null;
+        final element = root.getElement('target');
+        if (element != null) target = jsonDecode(element.innerText);
+      }
+      final platform = target is Map ? target['platform'] : null;
+      return const {'web', 'android', 'ios'}.contains(platform)
+          ? platform as String
+          : null;
+    } on FormatException {
+      return null;
+    } on XmlException {
+      return null;
+    }
+  }
+
   final String? storyEvidence;
   final String? sessionId;
-  String? get storyboardStateKey {
+  Map<String, dynamic>? get _storyboardEvidence {
     final evidence = storyEvidence;
     if (evidence == null) return null;
     try {
       final value = jsonDecode(evidence);
-      if (value is Map &&
-          value['screen'] is String &&
-          value['state'] is String) {
-        return storyDigest([value['screen'], value['state']]);
-      }
+      return value is Map<String, dynamic> ? value : null;
     } on FormatException {
       // Older imported documents can carry unstructured evidence.
+      return null;
     }
-    return null;
+  }
+
+  String? get storyboardJourneyName {
+    final evidence = _storyboardEvidence;
+    return evidence != null &&
+            evidence['steps'] is List &&
+            evidence['journey'] is String
+        ? evidence['journey'] as String
+        : null;
+  }
+
+  String? get storyboardStateKey {
+    final value = _storyboardEvidence;
+    if (value == null ||
+        value['screen'] is! String ||
+        value['state'] is! String) {
+      return null;
+    }
+    return storyDigest([value['screen'], value['state']]);
+  }
+
+  ({String screen, String state})? get singleStoryboardRow {
+    final value = _storyboardEvidence;
+    if (value == null) return null;
+    final screen = value['screen'], state = value['state'];
+    if (screen is! String ||
+        screen.trim().isEmpty ||
+        state is! String ||
+        state.trim().isEmpty) {
+      return null;
+    }
+    // A journey repeats its first row at the top level for navigation.
+    if (value.containsKey('steps') || value.containsKey('journey')) {
+      final steps = value['steps'];
+      if (steps is! List || steps.length != 1) return null;
+      final step = steps.single;
+      if (step is! Map || step['screen'] != screen || step['state'] != state) {
+        return null;
+      }
+    }
+    return (screen: screen, state: state);
   }
 
   bool hasStoryboardState(String key) {
@@ -126,6 +193,7 @@ class QaDocument {
     String? prompt,
     LastRun? lastRun,
     String? appiumConfig,
+    String? referenceRoot,
   }) => QaDocument(
     id: id,
     name: name ?? this.name,
@@ -134,6 +202,7 @@ class QaDocument {
     updatedAt: DateTime.now().toUtc().toIso8601String(),
     lastRun: lastRun ?? this.lastRun,
     appiumConfig: appiumConfig ?? this.appiumConfig,
+    referenceRoot: referenceRoot ?? this.referenceRoot,
     storyEvidence: storyEvidence,
     sessionId: sessionId,
   );
@@ -145,6 +214,7 @@ class QaDocument {
     'updatedAt': updatedAt,
     if (lastRun != null) 'lastRun': lastRun!.toJson(),
     'appiumConfig': ?appiumConfig,
+    'referenceRoot': ?referenceRoot,
     if (storyEvidence != null) 'storyEvidence': storyEvidence,
     'sessionId': ?sessionId,
   };
@@ -157,6 +227,7 @@ class QaDocument {
       'updatedAt',
       'lastRun',
       'appiumConfig',
+      'referenceRoot',
       'storyEvidence',
       'sessionId',
     });
@@ -169,6 +240,9 @@ class QaDocument {
       updatedAt: text(j, 'updatedAt', 64),
       appiumConfig: j.containsKey('appiumConfig')
           ? text(j, 'appiumConfig', 4096)
+          : null,
+      referenceRoot: j.containsKey('referenceRoot')
+          ? text(j, 'referenceRoot', 4096)
           : null,
       storyEvidence: j['storyEvidence'] == null
           ? null
@@ -210,12 +284,14 @@ class QaProject {
     required this.id,
     required this.name,
     this.instructions = '',
+    this.agentProvider,
     this.storyboard,
     List<QaAuthoringSession> sessions = const [],
     List<QaDocument> documents = const [],
   }) : documents = List.unmodifiable(documents),
        sessions = List.unmodifiable(sessions);
   final String id, name, instructions;
+  final String? agentProvider;
   final List<QaDocument> documents;
   final Storyboard? storyboard;
   final List<QaAuthoringSession> sessions;
@@ -223,6 +299,7 @@ class QaProject {
       sessions.where((s) => s.id == id).firstOrNull;
   QaProject copyWith({
     String? name,
+    String? agentProvider,
     String? instructions,
     List<QaDocument>? documents,
     Storyboard? storyboard,
@@ -230,6 +307,7 @@ class QaProject {
   }) => QaProject(
     id: id,
     name: name ?? this.name,
+    agentProvider: agentProvider ?? this.agentProvider,
     instructions: instructions ?? this.instructions,
     documents: documents ?? this.documents,
     storyboard: storyboard ?? this.storyboard,
@@ -239,6 +317,7 @@ class QaProject {
     'id': id,
     'name': name,
     'instructions': instructions,
+    if (agentProvider != null) 'agentProvider': agentProvider,
     'documents': documents.map((q) => q.toJson()).toList(),
     if (storyboard != null) 'storyboard': storyboard!.toJson(),
     if (sessions.isNotEmpty)
@@ -249,6 +328,7 @@ class QaProject {
       'id',
       'name',
       'instructions',
+      'agentProvider',
       'documents',
       'storyboard',
       'sessions',
@@ -257,6 +337,10 @@ class QaProject {
         .map(QaAuthoringSession.read)
         .toList();
     final ids = sessions.map((s) => s.id).toSet();
+    if (j['agentProvider'] != null &&
+        !{'codex', 'claude'}.contains(j['agentProvider'])) {
+      throw const FormatException('프로젝트 에이전트를 확인하세요.');
+    }
     final docs = objects(j['documents']).map(QaDocument.fromJson).toList();
     if (ids.length != sessions.length ||
         docs.any((q) => q.sessionId != null && !ids.contains(q.sessionId))) {
@@ -266,6 +350,7 @@ class QaProject {
       id: text(j, 'id', 128),
       name: text(j, 'name', 512),
       instructions: text(j, 'instructions', 65536),
+      agentProvider: j['agentProvider'] as String?,
       documents: docs,
       sessions: sessions,
       storyboard: j['storyboard'] == null

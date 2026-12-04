@@ -6,6 +6,17 @@ import '../../../core/widgets/qa_brand.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import 'storyboard_flow.dart';
 
+final _numberedStep = RegExp(r'^\d+\.\d+단계$');
+
+extension on StoryState {
+  // Imported TC steps keep an ordinal in their persisted key. Use the source
+  // action as the node title so neighboring steps are recognizable at a glance.
+  String get diagramTitle =>
+      _numberedStep.hasMatch(state) && transition.isNotEmpty
+      ? transition
+      : state;
+}
+
 class StoryboardDiagram extends StatefulWidget {
   const StoryboardDiagram({
     required this.board,
@@ -333,7 +344,7 @@ class _StateBlock extends StatelessWidget {
     final icon = state == null
         ? Icons.folder_open_outlined
         : Icons.layers_outlined;
-    final label = state?.state ?? '도착 상태 선택';
+    final label = state?.diagramTitle ?? '도착 상태 선택';
     final theme = Theme.of(context).textTheme;
     return Stack(
       clipBehavior: Clip.none,
@@ -397,13 +408,16 @@ class _StateBlock extends StatelessWidget {
                         child: Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.titleSmall?.copyWith(
-                                  color: Bp.text,
-                                  fontWeight: FontWeight.w600,
+                              child: Tooltip(
+                                message: label,
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.titleSmall?.copyWith(
+                                    color: Bp.text,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ),
@@ -527,9 +541,9 @@ class _FindBlockState extends State<_FindBlock> {
   Widget build(BuildContext context) {
     final matches = widget.states
         .where(
-          (s) => '${s.screen} ${s.state}'.toLowerCase().contains(
-            query.trim().toLowerCase(),
-          ),
+          (s) => '${s.screen} ${s.state} ${s.diagramTitle}'
+              .toLowerCase()
+              .contains(query.trim().toLowerCase()),
         )
         .toList();
     return AlertDialog(
@@ -543,7 +557,7 @@ class _FindBlockState extends State<_FindBlock> {
               autofocus: true,
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
-                hintText: '화면 또는 상태 이름',
+                hintText: '화면, 상태 또는 단계 동작',
               ),
               onChanged: (v) => setState(() => query = v),
             ),
@@ -556,8 +570,16 @@ class _FindBlockState extends State<_FindBlock> {
                       itemBuilder: (context, i) {
                         final s = matches[i];
                         return ListTile(
-                          title: Text(s.state),
-                          subtitle: Text(s.screen),
+                          title: Text(
+                            s.diagramTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            s.diagramTitle == s.state
+                                ? s.screen
+                                : '${s.screen} · ${s.state}',
+                          ),
                           onTap: () => Navigator.pop(context, s),
                         );
                       },

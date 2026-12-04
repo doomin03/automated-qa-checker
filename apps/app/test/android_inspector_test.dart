@@ -16,16 +16,33 @@ class _Device extends AndroidInspectorService {
   String package = 'org.example.qa';
   String activity = '.Main';
   bool switchActivity = false;
+  bool locked = false;
   bool changed = false;
+  String? hierarchy, nextPackage;
+  bool switchAfterDump = false;
+  int interruptedDumps = 0;
   @override
   Future<Uint8List> command(List<String> args, {int limit = 4194304}) async {
     calls.add(args);
+    if (args.contains('uiautomator') && interruptedDumps > 0) {
+      interruptedDumps--;
+      throw const AndroidHierarchyInterrupted();
+    }
     String data = '';
     if (args.first == 'devices') data = devicesText;
     if (args.contains('dumpsys')) {
       data = '  mResumedActivity: ActivityRecord{12 u0 $package/$activity t1}';
     }
-    if (args.contains('cat')) data = '<hierarchy><node package="org.example.qa" resource-id="org.example.qa:id/name" /><node package="org.example.qa" resource-id="repeat"/><node package="other" resource-id="repeat"/><node password="true" package="org.example.qa" resource-id="password"/></hierarchy>';
+    if (args.contains('policy')) data = '  mInputRestricted=$locked\n';
+    if (args.contains('windows')) {
+      data = 'mCurrentFocus=Window{ab u0 $package/$activity}';
+    }
+    if (args.contains('input_method')) data = 'mInputShown=false';
+    if (args.contains('cat')) {
+      data = hierarchy ?? '<hierarchy><node package="org.example.qa" resource-id="org.example.qa:id/name" text="요구사항 제목" class="android.widget.TextView"/><node package="org.example.qa" resource-id="repeat"/><node package="other" resource-id="repeat"/><node password="true" package="org.example.qa" resource-id="password"/></hierarchy>';
+      if (nextPackage != null) package = nextPackage!;
+      if (switchAfterDump) activity = '.Changed';
+    }
     if (args.contains('screencap')) {
       if (changed) package = 'org.other';
       if (switchActivity) activity = '.Detail';
@@ -38,9 +55,185 @@ class _Device extends AndroidInspectorService {
 }
 
 void main() {
+  test('interrupted UI dumps retry once with a fresh file and never replay device actions', () async {
+    final d = _Device()
+      ..interruptedDumps = 1
+      ..hierarchy =
+          '<hierarchy><node package="org.example.qa" content-desc="ready"/></hierarchy>';
+    Future<AndroidTextObservation> read() => d.checkCurrentText(
+      'serial1',
+      'org.example.qa',
+      (strategy: AndroidSelectorStrategy.accessibilityId, value: 'ready'),
+      'ready',
+      field: AndroidTextField.accessibilityLabel,
+    );
+    expect((await read()).status, AndroidTextStatus.matched);
+    final dumps = d.calls.where((c) => c.contains('uiautomator')).toList();
+    expect(dumps, hasLength(2));
+    expect(dumps.first.last, isNot(dumps.last.last));
+    d.calls.clear();
+    d.interruptedDumps = 2;
+    await expectLater(read(), throwsA(isA<AndroidHierarchyInterrupted>()));
+    expect(d.calls.where((c) => c.contains('uiautomator')), hasLength(2));
+    expect(
+      d.calls.any(
+        (c) => c.contains('input') || c.contains('am') || c.contains('install'),
+      ),
+      isFalse,
+    );
+  });
+  test('scrolls the selected app list in both directions and rejects a changed activity', () async {
+    final device = _Device();
+    final png = Uint8List(33);
+    ByteData.sublistView(png)
+      ..setUint32(16, 600)
+      ..setUint32(20, 1000);
+    final screen = (
+      serial: 'serial1',
+      package: device.package,
+      captured: DateTime.now(),
+      png: png,
+      selectors: <AndroidSelector>[],
+      display: '',
+    );
+    device.hierarchy =
+        '<hierarchy><node package="org.other" scrollable="true" bounds="[0,0][600,1000]"/>'
+        '<node package="org.example.qa" scrollable="true" class="android.widget.HorizontalScrollView" bounds="[0,0][600,1000]"/>'
+        '<node package="org.example.qa" scrollable="true" bounds="[0,100][600,900]"/></hierarchy>';
+    await device.scrollList(screen, forward: true);
+    await device.scrollList(screen, forward: false);
+    final gestures = device.calls.where((c) => c.contains('swipe')).toList();
+    expect(gestures.map((c) => c.skip(5).toList()).toList(), [
+      ['300', '740', '300', '260', '420'],
+      ['300', '260', '300', '740', '420'],
+    ]);
+    device.switchAfterDump = true;
+    await expectLater(
+      device.scrollList(screen, forward: true),
+      throwsFormatException,
+    );
+    expect(device.calls.where((c) => c.contains('swipe')).length, 2);
+  });
+  test('ADB re-reads one exact attribute without launching an app or exposing foreign or protected text', () async {
+    const target = 'org.example.qa';
+    const selector = (
+      strategy: AndroidSelectorStrategy.accessibilityId,
+      value: 'start',
+    );
+    final device = _Device();
+    Future<AndroidTextObservation> observe(
+      String nodes,
+      String expected, {
+      AndroidTextField field = AndroidTextField.visibleText,
+    }) {
+      device.hierarchy = '<hierarchy>$nodes</hierarchy>';
+      return device.checkCurrentText(
+        'serial1',
+        target,
+        selector,
+        expected,
+        field: field,
+      );
+    }
+
+    const node =
+        '<node package="$target" resource-id="other" content-desc="start" class="android.widget.Button" text="A &amp; B "/>';
+    final found = await observe(node, 'A & B ');
+    expect(found.status, AndroidTextStatus.matched);
+    expect(found.actual, 'A & B ');
+    expect(found.elementClass, 'android.widget.Button');
+    expect((await observe(node, 'A & B')).status, AndroidTextStatus.mismatched);
+    expect((await observe(node, 'start')).status, AndroidTextStatus.mismatched);
+    final accessible = await observe(
+      node,
+      'start',
+      field: AndroidTextField.accessibilityLabel,
+    );
+    expect(accessible.status, AndroidTextStatus.matched);
+    expect(accessible.field.attribute, 'content-desc');
+    expect(
+      (await observe(
+        '<node package="$target" content-desc="start" text=""/>',
+        'start',
+      )).actual,
+      '',
+    );
+    expect(
+      (await observe(
+        '<node package="$target" content-desc="start"/>',
+        'start',
+      )).status,
+      AndroidTextStatus.unavailableText,
+    );
+    final foreign = node.replaceFirst(target, 'org.other.app');
+    expect(
+      (await observe(foreign, 'A & B ')).status,
+      AndroidTextStatus.notFound,
+    );
+    final ambiguous = await observe(node + foreign, 'A & B ');
+    expect(ambiguous.status, AndroidTextStatus.ambiguous);
+    expect(ambiguous.matches, 2);
+    expect(ambiguous.actual, isNull);
+    final hidden = await observe(
+      node.replaceFirst('text=', 'password="true" text='),
+      'A & B ',
+    );
+    expect(hidden.status, AndroidTextStatus.protectedElement);
+    expect(hidden.actual, isNull);
+    device.switchAfterDump = true;
+    expect(
+      (await observe(node, 'A & B ')).status,
+      AndroidTextStatus.screenChanged,
+    );
+    device.nextPackage = 'org.other.app';
+    final changed = await observe(node, 'A & B ');
+    expect(changed.status, AndroidTextStatus.wrongApp);
+    expect(changed.foregroundPackage, 'org.other.app');
+    expect(changed.actual, isNull);
+    final dumps = device.calls.where((c) => c.contains('uiautomator')).length;
+    expect((await observe(node, 'A & B ')).status, AndroidTextStatus.wrongApp);
+    expect(device.calls.where((c) => c.contains('uiautomator')).length, dumps);
+    expect(device.calls.where((c) => c.contains('rm')).length, dumps);
+    expect(
+      device.calls.expand((c) => c),
+      isNot(
+        anyOf(contains('install'), contains('input'), contains('screencap')),
+      ),
+    );
+  });
+  test(
+    'a locked handset reports the recovery action before reading any screen',
+    () async {
+      final device = _Device()..locked = true;
+      await expectLater(
+        device.inspect('serial1', device.package),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('잠금'),
+          ),
+        ),
+      );
+      expect(
+        device.calls.any(
+          (args) => args.contains('uiautomator') || args.contains('screencap'),
+        ),
+        isFalse,
+      );
+      device.locked = false;
+      expect(
+        (await device.inspect('serial1', device.package)).package,
+        device.package,
+      );
+    },
+  );
   test('a same-package activity switch cannot pair old elements with a new screenshot', () async {
     final device = _Device()..switchActivity = true;
-    await expectLater(device.inspect('serial1', device.package), throwsFormatException);
+    await expectLater(
+      device.inspect('serial1', device.package),
+      throwsFormatException,
+    );
   });
   test('native candidates are unique by strategy across all packages and exclude password nodes', () {
     const xml = '''<hierarchy>
@@ -114,6 +307,19 @@ void main() {
     expect(await File('${vm.saved}/screen.png').exists(), isTrue);
     vm.selectId(vm.screen!.ids.single);
     vm.setExpected('요구사항 제목');
+    await vm.checkCurrentText();
+    expect(vm.textObservation?.status, AndroidTextStatus.matched);
+    vm.setExpected('다른 기대 결과');
+    expect(vm.textObservation, isNull);
+    await vm.checkCurrentText();
+    expect(vm.textObservation?.status, AndroidTextStatus.mismatched);
+    vm.selectObservationField(AndroidTextField.accessibilityLabel);
+    expect(vm.textObservation, isNull);
+    expect(vm.canCreate, isFalse);
+    expect(vm.canCheckCurrentText, isTrue);
+    vm.selectObservationField(AndroidTextField.visibleText);
+    vm.setExpected('요구사항 제목');
+    await vm.checkCurrentText();
     await vm.create(
       (name, source, config) => ws.createQa(name, source, appiumConfig: config),
     );
@@ -121,9 +327,7 @@ void main() {
     final source = jsonDecode(ws.qa!.source);
     expect(source['flow']['nodes'][2]['params']['expected'], '요구사항 제목');
     expect(source['target']['launchTargets']['app'], 'org.example.qa');
-    final config = jsonDecode(
-      await File(ws.workspace.settings['appiumConfig']!).readAsString(),
-    );
+    final config = jsonDecode(await File(ws.qa!.appiumConfig!).readAsString());
     expect(config['capabilities']['appium:udid'], 'serial1');
     expect(config['capabilities']['appium:noReset'], isTrue);
     expect(
@@ -134,6 +338,7 @@ void main() {
     );
     device.changed = true;
     await vm.inspect();
+    expect(vm.textObservation, isNull);
     expect(vm.error, contains('org.example.qa'));
     expect(vm.screen, isNull);
     device.devicesText += 'serial2 device model:Other\n';

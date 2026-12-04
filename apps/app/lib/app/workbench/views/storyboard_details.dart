@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/item_picker.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 
 class StoryboardDetailTile extends StatelessWidget {
@@ -40,64 +41,21 @@ Future<T?> showStoryboardDetails<T>(
   required String title,
   String? subtitle,
   required WidgetBuilder builder,
-}) => showDialog<T>(
-  context: context,
-  builder: (dialogContext) {
-    final theme = Theme.of(dialogContext);
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 620),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Semantics(
-                          namesRoute: true,
-                          header: true,
-                          child: Text(title, style: theme.textTheme.titleLarge),
-                        ),
-                        if (subtitle != null)
-                          Text(
-                            subtitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '닫기',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(dialogContext),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                child: builder(dialogContext),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  },
+}) => showDetailsDialog<T>(
+  context,
+  title: title,
+  subtitle: subtitle,
+  builder: builder,
 );
 
 typedef StoryboardReviewDecision = ({int? choice});
+
+Future<int?> pickStoryboardItem(
+  BuildContext context, {
+  required String title,
+  required List<String> labels,
+  required int selected,
+}) => pickListItem(context, title: title, labels: labels, selected: selected);
 
 Future<StoryboardReviewDecision?> showStoryboardEvidence(
   BuildContext context,
@@ -107,7 +65,27 @@ Future<StoryboardReviewDecision?> showStoryboardEvidence(
   context,
   title: '기대 결과와 근거',
   subtitle: '${state.screen} · ${state.state}',
-  builder: (context) {
+  builder: (context) => StoryboardEvidenceOptions(
+    board: board,
+    state: state,
+    onReview: (choice) =>
+        Navigator.pop<StoryboardReviewDecision>(context, (choice: choice)),
+  ),
+);
+
+class StoryboardEvidenceOptions extends StatelessWidget {
+  const StoryboardEvidenceOptions({
+    required this.board,
+    required this.state,
+    required this.onReview,
+    super.key,
+  });
+  final Storyboard board;
+  final StoryState state;
+  final ValueChanged<int?>? onReview;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final mapping = state.mapping;
@@ -167,10 +145,10 @@ Future<StoryboardReviewDecision?> showStoryboardEvidence(
                       label: Text(
                         state.choice == index ? '채택됨 · 보류하기' : '이 근거 채택',
                       ),
-                      onPressed: () => Navigator.pop<StoryboardReviewDecision>(
-                        context,
-                        (choice: state.choice == index ? null : index),
-                      ),
+                      onPressed: onReview == null
+                          ? null
+                          : () =>
+                                onReview!(state.choice == index ? null : index),
                     ),
                   ],
                 ),
@@ -179,5 +157,5 @@ Future<StoryboardReviewDecision?> showStoryboardEvidence(
           ),
       ],
     );
-  },
-);
+  }
+}

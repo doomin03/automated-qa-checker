@@ -49,8 +49,15 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
     super.dispose();
   }
 
-  Future<void> perform(Future<String> Function() action) async {
+  Future<void> perform(
+    Storyboard displayedBoard,
+    Future<String> Function() action,
+  ) async {
     if (busy) return;
+    if (vm.board != displayedBoard) {
+      setState(() => message = '스토리보드가 변경되었습니다. 최신 근거를 확인해 주세요.');
+      return;
+    }
     setState(() {
       busy = true;
       message = '';
@@ -68,9 +75,21 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
   Future<void> review(Storyboard board, StoryState state) async {
     final decision = await showStoryboardEvidence(context, board, state);
     if (!mounted || decision == null) return;
-    await perform(() async {
-      await vm.review(state, decision.choice, () => mounted);
-      return '검토 결정을 저장했습니다.';
+    await saveReview(board, state, decision.choice);
+  }
+
+  Future<void> saveReview(Storyboard board, StoryState state, int? choice) =>
+      perform(board, () async {
+        await vm.review(state, choice, () => mounted);
+        return '검토 결정을 저장했습니다.';
+      });
+
+  void addAnother(String nextKind) {
+    setState(() {
+      kind = nextKind;
+      saved = false;
+      message = '';
+      request.clear();
     });
   }
 
@@ -105,73 +124,119 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 12,
             children: [
-              if (saved && current != null)
+              if (saved && current != null) ...[
                 Text(
                   '${current.screen} · ${current.state}',
                   style: theme.textTheme.titleMedium,
-                )
-              else if (current == null)
+                ),
+                if (message.isNotEmpty) SelectableText(message),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => addAnother('functional'),
+                      icon: const Icon(Icons.add),
+                      label: const Text('기능 QA 추가'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => addAnother('design'),
+                      icon: const Icon(Icons.add),
+                      label: const Text('디자인 QA 추가'),
+                    ),
+                  ],
+                ),
+              ] else if (current == null)
                 const Text('생성할 스토리보드 행을 찾을 수 없습니다.')
               else ...[
-                if (singleRow)
+                if (singleRow || board?.states.length == 1)
                   Text(
                     '${current.screen} · ${current.state}',
                     style: theme.textTheme.titleMedium,
                   )
                 else ...[
-                  DropdownButtonFormField<int>(
-                    initialValue: index,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: '기준 행'),
-                    items: [
-                      for (final (i, s) in board!.states.indexed)
-                        DropdownMenuItem(
-                          value: i,
-                          child: Text(
-                            '${s.screen} · ${s.state}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${current.screen} · ${current.state}',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final choice = await pickStoryboardItem(
+                                  context,
+                                  title: '기준 행 선택',
+                                  labels: [
+                                    for (final row in board!.states)
+                                      '${row.screen} · ${row.state}',
+                                  ],
+                                  selected: index,
+                                );
+                                if (mounted &&
+                                    choice != null &&
+                                    board == vm.board) {
+                                  setState(() => index = choice);
+                                }
+                              },
+                        icon: const Icon(Icons.list_alt_outlined, size: 18),
+                        label: const Text('기준 행 선택'),
+                      ),
                     ],
-                    onChanged: busy
-                        ? null
-                        : (v) {
-                            if (v != null) setState(() => index = v);
-                          },
                   ),
-                  DropdownButtonFormField<StoryScope>(
-                    initialValue: scope,
-                    decoration: const InputDecoration(labelText: '생성 범위'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: StoryScope.state,
-                        child: Text('현재 상태'),
-                      ),
-                      DropdownMenuItem(
-                        value: StoryScope.screen,
-                        child: Text('현재 화면'),
-                      ),
-                      DropdownMenuItem(
-                        value: StoryScope.project,
-                        child: Text('전체 프로젝트'),
-                      ),
-                    ],
-                    onChanged: busy
-                        ? null
-                        : (v) {
-                            if (v != null) setState(() => scope = v);
-                          },
+                  FieldCaption(
+                    '생성 범위',
+                    child: SegmentedButton<StoryScope>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: StoryScope.state,
+                          label: Text('현재 상태'),
+                        ),
+                        ButtonSegment(
+                          value: StoryScope.screen,
+                          label: Text('현재 화면'),
+                        ),
+                        ButtonSegment(
+                          value: StoryScope.project,
+                          label: Text('전체 프로젝트'),
+                        ),
+                      ],
+                      selected: {scope},
+                      onSelectionChanged: busy
+                          ? null
+                          : (values) => setState(() => scope = values.single),
+                    ),
                   ),
                 ],
                 SelectableText(current.transition),
-                StoryboardDetailTile(
-                  icon: Icons.fact_check_outlined,
-                  title: '기대 결과와 근거',
-                  subtitle: current.choice == null
-                      ? '검토 대기 · 후보 ${current.options.length}개'
-                      : '채택됨 · ${current.options[current.choice!].expected}',
-                  onTap: busy ? null : () => review(board!, current),
-                ),
+                if (singleRow && current.choice == null) ...[
+                  Text('기대 결과와 근거', style: theme.textTheme.titleSmall),
+                  StoryboardEvidenceOptions(
+                    board: board!,
+                    state: current,
+                    onReview: busy
+                        ? null
+                        : (choice) => saveReview(board, current, choice),
+                  ),
+                ] else ...[
+                  if (current.choice != null)
+                    Text('채택됨 · ${current.options[current.choice!].expected}')
+                  else
+                    Text('검토 대기 · 후보 ${current.options.length}개'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : () => review(board!, current),
+                      icon: const Icon(Icons.fact_check_outlined),
+                      label: const Text('근거 검토'),
+                    ),
+                  ),
+                ],
                 const Divider(height: 1),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -242,7 +307,7 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
                 ),
               ],
               if (busy) const LinearProgressIndicator(),
-              if (message.isNotEmpty) SelectableText(message),
+              if (!saved && message.isNotEmpty) SelectableText(message),
             ],
           ),
         ),
@@ -252,15 +317,6 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
             child: const Text('닫기'),
           ),
           if (saved) ...[
-            OutlinedButton.icon(
-              icon: const Icon(Icons.add),
-              label: const Text('같은 행에 더 추가'),
-              onPressed: () => setState(() {
-                saved = false;
-                message = '';
-                request.clear();
-              }),
-            ),
             if (widget.nextLabel case final next?)
               FilledButton.icon(
                 onPressed: () => Navigator.pop(context, true),
@@ -278,7 +334,7 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
                         current == null ||
                         !rows.any((s) => exclusion(s) == null)
                     ? null
-                    : () => perform(() async {
+                    : () => perform(board!, () async {
                         final count = await vm.generate(
                           scope,
                           current,

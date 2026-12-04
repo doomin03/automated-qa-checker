@@ -144,12 +144,46 @@ void main() {
         await vm.draft(sources('figma'), () => true);
         await vm.review(vm.board!.states[0], 1, () => true);
         await vm.review(vm.board!.states[1], 0, () => true);
+        final reviewed = vm.board!.states.first;
+        for (final invalid in ['qa.test', 'https://', 'ftp://qa.test']) {
+          final reason = vm.exclusion(reviewed, 'web', 'functional', invalid);
+          expect(reason, contains('http 또는 https'));
+          await expectLater(
+            vm.generate(
+              StoryScope.state,
+              reviewed,
+              'web',
+              'functional',
+              invalid,
+              () => true,
+            ),
+            throwsA(
+              isA<StateError>().having((error) => error.message, 'reason', reason),
+            ),
+          );
+        }
+        expect(ai.requests, 0);
+        expect((await file.read()).projects.single.documents, isEmpty);
+        for (final platform in ['android', 'ios']) {
+          expect(
+            vm.exclusion(reviewed, platform, 'functional', 'com.acme.app'),
+            isNull,
+          );
+          expect(
+            vm.exclusion(reviewed, platform, 'functional', ''),
+            contains('앱 식별자'),
+          );
+        }
+        expect(
+          vm.exclusion(reviewed, 'web', 'functional', 'https://qa.test'),
+          isNull,
+        );
         Future<int> generate() => vm.generate(
           StoryScope.project,
           vm.board!.states.first,
           'web',
           'functional',
-          'https://qa.test',
+          ' https://qa.test ',
           () => true,
         );
         ai.fail = 2;
@@ -167,6 +201,7 @@ void main() {
           expect(await File(path).readAsString(), qa.source);
         }
         final evidence = jsonDecode(stored.documents.first.storyEvidence!);
+        expect(evidence['target'], 'https://qa.test');
         expect(evidence['expected'], 'Error');
         expect(evidence['role'], 'figma');
         expect(evidence['version'], sources('figma')[1].version);

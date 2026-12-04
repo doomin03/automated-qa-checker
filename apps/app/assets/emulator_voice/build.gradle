@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' version '8.8.2' }
+
+android {
+    namespace 'studio.qachecker.emulatorvoice'
+    compileSdk 35
+    buildToolsVersion '35.0.1'
+    defaultConfig {
+        applicationId 'studio.qachecker.emulatorvoice.__SESSION__'
+        minSdk 26
+        targetSdk 35
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    testOptions {
+        emulatorControl {
+            enable = true
+            secondsValid = 180
+            allowedEndpoints.add('/android.emulation.control.EmulatorController/injectAudio')
+        }
+    }
+}
+
+dependencies {
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'io.grpc:grpc-okhttp:1.71.0'
+    androidTestImplementation 'com.google.protobuf:protobuf-javalite:3.25.5'
+}

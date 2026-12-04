@@ -258,7 +258,10 @@ void main() {
         tester.platformDispatcher.clearTextScaleFactorTestValue();
       });
       final board = boardWith(
-        [for (var i = 0; i < 38; i++) row('화면 $i', '상태 $i')],
+        [
+          for (var i = 0; i < 37; i++) row('화면 $i', '상태 $i'),
+          {...row('화면 37', '1.38단계'), 'transition': '학습 완료 안내를 연다.'},
+        ],
         [
           [for (var i = 0; i < 38; i++) i],
         ],
@@ -294,8 +297,10 @@ void main() {
       );
       await tester.tap(find.byTooltip('블록 찾기'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '화면 37');
+      await tester.enterText(find.byType(TextField), '완료 안내');
       await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, '학습 완료 안내를 연다.'), findsOneWidget);
+      expect(find.text('화면 37 · 1.38단계'), findsOneWidget);
       await tester.tap(find.byType(ListTile));
       await tester.pumpAndSettle();
       expect(selected, board.states.last);

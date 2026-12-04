@@ -16,6 +16,7 @@ import 'package:provider/provider.dart';
 
 import 'desktop_workspace_test.dart' show WorkspaceEngine, FakeDefaults;
 import 'storyboard_authoring_test.dart' show StoryAi;
+import 'tc_storyboard_sources_test.dart' show IntakeAuthor;
 
 const specRef = 'plan.md', slideRef = 'mock.pptx#slide3.xml';
 const cases = [
@@ -96,13 +97,6 @@ void makeSources(Directory folder) {
   File('${folder.path}/.git/hidden.md').writeAsStringSync('hidden');
 }
 
-class EmptyAuthor extends Fake implements StoryboardAuthoring {
-  @override
-  String get provider => 'codex';
-  @override
-  String get model => '';
-}
-
 void main() {
   test(
     'retains source evidence when a long journey exceeds one-state size',
@@ -137,17 +131,96 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: StoryboardSources(EmptyAuthor()))),
+        MaterialApp(home: Scaffold(body: StoryboardSources(IntakeAuthor()))),
       );
-      await tester.tap(find.byKey(const ValueKey('story-source-mode')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('기획 폴더 · AI 자동 매핑').last);
+      expect(find.byType(DropdownButton<String>), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, '기획 + Figma'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, '기획 폴더 · AI 자동 매핑'));
       await tester.pumpAndSettle();
       expect(find.text('기획 폴더 선택'), findsOneWidget);
       expect(find.text('AI에 맡길 QA 목표'), findsOneWidget);
       final button = find.widgetWithText(FilledButton, '스토리보드 생성');
       await tester.ensureVisible(button);
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      final choose = find.text('기획 폴더 선택');
+      await tester.ensureVisible(choose);
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('자료 목록 보기'));
+      await tester.pumpAndSettle();
+      expect(find.text('본문 1개 · 제외 0개'), findsOneWidget);
+      expect(find.text('tc/input'), findsOneWidget);
+      tester.view.physicalSize = const Size(375, 520);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.text('tc/input'), findsNothing);
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'execution target editor commits only saved defaults and restores them on reopen',
+    (tester) async {
+      final vm = IntakeAuthor();
+      await vm.createSession('codex', '');
+      await vm.updateSessionInputs({
+        'executionPlatform': 'android',
+        'executionTarget': 'org.example.old',
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StoryboardSources(
+              vm,
+              sessionMode: true,
+              onGenerateProject: (_, _) async {},
+            ),
+          ),
+        ),
+      );
+      Future<void> press(Finder action) async {
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+      }
+
+      final open = find.byKey(const ValueKey('session-execution-options'));
+      final target = find.byKey(const ValueKey('session-execution-target'));
+      await press(open);
+      expect(
+        tester.widget<TextField>(target).controller!.text,
+        'org.example.old',
+      );
+      await press(find.text('iOS'));
+      await tester.enterText(target, 'org.example.edited');
+      await press(find.text('취소'));
+      expect(find.text('Android · org.example.old'), findsOneWidget);
+      await press(open);
+      expect(
+        tester.widget<TextField>(target).controller!.text,
+        'org.example.old',
+      );
+      // Windows can deliver the click before a text edit repaints the button.
+      final save = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '저장'),
+      ).onPressed!;
+      await tester.enterText(target, 'org.example.qa');
+      save();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(vm.session!.executionPlatform, 'android');
+      expect(vm.session!.executionTarget, 'org.example.qa');
+      await press(open);
+      await tester.enterText(target, '');
+      await press(find.text('저장'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(vm.session!.executionTarget, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );

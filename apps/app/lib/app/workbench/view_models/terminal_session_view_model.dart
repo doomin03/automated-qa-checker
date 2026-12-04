@@ -7,40 +7,8 @@ import 'package:xterm2/xterm.dart';
 
 import '../../../features/interactive_terminal/services/terminal_service.dart';
 import '../../../features/interactive_terminal/repositories/live_document_repository.dart';
+import '../../../features/interactive_terminal/models/workbench_terminal.dart';
 import 'desktop_workspace_view_model.dart';
-
-// Resizing ends a synchronized terminal update. xterm can notify its renderer
-// while that renderer is still laying out the viewport. Keep the PTY size
-// synchronous and deliver that repaint after the current layout returns.
-class _WorkbenchTerminal extends Terminal {
-  _WorkbenchTerminal() : super(maxLines: 10000);
-  bool _resizing = false;
-  bool _notificationQueued = false;
-
-  @override
-  void resize(int width, int height, [int? pixelWidth, int? pixelHeight]) {
-    _resizing = true;
-    try {
-      super.resize(width, height, pixelWidth, pixelHeight);
-    } finally {
-      _resizing = false;
-    }
-  }
-
-  @override
-  void notifyListeners() {
-    if (!_resizing) {
-      super.notifyListeners();
-      return;
-    }
-    if (_notificationQueued) return;
-    _notificationQueued = true;
-    scheduleMicrotask(() {
-      _notificationQueued = false;
-      super.notifyListeners();
-    });
-  }
-}
 
 /// Coordinates the session and accepted document; does not duplicate Flow/run state.
 class TerminalSessionViewModel extends ChangeNotifier {
@@ -75,7 +43,7 @@ class TerminalSessionViewModel extends ChangeNotifier {
   final DesktopWorkspaceViewModel desktop;
   final TerminalService service;
   final LiveDocumentRepository documents;
-  final Terminal terminal = _WorkbenchTerminal();
+  final Terminal terminal = WorkbenchTerminal();
   Directory? session;
   String? qaIdentity, error;
   String state = 'idle', format = 'xml';
@@ -143,9 +111,10 @@ QA 지속 요청: ${desktop.workspace.prompt}
 
 scenario.xml 또는 scenario.json의 정의만 편집하세요. 앱은 유효한 변경을 자동으로 그래프에 반영합니다.
 QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원본 workspace 변경은 요청하지 않습니다.
+실기기 동작은 엔진이 실행할 QA 정의에 작성하세요. ADB 직접 호출이나 별도 기기 제어 스크립트를 사용하지 마세요.
 한 번에 하나의 형식을 편집하고, 기존 node ID/target/selectors/variables와 요청 밖 내용을 보존하세요.
 공개 계약은 engine-contract.json의 schema/example을 참고하세요.
-세션에 PROJECT.md와 QA-XML.md가 있으면 이 세션을 열 때 복사한 프로젝트 지침과 QA 작성 지침을 함께 읽으세요.
+세션의 PROJECT.md, QA-XML.md, QA-METHODS.md와 선택한 에이전트의 qa-project 스킬 사본에서 프로젝트별 지침과 검사 방법을 확인하세요.
 ''';
   void _desktopChanged() {
     // Selection alone is not a document generation change.
@@ -268,7 +237,9 @@ QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원
       await _watcher?.cancel();
       if (_disposed || ticket != _generation) return;
       final epoch = ticket;
-      final guides = await desktop.workspace.repository.guides(desktop.workspace.projectId!);
+      final projectId = desktop.workspace.projectId!;
+      final guides = await desktop.workspace.repository.guides(projectId);
+      final projectSkill = await desktop.workspace.repository.agentSkill(projectId, provider);
       if (_disposed || epoch != _generation || identity != capturedIdentity) return;
       final created = await documents.createSession(
         desktop.workspace.repository.directory,
@@ -301,6 +272,7 @@ QA 실행은 앱에서 사용자가 명시합니다. 임의 테스트 실행/원
         provider,
         desktop.contract,
         authoringContract: desktop.authoringContract,
+        projectSkill: projectSkill,
       );
       environmentVersion = LiveDocumentRepository.guideVersion;
       if (_disposed || epoch != _generation) return;

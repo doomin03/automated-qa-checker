@@ -256,6 +256,29 @@ class ProjectFlowPlan {
   /// Includes titles/headers that the source owner may choose to ignore.
   Map<int, String> unlinkedTcLines(StorySource source) {
     final content = source.content;
+    // A joined workbook snapshot covers a single imported journey. Its row
+    // addresses and column headings are provenance for the mapped procedures.
+    final linked = journeys.where(
+      (j) => j.sourceCase?.reference == source.reference,
+    );
+    if (source.reference.toLowerCase().contains('.xlsx#journey/') && linked.length == 1) {
+      final journey = linked.first;
+      final tc = journey.sourceCase!;
+      final markers = RegExp(
+        r'^여정 단계 · [0-9]+행 · ([0-9]+)단계$',
+        multiLine: true,
+      ).allMatches(content).toList();
+      if (source.reference.endsWith('#journey/${Uri.encodeComponent(tc.id)}') &&
+          tc.excerpt == content &&
+          RegExp(r'^여정 목록 · [0-9]+행\n').hasMatch(content) &&
+          markers.length == tc.procedure.length &&
+          journey.steps.length == markers.length &&
+          markers.indexed.every(
+            (entry) => entry.$2.group(1) == '${entry.$1 + 1}',
+          )) {
+        return const {};
+      }
+    }
     final covered = Uint8List(content.length);
     for (final j in journeys) {
       final tc = j.sourceCase;

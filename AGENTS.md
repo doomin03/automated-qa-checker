@@ -7,6 +7,7 @@
 - Flutter는 feature-first MVVM과 package:provider를 사용한다. app의 MultiProvider에서 Service/Repository/ViewModel을 조립하고 View는 IO를 직접 호출하지 않는다.
 - 웹 XML·공유·진행, Flutter XML/Flow/반복·복수 터미널/Engine authoring, Nest 인증/Registry/업무/Suite/Agent/예약·생성 SDK와 managed A07 서버 API를 구현했다. 현재 Desktop과 새 서버/Agent local lane은 검증된 alpha.10을 소비한다. 서버 현재 pin은 packages/contract/runtime/engine-runtime.json이며 bootstrap은 명시 환경 설정을 계속 요구한다. legacy alpha.6 설치·계약·앱 assets·과거 Release는 보존하고 자동 승격하지 않는다. 실제 인수는 docs/validation-server-runtime-alpha10.md 및 각 change tasks를 따르며 portable 최종 Release/다른 PC 실물 검증은 앱 인수와 별개다. A07 웹 화면·외부 Slack 계정·실제 모바일 기기는 완료로 간주하지 않는다.
 - Engine는 실행 스키마와 interpreter/adapter/CLI를, Checker는 사용자 웹·Flutter·관리자 권한업무·서버·업무 상태를 소유한다.
+- 대상 URL·앱 패키지·화면 문구·선택자·자격 참조·디자인 기준은 해당 프로젝트의 QA에 둔다. Engine 공용 계약에는 여러 프로젝트에서 재사용할 수 있는 동작과 판정만 정의한다.
 - 원본 모노레포 OpenSpec 이관본 openspec/changes/refactor-server-web-app-monorepo와 integration.md를 먼저 읽는다. 사용자 구현 승인과 관리 할당에 따라 명세를 먼저 정합한 뒤 구현한다.
 - engine source 복제, submodule, 커밋된 로컬 경로 의존성을 추가하지 않는다. packages/contract는 Checker HTTP 계약을 소유하며 engine 실행 스키마를 다시 정의하지 않는다.
 - scratch-3d는 읽기 전용 참조다. origin/feature의 설계와 실제 구현을 구분하고 인증 실패를 추측으로 메우지 않는다.

@@ -230,14 +230,14 @@ class _AgentPanelState extends State<_AgentPanel> {
                 padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
                 child: Row(
                   children: [
-                    const Icon(Icons.terminal, size: 22),
+                    const Icon(Icons.chat_bubble_outline, size: 22),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '$name · QA 터미널',
+                            '$name · QA 에이전트',
                             style: theme.textTheme.titleMedium,
                           ),
                           Text(

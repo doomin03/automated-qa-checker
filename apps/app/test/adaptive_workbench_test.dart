@@ -126,7 +126,25 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('workspace-validate')), findsOneWidget);
+    final validate = find.byKey(const Key('workspace-validate'));
+    final runButton = find.byKey(const Key('workspace-run'));
+    expect(validate.hitTestable(), findsOneWidget);
+    expect(tester.getRect(runButton).right, lessThanOrEqualTo(800));
+    expect(
+      tester.getRect(validate).right,
+      lessThanOrEqualTo(tester.getRect(runButton).left),
+    );
+    expect(find.text('QA 에이전트'), findsOneWidget);
+    expect(find.text('문서 이름'), findsNothing);
+    await tester.tap(find.byTooltip('파일'));
+    await tester.pumpAndSettle();
+    expect(find.text('XML 직접 열기'), findsOneWidget);
+    expect(find.text('내보내기'), findsOneWidget);
+    await tester.tap(find.text('문서 이름'));
+    await tester.pumpAndSettle();
+    expect(find.text('QA 이름'), findsOneWidget);
+    await tester.tap(find.text('취소').last);
+    await tester.pumpAndSettle();
     await tester.runAsync(
       () => terminals.add(
         TerminalProfile(

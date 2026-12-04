@@ -2,12 +2,68 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../models/reference_input.dart';
 import 'reference_crop.dart';
 
 /// Reads explicit local resources; execution schema and image comparison belong to Engine.
 class ReferenceFileService {
+  Future<ReferenceAssetPath?> choose(
+    String root,
+    ReferenceAssetKind kind,
+  ) async {
+    final picked = await openFile(
+      acceptedTypeGroups: [
+        XTypeGroup(label: kind.name.toUpperCase(), extensions: [kind.name]),
+      ],
+      initialDirectory: root.isNotEmpty && await Directory(root).exists()
+          ? root
+          : null,
+    );
+    if (picked == null) return null;
+    return resolveSelection(root, picked.path, kind);
+  }
+
+  Future<ReferenceAssetPath> resolveSelection(
+    String root,
+    String selected,
+    ReferenceAssetKind kind,
+  ) async {
+    final file = File(selected);
+    if (!file.isAbsolute || !selected.toLowerCase().endsWith('.${kind.name}')) {
+      throw FormatException('${kind.name.toUpperCase()} 파일을 선택하세요.');
+    }
+    final directory = root.isEmpty ? file.parent : Directory(root);
+    if (!directory.isAbsolute) {
+      throw const FormatException('기준 폴더의 절대 경로를 입력하세요.');
+    }
+    final relative = _relativeTo(
+      directory.uri.normalizePath().toFilePath(),
+      file.uri.normalizePath().toFilePath(),
+    );
+    _relativeTo(
+      await directory.resolveSymbolicLinks(),
+      await file.resolveSymbolicLinks(),
+    );
+    return (root: root.isEmpty ? directory.path : root, relativePath: relative);
+  }
+
+  String _relativeTo(String directory, String path) {
+    final prefix = directory.endsWith(Platform.pathSeparator)
+        ? directory
+        : '$directory${Platform.pathSeparator}';
+    final inside = Platform.isWindows
+        ? path.toLowerCase().startsWith(prefix.toLowerCase())
+        : path.startsWith(prefix);
+    if (!inside) {
+      throw const FormatException('선택한 파일이 기준 폴더 밖에 있습니다. 기준 폴더 안의 파일을 선택하세요.');
+    }
+    return path
+        .substring(prefix.length)
+        .replaceAll(Platform.pathSeparator, '/');
+  }
+
   Future<ReferencePreview> preview(String root, String path) async =>
       ReferencePreview.png(await _read(root, path, 10 * 1024 * 1024));
   Future<List<int>> _read(String root, String relative, int limit) async {
@@ -24,17 +80,7 @@ class ReferenceFileService {
     final resolvedRoot = await Directory(root).resolveSymbolicLinks();
     final file = File('$resolvedRoot/$relative');
     final resolvedFile = await file.resolveSymbolicLinks();
-    String normalized(String path) =>
-        Platform.isWindows ? path.toLowerCase() : path;
-    if (!normalized(resolvedFile).startsWith(
-      normalized(
-        resolvedRoot.endsWith(Platform.pathSeparator)
-            ? resolvedRoot
-            : '$resolvedRoot${Platform.pathSeparator}',
-      ),
-    )) {
-      throw const FormatException('기준 파일이 폴더 밖을 가리킵니다.');
-    }
+    _relativeTo(resolvedRoot, resolvedFile);
     final handle = await file.open();
     try {
       final bytes = await handle.read(limit + 1);

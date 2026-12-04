@@ -12,6 +12,9 @@ class WorkspaceRepository {
 
   String get defaultParent => service.folders.defaultParent.absolute.path;
   String? projectPath(String id) => service.folders.location(id);
+  Future<void> prepareAgentDrafts(String id, Map<String,dynamic>? contract) => service.folders.prepareAgentDrafts(id,contract);
+  Future<List<String>> agentDraftNames(String id) => service.folders.agentDraftNames(id);
+  Future<String> agentDraftSource(String id,String name) => service.folders.agentDraftSource(id,name);
   String? sourcePath(String projectId, QaDocument qa) {
     final root = projectPath(projectId);
     return root == null ? null : service.folders.sourcePath(root, qa);
@@ -19,6 +22,10 @@ class WorkspaceRepository {
 
   Future<Map<String, String>> guides(String projectId) =>
       service.folders.guides(projectId);
+  Future<void> ensureAgentKit(String projectId) =>
+      service.folders.ensureAgentKit(projectId);
+  Future<String?> agentSkill(String projectId, String provider) =>
+      service.folders.agentSkill(projectId, provider);
   Future<Workspace> save(
     Workspace value, {
     bool Function()? canCommit,

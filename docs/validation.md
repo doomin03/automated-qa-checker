@@ -1,5 +1,7 @@
 # Windows 통합 체크아웃 검증
 
+Windows에서 `node scripts/flutter.mjs test …`와 `node scripts/flutter-integration.mjs …`는 테스트마다 별도 Job Object를 만든다. 실행기가 끝나거나 강제 종료되면 Windows가 그 실행에서 시작된 하위 프로세스도 정리한다. 같은 시각에 별도로 실행 중인 편집기나 테스트는 각자의 프로세스를 유지한다. 종료 코드와 강제 중단 동작은 `node --test tests/flutter-wrapper.test.mjs`로 검증한다. [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
 제품 엔진 alpha.10 설치 후 Checker 루트에서 Node 24.18.0과 pnpm 10.34.8을 사용한다. 데스크톱은 Flutter 3.47.9로 빌드하고, 생성된 Dart API 클라이언트는 계약 도구가 고정한 Dart 3.13.4로 검증한다. [엔진·서버 설치](server-runtime-alpha10.md)와 [계약 생성기 준비](../packages/contract/generator/README.md)를 먼저 완료한다.
 
 ```powershell

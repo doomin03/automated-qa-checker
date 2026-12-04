@@ -125,8 +125,18 @@ void main() {
           'engineVersion': 'fixture',
           'contractVersion': 'fixture',
           'example': {},
-        });
+        }, projectSkill: '팀이 선택한 검사 절차');
         expect(await repo.describeEnvironment(session), contains('별도 확인 필요'));
+        final selectedSkill = File(
+          '${session.path}/.agents/skills/qa-project/SKILL.md',
+        );
+        expect(await selectedSkill.readAsString(), '팀이 선택한 검사 절차');
+        await selectedSkill.writeAsString('다른 절차');
+        await expectLater(
+          repo.describeEnvironment(session),
+          throwsFormatException,
+        );
+        await selectedSkill.writeAsString('팀이 선택한 검사 절차');
         final guide = File(
           '${session.path}/.agents/skills/qa-authoring/SKILL.md',
         );

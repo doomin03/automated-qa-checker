@@ -72,18 +72,16 @@ class StoryboardAgentFields extends StatelessWidget {
   const StoryboardAgentFields({
     required this.provider,
     required this.savedModel,
-    required this.custom,
     required this.controller,
     required this.busy,
     required this.onProvider,
-    required this.onModel,
     super.key,
   });
 
   final String provider, savedModel;
-  final bool custom, busy;
+  final bool busy;
   final TextEditingController controller;
-  final ValueChanged<String> onProvider, onModel;
+  final ValueChanged<String> onProvider;
 
   Widget card(BuildContext context, String choice) {
     final theme = Theme.of(context), colors = theme.colorScheme;
@@ -165,48 +163,29 @@ class StoryboardAgentFields extends StatelessWidget {
       ),
       const SizedBox(height: 22),
       FieldCaption(
-        '모델',
-        child: DropdownButtonFormField<String>(
-          key: ValueKey((
-            provider,
-            savedModel,
-            custom,
-            controller.text.isEmpty,
-          )),
-          initialValue: custom
-              ? 'custom'
-              : controller.text.isEmpty
-              ? 'default'
-              : 'saved',
-          isExpanded: true,
-          items: [
-            const DropdownMenuItem(value: 'default', child: Text('CLI 기본 모델')),
-            if (savedModel.isNotEmpty)
-              DropdownMenuItem(
-                value: 'saved',
-                child: Text(savedModel, overflow: TextOverflow.ellipsis),
-              ),
-            const DropdownMenuItem(value: 'custom', child: Text('모델 ID 직접 입력')),
-          ],
-          onChanged: busy
-              ? null
-              : (v) {
-                  if (v != null) onModel(v);
-                },
-        ),
-      ),
-      if (custom) ...[
-        const SizedBox(height: 12),
-        FieldCaption(
-          '모델 ID',
-          child: TextField(
-            key: const ValueKey('story-model-input'),
-            controller: controller,
-            enabled: !busy,
-            decoration: const InputDecoration(hintText: '이 에이전트에서 사용하는 모델 ID'),
+        'AI 모델 ID (선택)',
+        child: TextField(
+          key: const ValueKey('story-model-input'),
+          controller: controller,
+          enabled: !busy,
+          decoration: const InputDecoration(
+            hintText: '비워 두면 CLI 기본 모델을 사용합니다.',
           ),
         ),
-      ],
+      ),
+      if (savedModel.isNotEmpty)
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (_, value, _) => Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: busy || value.text == savedModel
+                  ? null
+                  : () => controller.text = savedModel,
+              child: Text('저장한 모델 사용 · $savedModel'),
+            ),
+          ),
+        ),
     ],
   );
 }

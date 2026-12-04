@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/qa_brand.dart';
+import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import '../view_models/storyboard_authoring.dart';
@@ -24,6 +27,56 @@ typedef StoryboardDestination = ({
   String? journeyName,
   int? step,
 });
+
+class _ElapsedTime extends StatefulWidget {
+  const _ElapsedTime(this.clock, {required this.running});
+
+  final Stopwatch clock;
+  final bool running;
+
+  @override
+  State<_ElapsedTime> createState() => _ElapsedTimeState();
+}
+
+class _ElapsedTimeState extends State<_ElapsedTime> {
+  Timer? timer;
+
+  void updateTimer() {
+    timer?.cancel();
+    if (widget.running) {
+      timer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => setState(() {}),
+      );
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    updateTimer();
+  }
+
+  @override
+  void didUpdateWidget(_ElapsedTime oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.running != widget.running) updateTimer();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final elapsed = widget.clock.elapsed;
+    return Text(
+      '경과 시간 · ${elapsed.inMinutes}분 ${elapsed.inSeconds.remainder(60)}초',
+    );
+  }
+}
 
 class StoryboardWorkspace extends StatefulWidget {
   const StoryboardWorkspace({
@@ -54,6 +107,12 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
   bool saving = false, setupBusy = false;
   bool batchRunning = false, stoppingBatch = false;
   String batchProgress = '', batchNotice = '';
+  final authoringClock = Stopwatch();
+  String? draftProblem;
+  Future<void> Function()? retryDraft;
+  Future<void>? cancelCleanup;
+  String? cancelFailure;
+  bool draftingStoryboard = false;
   final sourceKey = GlobalKey<StoryboardSourcesState>();
   StoryboardAuthoring get vm => widget.authoring;
 
@@ -158,6 +217,32 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
     previous.clear();
   });
 
+  Future<void> selectJourney(ProjectFlowPlan plan, QaJourney? current) async {
+    final selected = current == null ? 0 : plan.journeys.indexOf(current) + 1;
+    final choice = await pickStoryboardItem(
+      context,
+      title: '여정 선택',
+      labels: [
+        '전체 스토리보드',
+        for (final item in plan.journeys)
+          [?item.sourceCase?.id, item.name].join(' · '),
+      ],
+      selected: selected,
+    );
+    if (!mounted || choice == null || plan != vm.board?.plan) return;
+    if (choice == 0) {
+      setState(() {
+        journeyName = null;
+        journeyStep = null;
+        selection = null;
+        previous.clear();
+      });
+    } else if (choice != selected || selection == null) {
+      final path = plan.journeys[choice - 1];
+      goTo((key: path.steps.first, journey: path.name, step: 0));
+    }
+  }
+
   Future<void> advance(StoryboardContinuation next) async {
     if (next.positions.isEmpty) {
       overview();
@@ -225,18 +310,34 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
       runAuthoring('스토리보드를 작성하는 중…', (active, progress) async {
         await vm.draftProject(sources, goal, active, progress);
         return '';
-      });
+      }, draft: true);
+
+  Future<void> writePairedStoryboard(List<StorySource> sources) =>
+      runAuthoring('기획과 화면 자료에서 스토리보드를 작성하는 중…', (active, _) async {
+        await vm.draft(sources, active);
+        return '';
+      }, draft: true);
 
   Future<void> runAuthoring(
     String initialProgress,
-    Future<String> Function(bool Function(), ValueChanged<String>) operation,
-  ) async {
+    Future<String> Function(bool Function(), ValueChanged<String>) operation, {
+    bool draft = false,
+  }) async {
     if (batchRunning || vm.session == null) return;
+    Future<void> retry() =>
+        runAuthoring(initialProgress, operation, draft: true);
     setState(() {
       batchRunning = true;
+      draftingStoryboard = draft;
       stoppingBatch = false;
       batchProgress = initialProgress;
       batchNotice = '';
+      draftProblem = null;
+      retryDraft = null;
+      cancelFailure = null;
+      authoringClock
+        ..reset()
+        ..start();
     });
     bool active() => mounted && !stoppingBatch;
     void progress(String text) {
@@ -245,22 +346,43 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
 
     try {
       final notice = await operation(active, progress);
-      if (mounted) {
+      if (mounted && (!stoppingBatch || !draft)) {
         setState(() => batchNotice = notice);
       }
     } catch (e) {
-      if (mounted) {
-        final message = stoppingBatch
-            ? '생성을 중단했습니다. 저장된 작업부터 이어갈 수 있습니다.'
-            : e.toString();
-        setState(() => batchNotice = message);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+      if (stoppingBatch && e is AiFailure && e.cleanupUnknown) {
+        cancelFailure = e.message;
+      }
+      if (mounted && !stoppingBatch) {
+        final message = StoryboardAuthoring.errorMessage(e);
+        if (draft) {
+          draftProblem = message;
+          if (e is! AiFailure || !e.cleanupUnknown) {
+            retryDraft = retry;
+          }
+        } else {
+          batchNotice = message;
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
       }
     } finally {
+      await cancelCleanup;
+      cancelCleanup = null;
+      authoringClock.stop();
       if (mounted) {
         setState(() {
-          if (stoppingBatch && batchNotice.isEmpty) batchNotice = '생성을 중단했습니다.';
+          if (stoppingBatch) {
+            batchNotice =
+                cancelFailure ??
+                (batchNotice.isEmpty ? '생성을 중단했습니다.' : batchNotice);
+          }
+          if (draft && stoppingBatch && vm.board == null) {
+            draftProblem = batchNotice;
+            if (cancelFailure == null) {
+              retryDraft = retry;
+            }
+          }
           batchRunning = false;
           stoppingBatch = false;
           setupBusy = false;
@@ -269,13 +391,19 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
     }
   }
 
-  Future<void> stopBatch() async {
+  void stopBatch() {
     if (stoppingBatch) return;
     setState(() => stoppingBatch = true);
+    cancelCleanup = finishCancellation();
+  }
+
+  Future<void> finishCancellation() async {
     try {
       await vm.cancelDraft();
     } catch (e) {
-      if (mounted) setState(() => batchProgress = e.toString());
+      if (mounted) {
+        setState(() => cancelFailure = StoryboardAuthoring.errorMessage(e));
+      }
     }
   }
 
@@ -314,7 +442,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('여정 QA ${completed.length}/${plan.journeys.length}개'),
+              Text('저장된 여정 XML ${completed.length}/${plan.journeys.length}개'),
               if (batchNotice.isNotEmpty) SelectableText(batchNotice),
               const Divider(),
               for (final journey in plan.journeys)
@@ -328,10 +456,10 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                   title: Text(journey.name),
                   subtitle: Text(
                     completed.contains(journey.name)
-                        ? '생성 완료'
+                        ? 'XML 저장됨'
                         : pending[journey.name] ??
                               vm.session?.lastBatchReasons[journey.name] ??
-                              '생성 가능',
+                              'XML 생성 가능',
                   ),
                 ),
             ],
@@ -377,6 +505,101 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
 
   Future<void> backToList() async {
     if (await prepareToLeave() && mounted) Navigator.pop(context);
+  }
+
+  Widget authoringStatus(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 540),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            border: Border.all(color: colors.outlineVariant),
+            borderRadius: BorderRadius.circular(12),
+            color: colors.surface,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    draftingStoryboard
+                        ? (batchRunning ? '스토리보드 작성 중' : '스토리보드 작성 중단')
+                        : '여정별 QA XML 생성 중',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  _ElapsedTime(authoringClock, running: batchRunning),
+                ],
+              ),
+              Text(
+                draftingStoryboard
+                    ? '스토리보드에서 화면별 동작과 기대 결과를 검토한 뒤 실행용 QA XML을 생성할 수 있습니다.'
+                    : 'AI가 여정별 QA XML을 작성합니다. 기기 테스트는 저장한 QA를 실행하면 시작됩니다.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              if (batchRunning)
+                const LinearProgressIndicator()
+              else
+                const Divider(),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  stoppingBatch
+                      ? '진행 중인 요청을 중단하는 중…'
+                      : batchRunning
+                      ? batchProgress
+                      : '마지막 단계 · $batchProgress',
+                ),
+              ),
+              if (draftProblem case final message?)
+                SelectableText(message, style: theme.textTheme.bodyMedium),
+              if (batchRunning)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: stoppingBatch ? null : stopBatch,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: const Text('생성 중단'),
+                  ),
+                )
+              else
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => setState(() {
+                        draftProblem = null;
+                        retryDraft = null;
+                      }),
+                      child: const Text('자료 수정'),
+                    ),
+                    if (retryDraft != null)
+                      FilledButton.icon(
+                        onPressed: retryDraft,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('같은 자료로 다시 시도'),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -430,40 +653,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
             if (project == null || project.id != vm.projectId) {
               return const Center(child: Text('프로젝트를 다시 열어 주세요.'));
             }
-            if (batchRunning) {
-              return Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          board == null ? '스토리보드 작성 중' : 'QA 생성 중',
-                          style: theme.textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 12),
-                        const LinearProgressIndicator(),
-                        const SizedBox(height: 12),
-                        Text(
-                          stoppingBatch ? '진행 중인 요청을 중단하는 중…' : batchProgress,
-                        ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: stoppingBatch ? null : stopBatch,
-                            icon: const Icon(Icons.stop_circle_outlined),
-                            label: const Text('생성 중단'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
+            if (batchRunning && board != null) return authoringStatus(context);
             if (widget.newSession && vm.session == null) {
               return StoryboardSessionSetup(
                 vm,
@@ -474,12 +664,43 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
               );
             }
             if (board == null) {
-              return StoryboardSources(
-                vm,
-                key: sourceKey,
-                sessionMode: vm.session != null,
-                onGenerateProject: vm.session == null ? null : writeStoryboard,
-                onBusy: (v) => setState(() => setupBusy = v),
+              final showStatus = batchRunning || draftProblem != null;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Visibility(
+                    visible: !showStatus,
+                    maintainState: true,
+                    child: StoryboardSources(
+                      vm,
+                      key: sourceKey,
+                      sessionMode: vm.session != null,
+                      onGenerateProject: vm.session == null
+                          ? null
+                          : writeStoryboard,
+                      onGenerateOriginal: vm.session == null
+                          ? null
+                          : (sources, goal) => runAuthoring(
+                              '원본 TC에서 스토리보드를 만드는 중…',
+                              (active, progress) async {
+                                await vm.draftFromOriginal(
+                                  sources,
+                                  goal,
+                                  active,
+                                  progress,
+                                );
+                                return '';
+                              },
+                              draft: true,
+                            ),
+                      onGeneratePair: vm.session == null
+                          ? null
+                          : writePairedStoryboard,
+                      onBusy: (v) => setState(() => setupBusy = v),
+                    ),
+                  ),
+                  if (showStatus) authoringStatus(context),
+                ],
               );
             }
             final selected = board.states
@@ -604,62 +825,32 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (plan == null)
-                                  Text(
-                                    '스토리보드',
-                                    style: theme.textTheme.titleLarge,
-                                  )
-                                else
-                                  PopupMenuButton<int>(
-                                    tooltip: 'TC 여정 선택',
-                                    enabled: !saving,
-                                    initialValue: journey == null
-                                        ? -1
-                                        : plan.journeys.indexOf(journey),
-                                    onSelected: (index) {
-                                      if (index < 0) {
-                                        setState(() => journeyName = null);
-                                        overview();
-                                      } else {
-                                        final path = plan.journeys[index];
-                                        goTo((
-                                          key: path.steps.first,
-                                          journey: path.name,
-                                          step: 0,
-                                        ));
-                                      }
-                                    },
-                                    itemBuilder: (_) => [
-                                      const PopupMenuItem(
-                                        value: -1,
-                                        child: Text('전체 스토리보드'),
-                                      ),
-                                      for (final (i, j)
-                                          in plan.journeys.indexed)
-                                        PopupMenuItem(
-                                          value: i,
-                                          child: Text(
-                                            [
-                                              ?j.sourceCase?.id,
-                                              j.name,
-                                            ].join(' · '),
-                                          ),
-                                        ),
-                                    ],
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            journey?.name ?? '전체 스토리보드',
-                                            style: theme.textTheme.titleLarge,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const Icon(Icons.arrow_drop_down),
-                                      ],
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 12,
+                                  children: [
+                                    Text(
+                                      plan == null
+                                          ? '스토리보드'
+                                          : journey?.name ?? '전체 스토리보드',
+                                      style: theme.textTheme.titleLarge,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                  ),
+                                    if (plan != null)
+                                      OutlinedButton.icon(
+                                        onPressed: saving
+                                            ? null
+                                            : () =>
+                                                  selectJourney(plan, journey),
+                                        icon: const Icon(
+                                          Icons.route_outlined,
+                                          size: 18,
+                                        ),
+                                        label: const Text('여정 선택'),
+                                      ),
+                                  ],
+                                ),
                                 Text(
                                   journey != null && journeyStep != null
                                       ? '${journeyStep! + 1} / ${journey.steps.length}단계 · 검토 대기 $pending개'
@@ -723,7 +914,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                           if (compact)
                             IconButton(
                               tooltip: 'QA 에이전트',
-                              icon: const Icon(Icons.terminal),
+                              icon: const Icon(Icons.chat_bubble_outline),
                               onPressed: saving
                                   ? null
                                   : () => showStoryboardAgent(
@@ -734,7 +925,10 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                             )
                           else
                             TextButton.icon(
-                              icon: const Icon(Icons.terminal, size: 18),
+                              icon: const Icon(
+                                Icons.chat_bubble_outline,
+                                size: 18,
+                              ),
                               label: const Text('QA 에이전트'),
                               onPressed: saving
                                   ? null

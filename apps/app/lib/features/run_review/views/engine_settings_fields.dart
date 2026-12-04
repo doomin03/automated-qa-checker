@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/widgets/model_text_field.dart';
+import '../../../app/workbench/view_models/desktop_workspace_view_model.dart';
 import '../view_models/engine_settings_view_model.dart';
 
 class EngineSettingsFields extends StatelessWidget {
@@ -15,6 +16,11 @@ class EngineSettingsFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final vm = context.watch<EngineSettingsViewModel>();
     final settings = vm.value;
+    final desktop = advanced
+        ? context.watch<DesktopWorkspaceViewModel?>()
+        : null;
+    final legacyReference = desktop?.legacyDocumentPath(device: false);
+    final legacyDevice = desktop?.legacyDocumentPath(device: true);
     return Column(
       spacing: 12,
       children: advanced
@@ -27,13 +33,33 @@ class EngineSettingsFields extends StatelessWidget {
                     vm.update(vm.value.copyWith(referenceRoot: v)),
                 caption: '기준 PNG/폰트 폴더 절대 경로 (선택)',
               ),
-              ModelTextField(
-                key: const Key('engine-appium-config'),
-                value: settings.appiumConfig,
-                enabled: enabled,
-                onChanged: (v) => vm.update(vm.value.copyWith(appiumConfig: v)),
-                caption: 'Appium 설정 JSON 절대 경로 (모바일 실행)',
-              ),
+              if (legacyReference != null && settings.referenceRoot.isEmpty)
+                TextButton(
+                  onPressed: enabled
+                      ? () => vm.update(
+                          vm.value.copyWith(referenceRoot: legacyReference),
+                        )
+                      : null,
+                  child: Text('이 QA에 이전 기준 폴더 사용 · $legacyReference'),
+                ),
+              if (desktop?.documentPlatform != 'web')
+                ModelTextField(
+                  key: const Key('engine-appium-config'),
+                  value: settings.appiumConfig,
+                  enabled: enabled,
+                  onChanged: (v) =>
+                      vm.update(vm.value.copyWith(appiumConfig: v)),
+                  caption: 'Appium 설정 JSON 절대 경로 (모바일 실행)',
+                ),
+              if (legacyDevice != null && settings.appiumConfig.isEmpty)
+                TextButton(
+                  onPressed: enabled
+                      ? () => vm.update(
+                          vm.value.copyWith(appiumConfig: legacyDevice),
+                        )
+                      : null,
+                  child: Text('이 QA에 이전 Appium 설정 사용 · $legacyDevice'),
+                ),
             ]
           : [
               Align(

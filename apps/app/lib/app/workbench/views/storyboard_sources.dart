@@ -10,17 +10,22 @@ import 'tc_storyboard_sources.dart';
 import 'storyboard_agent_fields.dart';
 import 'storyboard_guidance.dart';
 import 'storyboard_execution_target.dart';
+import 'storyboard_source_inventory.dart';
 
 class StoryboardSources extends StatefulWidget {
   const StoryboardSources(
     this.authoring, {
     this.sessionMode = false,
     this.onGenerateProject,
+    this.onGenerateOriginal,
+    this.onGeneratePair,
     this.onBusy,
     super.key,
   });
   final bool sessionMode;
   final Future<void> Function(ProjectStorySources, String)? onGenerateProject;
+  final Future<void> Function(ProjectStorySources, String)? onGenerateOriginal;
+  final Future<void> Function(List<StorySource>)? onGeneratePair;
   final ValueChanged<bool>? onBusy;
   final StoryboardAuthoring authoring;
 
@@ -45,7 +50,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
   bool busy = false;
   bool get sessionMode => widget.sessionMode;
   late Map<String, dynamic> inputs;
-  final target = TextEditingController();
+  String target = '';
   String platform = 'web';
   int version = 0, savedVersion = 0;
   Timer? timer;
@@ -57,8 +62,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
     final session = sessionMode ? widget.authoring.session : null;
     inputs = Map.of(session?.inputs ?? const <String, dynamic>{});
     platform = session?.executionPlatform ?? 'web';
-    target.text = session?.executionTarget ?? '';
-    target.addListener(markChanged);
+    target = session?.executionTarget ?? '';
     final mode = inputs['mode'];
     if (const ['tc', 'folder', 'mockup', 'figma'].contains(mode)) {
       visual = mode as String;
@@ -108,7 +112,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
         ...inputs,
         'mode': visual,
         'executionPlatform': platform,
-        'executionTarget': target.text.trim(),
+        'executionTarget': target,
         'goal': goal.text,
         for (final entry in paths.entries)
           'path-${entry.key}': entry.value.text,
@@ -132,7 +136,6 @@ class StoryboardSourcesState extends State<StoryboardSources> {
     for (final controller in [...paths.values, ...bodies.values]) {
       controller.dispose();
     }
-    target.dispose();
     goal.dispose();
     super.dispose();
   }
@@ -149,7 +152,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
         bodies[role]!.text = source.$2;
       }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = StoryboardAuthoring.errorMessage(e));
     } finally {
       if (mounted) setBusy(false);
     }
@@ -181,13 +184,18 @@ class StoryboardSourcesState extends State<StoryboardSources> {
           },
         );
       } else {
-        await widget.authoring.draft([
+        final sources = [
           for (final role in ['plan', visual])
             StorySource(role, paths[role]!.text, bodies[role]!.text),
-        ], active);
+        ];
+        if (widget.onGeneratePair case final generatePair?) {
+          await generatePair(sources);
+        } else {
+          await widget.authoring.draft(sources, active);
+        }
       }
     } catch (e) {
-      if (active()) setState(() => error = e.toString());
+      if (active()) setState(() => error = StoryboardAuthoring.errorMessage(e));
     } finally {
       if (mounted) {
         setBusy(false);
@@ -207,25 +215,28 @@ class StoryboardSourcesState extends State<StoryboardSources> {
     try {
       await widget.authoring.cancelDraft();
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = StoryboardAuthoring.errorMessage(e));
     }
   }
 
-  Future<void> chooseFolder() async {
+  Future<void> chooseFolder([String? savedPath]) async {
     setBusy(true);
     setState(() {
       error = '';
       progress = '폴더에서 문서와 슬라이드 텍스트를 읽는 중…';
     });
     try {
-      final next = await widget.authoring.pickProjectSources();
-      if (mounted && next != null) {
-        setState(() => projectSources = next);
-        inputs['folder'] = next.folder;
-        markChanged();
-      }
+      final path = savedPath ?? await widget.authoring.chooseSourceRoot();
+      if (!mounted || path == null) return;
+      setState(() {
+        inputs['folder'] = path;
+        projectSources = null;
+      });
+      markChanged();
+      final next = await widget.authoring.collectSources(roots: [path]);
+      if (mounted) setState(() => projectSources = next);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = StoryboardAuthoring.errorMessage(e));
     } finally {
       if (mounted) {
         setBusy(false);
@@ -236,19 +247,21 @@ class StoryboardSourcesState extends State<StoryboardSources> {
     }
   }
 
-  Future<void> restoreFolder(String path) async {
-    setBusy(true);
-    try {
-      final folder = await widget.authoring.collectSources(roots: [path]);
-      if (mounted) setState(() => projectSources = folder);
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString());
-    } finally {
-      if (mounted) setBusy(false);
-    }
+  Future<void> editExecutionTarget() async {
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => JourneyTargetDialog.editDefault(platform, target),
+    );
+    if (!mounted || result == null || result == (platform, target)) return;
+    setState(() {
+      platform = result.$1;
+      target = result.$2;
+    });
+    markChanged();
   }
 
   Widget generationOptions() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       StoryboardGuidance(
         widget.authoring,
@@ -258,28 +271,25 @@ class StoryboardSourcesState extends State<StoryboardSources> {
       ),
       if (widget.onGenerateProject != null &&
           (visual == 'tc' || visual == 'folder'))
-        ExpansionTile(
-          key: const ValueKey('session-execution-options'),
-          title: const Text('테스트 실행 대상'),
-          subtitle: ValueListenableBuilder<TextEditingValue>(
-            valueListenable: target,
-            builder: (context, v, _) => Text(
-              v.text.trim().isEmpty ? '선택한 행의 QA XML을 만들 때 사용할 기본값' : v.text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            StoryboardExecutionTarget(
-              platform: platform,
-              controller: target,
-              enabled: !busy,
-              onPlatform: (p) => setState(() {
-                platform = p;
-                target.clear();
-                markChanged();
-              }),
+            OutlinedButton.icon(
+              key: const ValueKey('session-execution-options'),
+              onPressed: busy ? null : editExecutionTarget,
+              icon: const Icon(Icons.devices_outlined),
+              label: const Text('테스트 실행 대상'),
+            ),
+            Text(
+              target.isEmpty
+                  ? 'QA XML을 만들 때 설정할 수 있습니다.'
+                  : '${switch (platform) {
+                      'web' => '웹',
+                      'android' => 'Android',
+                      _ => 'iOS',
+                    }} · $target',
             ),
           ],
         ),
@@ -304,26 +314,29 @@ class StoryboardSourcesState extends State<StoryboardSources> {
           TextButton(
             onPressed: busy
                 ? null
-                : () => restoreFolder(inputs['folder'] as String),
+                : () => chooseFolder(inputs['folder'] as String),
             child: Text('선택한 폴더 다시 읽기 · ${inputs['folder']}'),
           ),
         if (folder != null) ...[
           SelectableText(folder.folder),
-          ExpansionTile(
-            title: Text(
-              '자료 후보 ${folder.documents.length}개 · 제외 ${folder.skipped.length}개',
+          if (folder.excludedAccountFiles.isNotEmpty)
+            StoryAccountExclusion(folder.excludedAccountFiles),
+          if (folder.folderScanLimited)
+            const Text(
+              '폴더 자료 일부만 확인했습니다. 특정 문서를 사용하려면 작성 방식에서 QA 자료로 시작을 선택하고 파일을 추가하세요.',
             ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(
-                height: 180,
-                child: ListView.builder(
-                  itemCount: folder.documents.length + folder.skipped.length,
-                  itemBuilder: (context, i) => Text(
-                    i < folder.documents.length
-                        ? folder.documents.keys.elementAt(i)
-                        : folder.skipped[i - folder.documents.length],
-                  ),
-                ),
+              OutlinedButton.icon(
+                onPressed: () => showStorySourceInventory(context, folder),
+                icon: const Icon(Icons.list_alt),
+                label: const Text('자료 목록 보기'),
+              ),
+              Text(
+                '자료 후보 ${folder.documents.length}개 · 제외 ${folder.skippedCount}개',
               ),
             ],
           ),
@@ -480,7 +493,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
                   const SizedBox(height: 8),
                   Text(
                     visual == 'tc'
-                        ? '선택한 자료에서 AI가 화면과 흐름을 찾아 QA 초안을 만듭니다.'
+                        ? '테스트 케이스(TC)나 기획 문서만으로 QA 초안을 만들 수 있습니다. 앱 소스코드는 선택 사항입니다.'
                         : '기획과 화면 자료를 연결해 화면별 상태와 기대 결과를 만듭니다.',
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
@@ -506,33 +519,32 @@ class StoryboardSourcesState extends State<StoryboardSources> {
                   const SizedBox(height: 18),
                   FieldCaption(
                     '작성 방식',
-                    child: DropdownButtonFormField<String>(
+                    child: Wrap(
                       key: const ValueKey('story-source-mode'),
-                      initialValue: visual,
-                      isExpanded: true,
-                      items: [
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
                         for (final pair in const [
                           ('tc', 'QA 자료로 시작'),
                           ('folder', '기획 폴더 · AI 자동 매핑'),
-                          ('mockup', 'Git 기획 + 디자인 목업'),
-                          ('figma', 'Git 기획 + Figma'),
+                          ('mockup', '기획 + 디자인 목업'),
+                          ('figma', '기획 + Figma'),
                         ])
-                          DropdownMenuItem(
-                            value: pair.$1,
-                            child: Text(pair.$2),
+                          ChoiceChip(
+                            label: Text(pair.$2),
+                            selected: visual == pair.$1,
+                            onSelected: busy
+                                ? null
+                                : (selected) {
+                                    if (!selected) return;
+                                    setState(() {
+                                      visual = pair.$1;
+                                      error = '';
+                                    });
+                                    markChanged();
+                                  },
                           ),
                       ],
-                      onChanged: busy
-                          ? null
-                          : (mode) {
-                              if (mode != null) {
-                                setState(() {
-                                  visual = mode;
-                                  error = '';
-                                  markChanged();
-                                });
-                              }
-                            },
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -551,6 +563,7 @@ class StoryboardSourcesState extends State<StoryboardSources> {
                       },
                       beforeGenerate: flush,
                       onGenerateProject: widget.onGenerateProject,
+                      onGenerateOriginal: widget.onGenerateOriginal,
                       guidelines: sessionMode && visual == 'tc'
                           ? generationOptions()
                           : const SizedBox.shrink(),

@@ -79,6 +79,49 @@ void main() {
     },
   );
 
+  test('linked projects gain missing agent guidance on reopen and retain per-provider edits', () async {
+    await vm.initialize();
+    expect(await vm.createProject('쇼핑', parent: app.path), isTrue);
+    final id = vm.projectId!, project = vm.repository.projectPath(id)!;
+    final codex = File('$project/.agents/skills/qa-project/SKILL.md');
+    final claude = File('$project/.claude/skills/qa-project/SKILL.md');
+    expect(await codex.readAsString(), await claude.readAsString());
+    expect(
+      await File('$project/AGENTS.md').readAsString(),
+      contains('.agents/skills/qa-project/SKILL.md'),
+    );
+    expect(
+      await File('$project/CLAUDE.md').readAsString(),
+      contains('.claude/skills/qa-project/SKILL.md'),
+    );
+    await codex.writeAsString('팀에서 편집한 검사 스킬');
+    await File('$project/CLAUDE.md').writeAsString('팀 Claude 지침');
+    await claude.delete();
+    await File('$project/docs/QA-METHODS.md').delete();
+    final restored = WorkspaceRepository(
+      WorkspaceFileService(directory: storage.directory),
+    );
+    await restored.load();
+    final guides = await restored.guides(id);
+    expect(
+      guides.keys,
+      containsAll(['PROJECT.md', 'QA-XML.md', 'QA-METHODS.md']),
+    );
+    expect(await restored.agentSkill(id, 'codex'), '팀에서 편집한 검사 스킬');
+    expect(
+      await restored.agentSkill(id, 'claude'),
+      contains('name: qa-project'),
+    );
+    expect(await File('$project/CLAUDE.md').readAsString(), '팀 Claude 지침');
+    expect(await restored.agentSkill(id, 'powershell'), isNull);
+    final archived = await Directory(project).rename('$project-offline');
+    await restored.load();
+    expect(restored.projectPath(id), project);
+    expect(await Directory(project).exists(), isFalse);
+    await archived.rename(project);
+    expect(await restored.guides(id), guides);
+  });
+
   test('legacy workspace stays internal until explicit connection', () async {
     final old = await storage.write(
       Workspace(

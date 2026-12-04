@@ -20,6 +20,81 @@ class ProjectFolderService {
   File _binding(String id) => File('${_bindings.path}/${_safeId(id)}.json');
   String? location(String id) => _locations[id];
 
+  Future<Directory> _draftFolder(String projectId) async {
+    final path = location(projectId);
+    if (path == null) throw const FormatException('프로젝트 폴더를 연결하세요.');
+    await _directory(Directory(path));
+    final folder = Directory('$path/drafts');
+    await _directory(folder, create: true);
+    return folder;
+  }
+
+  Future<void> prepareAgentDrafts(
+    String id,
+    Map<String, dynamic>? contract,
+  ) async {
+    final drafts = await _draftFolder(id);
+    if (contract == null) return;
+    final runtime = Directory('${drafts.parent.path}/runtime');
+    await _directory(runtime, create: true);
+    final data = jsonEncode(contract);
+    final file = File('${runtime.path}/engine-contract-${_hash(data)}.json');
+    await _seed(file, data);
+    if (_hash(await _read(file, utf8.encode(data).length)) != _hash(data)) {
+      throw const FormatException('프로젝트의 엔진 계약 사본이 변경되었습니다.');
+    }
+  }
+
+  Future<List<String>> agentDraftNames(String id) async {
+    final folder = await _draftFolder(id);
+    final names = <String>[];
+    final pending = [(folder, '')];
+    while (pending.isNotEmpty) {
+      final (directory, prefix) = pending.removeLast();
+      if (!await _plainDirectory(directory)) continue;
+      await for (final item in directory.list(followLinks: false)) {
+        final part = item.uri.pathSegments.lastWhere((p) => p.isNotEmpty);
+        if (!_validDraftPart(part)) continue;
+        final name = '$prefix$part';
+        if (item is Directory) {
+          pending.add((item, '$name/'));
+        } else if (item is File && _draftExtension.hasMatch(part)) {
+          names.add(name);
+        }
+      }
+    }
+    return names..sort();
+  }
+
+  static final _draftExtension = RegExp(r'\.(xml|json)$', caseSensitive: false);
+  static bool _validDraftPart(String part) =>
+      part.isNotEmpty &&
+      !part.startsWith('.') &&
+      !part.contains(RegExp(r'[\\/:\x00]')) &&
+      !(Platform.isWindows && (part.endsWith('.') || part.endsWith(' ')));
+
+  Future<String> agentDraftSource(String id, String name) async {
+    final parts = name.split('/');
+    if (parts.any((part) => !_validDraftPart(part)) ||
+        !_draftExtension.hasMatch(parts.last)) {
+      throw const FormatException('QA 초안 파일명을 확인하세요.');
+    }
+    var folder = await _draftFolder(id);
+    for (final part in parts.take(parts.length - 1)) {
+      folder = Directory('${folder.path}/$part');
+      await _directory(folder);
+    }
+    final file = File('${folder.path}/${parts.last}');
+    final source = await _read(file, 1024 * 1024);
+    await _directory(folder);
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        !_samePath(await file.resolveSymbolicLinks(), file.absolute.path)) {
+      throw const FormatException('일반 QA 초안 파일을 확인하세요.');
+    }
+    return source;
+  }
+
   String sourcePath(String root, QaDocument qa) {
     final ext = qa.source.trimLeft().startsWith('<') ? 'xml' : 'json';
     return File('$root/qa/${_safeId(qa.id)}/${_hash(qa.source)}/scenario.$ext')
@@ -28,17 +103,24 @@ class ProjectFolderService {
         .toFilePath();
   }
 
-  static Future<void> _directory(Directory dir, {bool create = false}) async {
-    var type = await FileSystemEntity.type(dir.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound && create) {
-      await dir.create();
-      type = await FileSystemEntity.type(dir.path, followLinks: false);
-    }
+  static bool _samePath(String first, String second) {
     String normalize(String path) =>
         Platform.isWindows ? path.replaceAll('/', '\\').toLowerCase() : path;
-    if (type != FileSystemEntityType.directory ||
-        normalize(await dir.resolveSymbolicLinks()) !=
-            normalize(dir.absolute.path)) {
+    return normalize(first) == normalize(second);
+  }
+
+  static Future<bool> _plainDirectory(Directory dir) async =>
+      await FileSystemEntity.type(dir.path, followLinks: false) ==
+          FileSystemEntityType.directory &&
+      _samePath(await dir.resolveSymbolicLinks(), dir.absolute.path);
+
+  static Future<void> _directory(Directory dir, {bool create = false}) async {
+    if (create &&
+        await FileSystemEntity.type(dir.path, followLinks: false) ==
+            FileSystemEntityType.notFound) {
+      await dir.create();
+    }
+    if (!await _plainDirectory(dir)) {
       throw FormatException('일반 폴더를 확인하세요. ${dir.path}');
     }
   }
@@ -81,6 +163,21 @@ class ProjectFolderService {
         throw FormatException('프로젝트 경로 연결 파일을 확인하세요. ${file.path}');
       }
       locations[project.id] = data['path'] as String;
+      // Removable/offline project folders must not block other projects at
+      // startup. Retry and surface errors when this project's guides are used.
+      try {
+        if (await Directory(locations[project.id]!).exists()) {
+          await _ensureAgentKit(
+            locations[project.id]!,
+            project.id,
+            name: project.name,
+          );
+        }
+      } on FileSystemException {
+        continue;
+      } on FormatException {
+        continue;
+      }
     }
     _locations
       ..clear()
@@ -97,10 +194,76 @@ class ProjectFolderService {
     try {
       final ready = File('${stage.path}/guide.md');
       await ready.writeAsString(text, flush: true);
+      final current = await FileSystemEntity.type(
+        file.path,
+        followLinks: false,
+      );
+      if (current == FileSystemEntityType.file) return;
+      if (current != FileSystemEntityType.notFound) {
+        throw FormatException('지침 파일 경로를 확인하세요. ${file.path}');
+      }
       await ready.rename(file.path);
     } finally {
       await stage.delete(recursive: true);
     }
+  }
+
+  Future<void> _ensureAgentKit(
+    String root,
+    String projectId, {
+    String? name,
+  }) async {
+    final directory = Directory(root);
+    final components = directory.uri.pathSegments
+        .where((s) => s.isNotEmpty)
+        .toList();
+    String localName(String name) =>
+        Platform.isWindows ? name.toLowerCase() : name;
+    if (components.length < 2 ||
+        localName(components[components.length - 2]) !=
+            localName('AutomatedQA') ||
+        !localName(components.last).endsWith('-${_safeId(projectId)}')) {
+      throw const FormatException('Checker에서 연결한 프로젝트 폴더를 다시 확인하세요.');
+    }
+    await _directory(directory);
+    final docs = Directory('$root/docs');
+    await _directory(docs, create: true);
+    final projectName =
+        name ??
+        components.last.substring(
+          0,
+          components.last.length - _safeId(projectId).length - 1,
+        );
+    await _seed(File('${docs.path}/PROJECT.md'), projectGuide(projectName));
+    await _seed(File('${docs.path}/QA-XML.md'), xmlGuide);
+    await _seed(File('${docs.path}/QA-METHODS.md'), qaMethodsGuide);
+    await _directory(Directory('$root/drafts'), create: true);
+    for (final (entry, provider) in [
+      ('AGENTS.md', '.agents'),
+      ('CLAUDE.md', '.claude'),
+    ]) {
+      var parent = directory;
+      for (final part in [provider, 'skills', 'qa-project']) {
+        parent = Directory('${parent.path}/$part');
+        await _directory(parent, create: true);
+      }
+      await _seed(File('${parent.path}/SKILL.md'), projectQaSkill);
+      await _seed(File('$root/$entry'), projectAgentInstructions(provider));
+    }
+  }
+
+  Future<void> ensureAgentKit(String id) async {
+    final root = location(id);
+    if (root != null) await _ensureAgentKit(root, id);
+  }
+
+  Future<String?> agentSkill(String id, String provider) async {
+    if (!{'codex', 'claude'}.contains(provider)) return null;
+    final root = location(id);
+    if (root == null) return null;
+    await _ensureAgentKit(root, id);
+    final directory = provider == 'codex' ? '.agents' : '.claude';
+    return _read(File('$root/$directory/skills/qa-project/SKILL.md'), 32768);
   }
 
   Future<String> connect(QaProject project, String parent) async {
@@ -123,10 +286,7 @@ class ProjectFolderService {
     final short = String.fromCharCodes(label.runes.take(24));
     final root = Directory('${group.path}/$short-${_safeId(project.id)}');
     await _directory(root, create: true);
-    final docs = Directory('${root.path}/docs');
-    await _directory(docs, create: true);
-    await _seed(File('${docs.path}/PROJECT.md'), projectGuide(project.name));
-    await _seed(File('${docs.path}/QA-XML.md'), xmlGuide);
+    await _ensureAgentKit(root.path, project.id, name: project.name);
     for (final qa in project.documents) {
       await saveSource(root.path, qa);
     }
@@ -191,11 +351,11 @@ class ProjectFolderService {
   Future<Map<String, String>> guides(String id) async {
     final root = location(id);
     if (root == null) return {};
-    await _directory(Directory(root));
+    await _ensureAgentKit(root, id);
     final docs = Directory('$root/docs');
     await _directory(docs);
     return {
-      for (final name in ['PROJECT.md', 'QA-XML.md'])
+      for (final name in ['PROJECT.md', 'QA-XML.md', 'QA-METHODS.md'])
         name: await _read(File('${docs.path}/$name'), 65536),
     };
   }

@@ -1,5 +1,21 @@
 ## ADDED Requirements
 
+### Requirement: Scoped execution from the voice terminal
+Desktop SHALL accept a voice run request from the active terminal only for the plan revision and Android device explicitly enabled in Checker.
+
+#### Scenario: Run the reviewed plan
+- **WHEN** the saved plan, terminal working copy, reviewed revision and selected device match and the user enables execution for the session
+- **THEN** the terminal can submit a request following run-session.json, and Checker executes the recorded plan and returns its result with the same request nonce.
+- **AND** the terminal response references the project receipt with the observed outcome and step results.
+
+#### Scenario: Prevent stale or duplicate execution
+- **WHEN** a request has a stale session or device, an unapplied plan change or an already processed nonce
+- **THEN** that request starts no additional device run. Editing the plan requires reviewing and applying the saved version before a new permission is granted.
+
+#### Scenario: Distinguish a terminal turn from handset evidence
+- **WHEN** the CLI replies to a natural-language request and the device observation is blocked
+- **THEN** authoring or terminal readiness may be recorded, and the device and voice outcomes remain unverified.
+
 ### Requirement: Recoverable provider readiness
 Desktop SHALL provide explicit executable selection, local path preferences, bounded reinspection, and official installation guidance without automatically installing software or storing credentials.
 

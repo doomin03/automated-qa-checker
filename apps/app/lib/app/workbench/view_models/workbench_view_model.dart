@@ -12,8 +12,12 @@ import '../../../features/shared_scenarios/view_models/shared_view_model.dart';
 import '../../../features/organization_login/view_models/organization_view_model.dart';
 
 class WorkbenchStamp {
-  const WorkbenchStamp(this.documentRevision, this.settingsRevision);
-  final int documentRevision, settingsRevision;
+  const WorkbenchStamp(
+    this.documentRevision,
+    this.settingsRevision,
+    this.flowRevision,
+  );
+  final int documentRevision, settingsRevision, flowRevision;
 }
 
 /// Application commands compose features without duplicating their state.
@@ -53,7 +57,7 @@ class WorkbenchViewModel extends ChangeNotifier {
   bool get busy => _applying || run.busy || design.busy || editor.isBusy;
   String get source => editor.draft.content;
   WorkbenchStamp get stamp =>
-      WorkbenchStamp(editor.revision, settings.revision);
+      WorkbenchStamp(editor.revision, settings.revision, flow.revision);
   bool _current(WorkbenchStamp stamp) =>
       !_disposed &&
       editor.revision == stamp.documentRevision &&
@@ -110,21 +114,51 @@ class WorkbenchViewModel extends ChangeNotifier {
     ),
     ticket: ticket,
   );
-  Future<void> attachReference(ReferenceInput input, WorkbenchStamp ticket) =>
-      _apply(
-        () => design.attach(settings.execution, source, input),
-        ticket: ticket,
-      );
+  Future<void> attachReference(
+    ReferenceInput input,
+    WorkbenchStamp ticket, {
+    Map<String, dynamic>? validatedBlueprint,
+  }) {
+    late Map<String, dynamic> attachedBlueprint;
+    return _apply(
+      () => design.attach(
+        settings.execution.referenceRoot.isEmpty
+            ? settings.execution.copyWith(referenceRoot: input.root)
+            : settings.execution,
+        source,
+        input,
+        validatedBlueprint: input.root == settings.execution.referenceRoot
+            ? validatedBlueprint
+            : null,
+        onValidated: (blueprint) => attachedBlueprint = blueprint,
+      ),
+      ticket: ticket,
+      preserveFlow: true,
+      onApplied: () {
+        if (settings.execution.referenceRoot.isEmpty) {
+          settings.update(settings.value.copyWith(referenceRoot: input.root));
+        }
+        flow.load(attachedBlueprint);
+      },
+    );
+  }
+
   Future<void> receive() => _apply(shared.accept);
   Future<void> openOffline(String folder, String origin, String project) =>
       _apply(() => shared.offline(folder, origin, project));
   Future<void> _apply(
     Future<String?> Function() operation, {
     WorkbenchStamp? ticket,
+    bool preserveFlow = false,
+    VoidCallback? onApplied,
   }) async {
     if (_disposed || busy) return;
     final captured = ticket ?? stamp;
-    if (!_current(captured)) {
+    bool current() =>
+        _current(captured) &&
+        (!preserveFlow ||
+            (!flow.isDirty && flow.revision == captured.flowRevision));
+    if (!current()) {
       message = '문서 또는 설정이 바뀌어 이전 입력을 적용하지 않았습니다.';
       _changed();
       return;
@@ -136,11 +170,14 @@ class WorkbenchViewModel extends ChangeNotifier {
     try {
       final result = await operation();
       if (_disposed || generation != _generation) return;
-      if (!_current(captured)) {
+      if (!current()) {
         message = '문서 또는 설정이 바뀌어 이전 결과를 적용하지 않았습니다.';
         return;
       }
-      if (result != null) editor.edit(result);
+      if (result != null) {
+        editor.edit(result);
+        onApplied?.call();
+      }
     } catch (_) {
       if (!_disposed) message = '작업을 완료하지 못했습니다. 초안은 유지됩니다.';
     } finally {

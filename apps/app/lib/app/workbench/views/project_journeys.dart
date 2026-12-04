@@ -4,6 +4,7 @@ import '../../../core/widgets/field_caption.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../view_models/storyboard_authoring.dart';
 import 'storyboard_details.dart';
+import 'storyboard_execution_target.dart';
 
 typedef JourneySelection = ({
   String? document,
@@ -141,6 +142,19 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
         journey = plan.journeys[selected];
     final states = {for (final s in board.states) s.key: s};
     final original = journey.sourceCase;
+    final journeyNames = plan.journeys.map((j) => j.name).toSet();
+    final withXml = <String>{}, withRun = <String>{};
+    for (final doc in widget.authoring.documents) {
+      final name = doc.storyboardJourneyName;
+      if (name == null ||
+          !journeyNames.contains(name) ||
+          doc.source.trim().isEmpty) {
+        continue;
+      }
+      withXml.add(name);
+      if (doc.lastRun != null) withRun.add(name);
+    }
+    final steps = plan.journeys.fold<int>(0, (sum, j) => sum + j.steps.length);
     final links = {for (final link in plan.referenceLinks) link.url: link};
     final gaps = unlinked.entries.where((entry) => entry.value.isNotEmpty);
     const kinds = {
@@ -165,7 +179,7 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
     return PopScope(
       canPop: !busy,
       child: AlertDialog(
-        title: const Text('AI가 설계한 QA 흐름'),
+        title: const Text('여정별 QA 현황'),
         content: SizedBox(
           width: 680,
           child: SingleChildScrollView(
@@ -174,6 +188,15 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
               spacing: 12,
               children: [
                 Text(plan.goal),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    Text('전체 ${journeyNames.length}개 여정 · $steps단계'),
+                    Text('XML 저장 ${withXml.length}/${journeyNames.length}'),
+                    Text('실행 기록 ${withRun.length}/${journeyNames.length}'),
+                  ],
+                ),
                 if (!widget.authoring.hasLinkedQa)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -395,27 +418,14 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
                     '근거 검토가 필요한 상태 $pending개가 있습니다. 해당 단계를 열어 기대 결과를 선택하세요.',
                   ),
                 const Divider(),
-                DropdownButtonFormField<String>(
-                  initialValue: platform,
-                  decoration: const InputDecoration(labelText: '대상 플랫폼'),
-                  items: [
-                    for (final p in const ['web', 'android', 'ios'])
-                      DropdownMenuItem(value: p, child: Text(p)),
-                  ],
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() {
-                          platform = v!;
-                          target.clear();
-                        }),
-                ),
-                FieldCaption(
-                  platform == 'web' ? '실행 URL' : '앱 식별자',
-                  child: TextField(
-                    controller: target,
-                    enabled: !busy,
-                    onChanged: (_) => setState(() {}),
-                  ),
+                StoryboardExecutionTarget(
+                  platform: platform,
+                  controller: target,
+                  enabled: !busy,
+                  onPlatform: (value) => setState(() {
+                    platform = value;
+                    target.clear();
+                  }),
                 ),
                 if (error.isNotEmpty)
                   SelectableText(
@@ -434,11 +444,14 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
             onPressed: busy ? null : () => Navigator.pop(context),
             child: const Text('닫기'),
           ),
-          FilledButton(
-            onPressed: busy || pending > 0 || target.text.trim().isEmpty
-                ? null
-                : () => generate(journey),
-            child: const Text('이 여정의 QA XML 생성'),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: target,
+            builder: (_, value, _) => FilledButton(
+              onPressed: busy || pending > 0 || value.text.trim().isEmpty
+                  ? null
+                  : () => generate(journey),
+              child: const Text('이 여정의 QA XML 생성'),
+            ),
           ),
         ],
       ),

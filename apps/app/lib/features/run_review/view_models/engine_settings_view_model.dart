@@ -31,8 +31,6 @@ class EngineSettingsViewModel extends ChangeNotifier {
         nodePath: useDefaults ? _defaultNode : (s['nodePath'] ?? ''),
         cliPath: useDefaults ? _defaultCli : (s['cliPath'] ?? ''),
         reportRoot: s['reportRoot'] ?? '',
-        referenceRoot: s['referenceRoot'] ?? '',
-        appiumConfig: s['appiumConfig'] ?? '',
       ),
     );
     _automatic = useDefaults;

@@ -36,6 +36,9 @@ class _Device extends AndroidInspectorService {
   Future<String> apkDigest(String path) async => 'a' * 64;
 
   @override
+  Future<AndroidApkInfo?> apkInfo(String path) async => null;
+
+  @override
   Future<void> installApk(String serial, String path) async {
     installs.add((serial: serial, path: path));
   }
@@ -52,6 +55,31 @@ class _Device extends AndroidInspectorService {
   }
 
   @override
+  Future<AndroidTextObservation> checkCurrentText(
+    String serial,
+    String package,
+    AndroidSelector element,
+    String expected, {
+    AndroidTextField field = AndroidTextField.visibleText,
+  }) async {
+    expect(element, selector);
+    final actual = field == AndroidTextField.visibleText
+        ? '설정'
+        : 'screen-title';
+    return AndroidTextObservation(
+      actual == expected
+          ? AndroidTextStatus.matched
+          : AndroidTextStatus.mismatched,
+      expected,
+      package,
+      field: field,
+      actual: actual,
+      elementClass: 'android.widget.TextView',
+      matches: 1,
+    );
+  }
+
+  @override
   Future<DeviceScreen> inspect(String serial, String target) async {
     expect(serial, 'fixture-1');
     expect(target, package);
@@ -62,7 +90,15 @@ class _Device extends AndroidInspectorService {
       png: base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGMQVDL+j4wZSBcAAOAqFlEok64wAAAAAElFTkSuQmCC',
       ),
-      selectors: [selector],
+      selectors: [
+        for (var i = 0; i < 400; i++)
+          (
+            strategy: AndroidSelectorStrategy.id,
+            value: 'org.example:id/row_$i',
+          ),
+        (strategy: AndroidSelectorStrategy.id, value: selector.value),
+        selector,
+      ],
       display: 'fixture-display',
     );
   }
@@ -226,6 +262,17 @@ void main() {
       );
       expect(inspector.error, isNull);
       expect(device.captures, 1);
+      await tapVisible(find.text('캡처 확대'));
+      await tester.pumpAndSettle();
+      await tapVisible(find.byTooltip('두 배 확대'));
+      final viewport = tester.widget<InteractiveViewer>(
+        find.byType(InteractiveViewer),
+      );
+      expect(viewport.transformationController!.value.getMaxScaleOnAxis(), 2);
+      await tapVisible(find.byTooltip('화면에 맞추기'));
+      expect(viewport.transformationController!.value.getMaxScaleOnAxis(), 1);
+      await tapVisible(find.byTooltip('확대 닫기'));
+      await tester.pumpAndSettle();
       final create = find.widgetWithText(FilledButton, 'Android QA 만들기');
       expect(tester.widget<FilledButton>(create).onPressed, isNull);
       await tapVisible(find.text('디자인 골든 비교'));
@@ -236,6 +283,34 @@ void main() {
       await waitFor(() => !inspector.busy, 'persist approved region');
       expect(inspector.error, isNull);
       expect(inspector.goldenId, isNotNull);
+      final baseline = inspector.goldenId;
+      await tapVisible(find.widgetWithText(ListTile, '승인된 기준'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListTile>(
+              find.widgetWithText(ListTile, inspector.goldens.single.name).last,
+            )
+            .selected,
+        isTrue,
+      );
+      await tapVisible(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
+      expect(inspector.goldenId, baseline);
+      await tapVisible(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
+      await tapVisible(find.text('디자인 골든 비교'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field('새 기준 이름')).controller?.text, '헤더');
+      expect(
+        tester
+            .widget<TextField>(field('비교 영역 x,y,너비,높이 (px)'))
+            .controller
+            ?.text,
+        '0,0,2,2',
+      );
+      await tapVisible(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
       await tapVisible(find.text('화면·요소 확인'));
       await waitFor(() => !inspector.busy, 'capture again');
       expect(device.captures, 2);
@@ -250,12 +325,62 @@ void main() {
       );
       expect(inspector.error, isNull);
       expect(find.text('통과 · 4픽셀 중 0픽셀 변경'), findsOneWidget);
-
-      await tapVisible(find.byType(DropdownButtonFormField<AndroidSelector>));
+      await tapVisible(find.text('차이 이미지 확대'));
       await tester.pumpAndSettle();
-      await tapVisible(find.text('접근성 ID · screen-title').last);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await tapVisible(find.byTooltip('확대 닫기'));
+      await tester.pumpAndSettle();
+      await tapVisible(find.byTooltip('닫기').last);
+      await tester.pumpAndSettle();
+
+      final choose = find.widgetWithText(ListTile, '검사할 화면 요소');
+      final search = field('리소스 ID 또는 접근성 ID 검색');
+      await tapVisible(choose);
+      await tester.pumpAndSettle();
+      expect(find.byType(ListTile).evaluate().length, lessThan(50));
+      await tester.enterText(search, '없는 ID');
+      await tester.pumpAndSettle();
+      expect(find.text('검색 결과가 없습니다.'), findsOneWidget);
+      await tester.enterText(search, 'SCREEN-TITLE');
+      await tester.pumpAndSettle();
+      expect(find.text('리소스 ID · screen-title'), findsOneWidget);
+      await tapVisible(find.text('접근성 ID · screen-title'));
       await tester.pumpAndSettle();
       await type('요구사항에서 확인한 기대 문구', '설정');
+      await tapVisible(choose);
+      await tester.pumpAndSettle();
+      await tester.enterText(search, '접근성 ID');
+      await tester.pumpAndSettle();
+      final selected = find
+          .widgetWithText(ListTile, '접근성 ID · screen-title')
+          .last;
+      expect(tester.widget<ListTile>(selected).selected, isTrue);
+      await tapVisible(find.byTooltip('닫기'));
+      await tester.pumpAndSettle();
+      expect(inspector.selected, _Device.selector);
+      expect(inspector.expected, '설정');
+      await tapVisible(choose);
+      await tester.pumpAndSettle();
+      await tester.enterText(search, '접근성 ID');
+      await tester.pumpAndSettle();
+      await tapVisible(selected);
+      await tester.pumpAndSettle();
+      expect(inspector.expected, '설정');
+      final checkText = find.text('현재 화면 문구 확인');
+      await tapVisible(checkText);
+      await tester.pumpAndSettle();
+      expect(find.text('문구 일치'), findsOneWidget);
+      expect(find.text('실제 문구  설정'), findsOneWidget);
+      expect(find.text('클래스  android.widget.TextView'), findsOneWidget);
+      await tapVisible(find.text('접근성 문구 (content-desc)'));
+      expect(find.text('문구 일치'), findsNothing);
+      expect(tester.widget<FilledButton>(create).onPressed, isNull);
+      await tapVisible(checkText);
+      await tester.pumpAndSettle();
+      expect(find.text('문구 불일치'), findsOneWidget);
+      expect(find.text('실제 문구  screen-title'), findsOneWidget);
+      await tapVisible(find.text('화면 문구 (text)'));
+      expect(find.text('문구 불일치'), findsNothing);
       expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
       await tapVisible(create);
       await waitFor(

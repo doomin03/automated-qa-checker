@@ -77,18 +77,22 @@ class _StoryboardLinkDialogState extends State<StoryboardLinkDialog> {
             ),
             FieldCaption(
               '자료 종류',
-              child: DropdownButtonFormField<String>(
-                initialValue: category,
-                isExpanded: true,
-                items: const [
-                  DropdownMenuItem(value: 'plan', child: Text('기획')),
-                  DropdownMenuItem(value: 'mockup', child: Text('목업·화면설계')),
-                  DropdownMenuItem(value: 'code', child: Text('코드')),
-                  DropdownMenuItem(value: 'tc', child: Text('원본 TC')),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final (kind, label) in const [
+                    ('plan', '기획'),
+                    ('mockup', '목업·화면설계'),
+                    ('code', '코드'),
+                    ('tc', '원본 TC'),
+                  ])
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: category == kind,
+                      onSelected: (_) => setState(() => category = kind),
+                    ),
                 ],
-                onChanged: (v) {
-                  if (v != null) setState(() => category = v);
-                },
               ),
             ),
             FieldCaption(

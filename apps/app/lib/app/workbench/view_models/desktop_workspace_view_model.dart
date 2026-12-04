@@ -14,6 +14,7 @@ import '../../../features/interactive_terminal/services/terminal_profile_service
 import '../../../features/interactive_terminal/repositories/terminal_preferences_repository.dart';
 import '../../../features/scenario_editor/repositories/blueprint_catalog.dart';
 import '../../../features/run_review/services/jira_handoff_service.dart';
+import '../../../features/run_review/view_models/journey_recording_view_model.dart';
 import 'workbench_view_model.dart';
 
 class DesktopWorkspaceViewModel extends ChangeNotifier {
@@ -22,8 +23,9 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     this.work,
     this.ai,
     this.catalog,
-    this.defaults,
-  ) {
+    this.defaults, {
+    this.journeys,
+  }) {
     _seenDocumentRevision = work.editor.revision;
     _seenSettingsRevision = work.settings.revision;
     for (final source in _sources) {
@@ -33,6 +35,7 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     work.settings.addListener(_invalidate);
   }
   final WorkspaceViewModel workspace;
+  final JourneyRecordingViewModel? journeys;
   final WorkbenchViewModel work;
   final AiAuthoringViewModel ai;
   final BlueprintCatalog catalog;
@@ -45,6 +48,10 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
   final _authoringPaths = <String, String>{};
   final _authoringModels = <String, String>{};
   int _providerSelection = 0;
+
+  String authoringModelFor(String provider) => ai.settings.provider == provider
+      ? ai.settings.model
+      : _authoringModels[provider] ?? '';
 
   Future<AiSettings> settingsForAuthoring(String provider, String model) async {
     final current = ai.settings;
@@ -114,6 +121,8 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
   Set<String> get runBlockReasons => Set.unmodifiable(_runBlocks);
   String? error, selectedNode, resultOwner, resultSnapshot;
   (String?, String?) _activeDocument = (null, null);
+  String _savedDevice = '', _savedReference = '';
+  String? documentPlatform;
   ({Map<String, dynamic> result, String projectId, String qaId})? _jiraResult;
 
   JiraHandoffService? jiraHandoff(Map<String, dynamic> result) {
@@ -146,7 +155,10 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
   bool get dirty =>
       workspace.promptsDirty ||
       work.flow.isDirty ||
-      (workspace.qa != null && work.source != workspace.qa!.source);
+      (workspace.qa != null &&
+          (work.source != workspace.qa!.source ||
+              work.settings.execution.referenceRoot != _savedReference ||
+              work.settings.execution.appiumConfig != _savedDevice));
   bool get canUndoAi =>
       _undoSource != null && work.editor.revision == _undoRevision && !busy;
   void _changed() {
@@ -203,7 +215,6 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     if (busy || _disposed) return;
     workspace.select(projectId, qaId);
     _activateDocument();
-    _useDocumentDevice();
     work.editor.loadWorkspaceDocument(workspace.qa?.source ?? '');
     _identityRevision++;
     selectNode(null);
@@ -217,12 +228,32 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     final projectId = workspace.projectId, qaId = workspace.qaId;
     final identity = (projectId, qaId);
     if (_activeDocument != identity) {
+      journeys?.disarm();
       _activeDocument = identity;
       resultOwner = null;
       resultSnapshot = null;
       _jiraResult = null;
       error = null;
       work.run.clearDocument();
+      work.design.clearDocument();
+      work.message = null;
+      final qa = workspace.qa;
+      documentPlatform = qa == null
+          ? null
+          : QaDocument.sourcePlatform(qa.source);
+      _savedDevice = documentPlatform == 'web'
+          ? ''
+          : qa?.appiumConfig?.trim() ?? '';
+      _savedReference = qa?.referenceRoot?.trim() ?? '';
+      work.settings.update(
+        work.settings.value.copyWith(
+          appiumConfig: _savedDevice,
+          referenceRoot: _savedReference,
+        ),
+      );
+      work.settings.selectPlatform(
+        documentPlatform ?? (_savedDevice.isEmpty ? 'web' : 'android'),
+      );
     }
     work.shared.repository.activateDocument(
       qaId == null ? null : '$projectId/$qaId',
@@ -237,9 +268,17 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> createProject(String name, {String? parent}) async {
+  Future<void> createProject(
+    String name, {
+    String? parent,
+    String? agentProvider,
+  }) async {
     if (busy) return;
-    if (await workspace.createProject(name, parent: parent)) {
+    if (await workspace.createProject(
+      name,
+      parent: parent,
+      agentProvider: agentProvider,
+    )) {
       _activateDocument();
       work.editor.loadWorkspaceDocument('');
       _identityRevision++;
@@ -264,7 +303,6 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     if (busy || workspace.projectId == null) return false;
     if (await workspace.createQa(name, source, appiumConfig: appiumConfig)) {
       _activateDocument();
-      _useDocumentDevice();
       work.editor.loadWorkspaceDocument(source);
       _identityRevision++;
       ai.resetContext();
@@ -286,16 +324,42 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     'nodePath': work.settings.value.nodePath,
     'cliPath': work.settings.value.cliPath,
     'reportRoot': work.settings.value.reportRoot,
-    'referenceRoot': work.settings.value.referenceRoot,
-    'appiumConfig': work.settings.value.appiumConfig,
+    // Preserve old workspace-wide paths solely for explicit migration. New
+    // values are saved with the current document and never become defaults.
+    for (final key in ['referenceRoot', 'appiumConfig'])
+      if (workspace.workspace.settings[key] case final legacy?
+          when legacy.isNotEmpty)
+        key: legacy,
   };
 
-  void _useDocumentDevice() {
-    final device = workspace.qa?.appiumConfig;
-    if (device != null) {
-      work.settings.update(work.settings.value.copyWith(appiumConfig: device));
-      work.settings.selectPlatform('android');
+  String? legacyDocumentPath({required bool device}) {
+    final qa = workspace.qa;
+    if (qa == null || (device && documentPlatform == 'web')) return null;
+    final key = device ? 'appiumConfig' : 'referenceRoot';
+    final path = workspace.workspace.settings[key]?.trim();
+    final saved = device ? qa.appiumConfig : qa.referenceRoot;
+    if (path == null || path.isEmpty || saved != null) return null;
+    bool matches(String? value) {
+      if (value == null) return false;
+      String normalize(String input) => Platform.isWindows
+          ? input.replaceAll('/', '\\').toLowerCase()
+          : input;
+      return normalize(value.trim()) == normalize(path);
     }
+
+    final owned = workspace.workspace.projects
+        .expand((p) => p.documents)
+        .any((doc) => matches(device ? doc.appiumConfig : doc.referenceRoot));
+    return owned ? null : path;
+  }
+
+  void _syncTarget(String? target) {
+    if (target == null) return;
+    documentPlatform = target;
+    if (target == 'web' && work.settings.value.appiumConfig.isNotEmpty) {
+      work.settings.update(work.settings.value.copyWith(appiumConfig: ''));
+    }
+    work.settings.selectPlatform(target);
   }
 
   Future<bool> save({String? projectName, String? qaName}) async {
@@ -304,14 +368,27 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     _saving = true;
     _changed();
     final source = work.source;
+    _syncTarget(QaDocument.sourcePlatform(source));
+    final device = work.settings.execution.appiumConfig;
+    final reference = work.settings.execution.referenceRoot;
     final saved = await workspace.save(
       source,
       projectName: projectName,
       qaName: qaName,
       settings: savedSettings,
+      appiumConfig: device.isNotEmpty || workspace.qa?.appiumConfig != null
+          ? device
+          : null,
+      referenceRoot: reference.isNotEmpty || workspace.qa?.referenceRoot != null
+          ? reference
+          : null,
     );
     if (_disposed) return false;
-    if (saved) work.editor.markWorkspaceSaved(source);
+    if (saved) {
+      _savedDevice = device;
+      _savedReference = reference;
+      work.editor.markWorkspaceSaved(source);
+    }
     _saving = false;
     final current = saved && !dirty;
     if (saved) {
@@ -410,8 +487,25 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
   Future<void> validate() async {
     if (!busy && workspace.qa != null) {
       if (work.flow.isDirty) applyFlow();
+      final identity = _activeDocument, source = work.source;
+      _syncTarget(QaDocument.sourcePlatform(source));
       await work.validate();
-      if (!_disposed && work.canUsePlan) {
+      if (!_disposed &&
+          identity == _activeDocument &&
+          source == work.source &&
+          work.canUsePlan) {
+        final actual = work.run.plan?['blueprint']?['target']?['platform'];
+        if (actual is String &&
+            const {'web', 'android', 'ios'}.contains(actual) &&
+            (actual != documentPlatform || actual != work.settings.platform)) {
+          _syncTarget(actual);
+          if (!work.canUsePlan) await work.validate();
+        }
+      }
+      if (!_disposed &&
+          identity == _activeDocument &&
+          source == work.source &&
+          work.canUsePlan) {
         work.loadPlanIntoFlow();
       }
     }
@@ -419,6 +513,11 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
 
   Future<void> execute() async {
     if (busy || externalRunBlocked || workspace.qa == null) return;
+    if (journeys?.occupied == true) {
+      error = '진행 중인 녹화를 마친 뒤 기능 QA를 실행하세요.';
+      _changed();
+      return;
+    }
     if (work.flow.isDirty) applyFlow();
     if (!work.canUsePlan) {
       error = '현재 QA와 설정을 먼저 검증하세요.';
@@ -434,7 +533,39 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     _jiraResult = null;
     _changed();
     try {
-      await work.execute();
+      final capture = journeys;
+      final root = workspace.repository.projectPath(projectId);
+      final record =
+          capture != null &&
+          capture.armed != null &&
+          root != null &&
+          await capture.startForRun(
+            projectRoot: root,
+            projectId: projectId,
+            qaId: qaId,
+            config: work.settings.execution.appiumConfig,
+            plan: work.run.plan!,
+          );
+      try {
+        if (!_disposed &&
+            workspace.projectId == projectId &&
+            workspace.qaId == qaId &&
+            work.canUsePlan &&
+            work.run.plan?['blueprintSnapshotHash'] == resultSnapshot &&
+            !externalRunBlocked) {
+          await work.execute();
+        }
+      } finally {
+        if (record) {
+          final outcome = work.run.result;
+          final fresh = outcome != null && !identical(outcome, previous);
+          await capture.stop(
+            outcome: fresh ? outcome['outcome'] : 'cancelled',
+            runId: fresh ? outcome['runId'] : null,
+            captureFailure: fresh && outcome['outcome'] == 'failed',
+          );
+        }
+      }
       final result = work.run.result;
       if (_disposed || result == null || identical(result, previous)) return;
       _jiraResult = (result: result, projectId: projectId, qaId: qaId);

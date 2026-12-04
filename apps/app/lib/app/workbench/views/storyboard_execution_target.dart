@@ -21,21 +21,18 @@ class StoryboardExecutionTarget extends StatelessWidget {
     children: [
       FieldCaption(
         '대상 플랫폼',
-        child: DropdownButtonFormField<String>(
+        child: SegmentedButton<String>(
           key: const ValueKey('session-target-platform'),
-          initialValue: platform,
-          isExpanded: true,
-          items: [
-            for (final p in const {
-              'web': '웹',
-              'android': 'Android',
-              'ios': 'iOS',
-            }.entries)
-              DropdownMenuItem(value: p.key, child: Text(p.value)),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 'web', label: Text('웹')),
+            ButtonSegment(value: 'android', label: Text('Android')),
+            ButtonSegment(value: 'ios', label: Text('iOS')),
           ],
-          onChanged: enabled
-              ? (v) {
-                  if (v != null) onPlatform(v);
+          selected: {platform},
+          onSelectionChanged: enabled
+              ? (values) {
+                  if (values.single != platform) onPlatform(values.single);
                 }
               : null,
         ),
@@ -59,8 +56,12 @@ class StoryboardExecutionTarget extends StatelessWidget {
 }
 
 class JourneyTargetDialog extends StatefulWidget {
-  const JourneyTargetDialog(this.platform, this.target, {super.key});
+  const JourneyTargetDialog(this.platform, this.target, {super.key})
+    : _editDefault = false;
+  const JourneyTargetDialog.editDefault(this.platform, this.target, {super.key})
+    : _editDefault = true;
   final String platform, target;
+  final bool _editDefault;
   @override
   State<JourneyTargetDialog> createState() => _JourneyTargetDialogState();
 }
@@ -74,9 +75,15 @@ class _JourneyTargetDialogState extends State<JourneyTargetDialog> {
     super.dispose();
   }
 
+  void submit() {
+    final target = controller.text.trim();
+    if (!widget._editDefault && target.isEmpty) return;
+    Navigator.pop(context, (platform, target));
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('준비된 여정 일괄 생성'),
+    title: Text(widget._editDefault ? '테스트 실행 대상' : '준비된 여정 일괄 생성'),
     content: SizedBox(
       width: 420,
       child: SingleChildScrollView(
@@ -99,10 +106,10 @@ class _JourneyTargetDialogState extends State<JourneyTargetDialog> {
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
         builder: (context, value, _) => FilledButton(
-          onPressed: value.text.trim().isEmpty
+          onPressed: !widget._editDefault && value.text.trim().isEmpty
               ? null
-              : () => Navigator.pop(context, (platform, value.text.trim())),
-          child: const Text('여정별 QA XML 생성'),
+              : submit,
+          child: Text(widget._editDefault ? '저장' : '여정별 QA XML 생성'),
         ),
       ),
     ],

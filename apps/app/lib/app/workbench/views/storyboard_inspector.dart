@@ -115,6 +115,14 @@ class StoryboardInspector extends StatelessWidget {
                 state,
               );
               if (context.mounted && decision != null) {
+                if (authoring.board != board) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('스토리보드가 변경되었습니다. 최신 근거를 확인해 주세요.'),
+                    ),
+                  );
+                  return;
+                }
                 onReview(decision.choice);
               }
             },

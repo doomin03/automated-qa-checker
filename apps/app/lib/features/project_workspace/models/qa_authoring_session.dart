@@ -46,6 +46,7 @@ class QaAuthoringSession {
     required this.profile,
     required this.createdAt,
     this.guidance = SessionGuidance.none,
+    this.filteredEvidenceContext = false,
     Map<String, dynamic> inputs = const {},
     Map<String, String> lastBatchReasons = const {},
     this.board,
@@ -55,6 +56,9 @@ class QaAuthoringSession {
   final int number;
   final AuthoringProfile profile;
   final SessionGuidance guidance;
+  final bool filteredEvidenceContext;
+  String get conversationId =>
+      filteredEvidenceContext ? '$id-filtered-evidence' : id;
   final Map<String, dynamic> inputs;
   final Map<String, String> lastBatchReasons;
   final Storyboard? board;
@@ -87,6 +91,7 @@ class QaAuthoringSession {
 
   QaAuthoringSession copyWith({
     SessionGuidance? guidance,
+    bool? filteredEvidenceContext,
     Map<String, dynamic>? inputs,
     Map<String, String>? lastBatchReasons,
     Storyboard? board,
@@ -96,6 +101,8 @@ class QaAuthoringSession {
     profile: profile,
     createdAt: createdAt,
     guidance: guidance ?? this.guidance,
+    filteredEvidenceContext:
+        filteredEvidenceContext ?? this.filteredEvidenceContext,
     inputs: inputs ?? this.inputs,
     lastBatchReasons: lastBatchReasons ?? this.lastBatchReasons,
     board: board ?? this.board,
@@ -107,6 +114,7 @@ class QaAuthoringSession {
     'profile': profile.toJson(),
     'guidance': guidance.toJson(),
     'inputs': inputs,
+    if (filteredEvidenceContext) 'filteredEvidenceContext': true,
     if (lastBatchReasons.isNotEmpty) 'lastBatchReasons': lastBatchReasons,
     if (board != null) 'board': board!.toJson(),
   };
@@ -132,6 +140,7 @@ class QaAuthoringSession {
       createdAt: value['createdAt'],
       profile: AuthoringProfile.read(value['profile']),
       guidance: SessionGuidance.read(value['guidance']),
+      filteredEvidenceContext: value['filteredEvidenceContext'] == true,
       inputs: value['inputs'],
       lastBatchReasons: reasons.cast<String, String>(),
       board: value['board'] == null ? null : Storyboard.read(value['board']),

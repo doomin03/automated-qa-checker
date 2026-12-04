@@ -34,7 +34,7 @@ try {
   execFileSync('tar.exe', ['-czf', archive, '--exclude=node_modules/.cache', '--exclude=node_modules/.package-lock.json',
     '-C', install, 'package.json', 'package-lock.json', 'node_modules'], { windowsHide: true });
   await writeFile(join(tools, 'android-tools.sha256'), await fileHash(archive) + '\n');
-  for (const file of ['Android-QA.cmd', 'scripts/start-android-qa.mjs', 'scripts/lib/android-tool-bundle.mjs']) {
+  for (const file of ['QA-Checker.cmd', 'Android-QA.cmd', 'scripts/start-android-qa.mjs', 'scripts/lib/android-tool-bundle.mjs']) {
     await mkdir(dirname(join(overlay, file)), { recursive: true });
     await copyFile(join(root, file), join(overlay, file));
   }

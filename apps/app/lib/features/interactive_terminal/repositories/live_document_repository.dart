@@ -19,7 +19,7 @@ class LiveDocumentRepository {
   final EngineCliService compiler;
   Future<void>? _queue;
   bool _failedCompiler = false;
-  static const guideVersion = 'qa-authoring-guide/1';
+  static const guideVersion = 'qa-authoring-guide/2';
   Future<T> _serialized<T>(Future<T> Function() operation) {
     Future<T> execute() async {
       if (_failedCompiler) throw StateError('작성 검증 연결을 다시 시작하세요.');
@@ -109,8 +109,17 @@ class LiveDocumentRepository {
       guidePath =
           '${provider == 'codex' ? '.agents' : '.claude'}/skills/qa-authoring/SKILL.md';
       final guide = await readLocal(guidePath);
-      if (sha256.convert(utf8.encode(guide)).toString() != data['guideSha256']) {
+      if (sha256.convert(utf8.encode(guide)).toString() !=
+          data['guideSha256']) {
         throw const FormatException('작성 가이드 hash가 달라졌습니다.');
+      }
+      if (data['projectSkillSha256'] case final digest?) {
+        final snapshot = await readLocal(
+          '${provider == 'codex' ? '.agents' : '.claude'}/skills/qa-project/SKILL.md',
+        );
+        if (sha256.convert(utf8.encode(snapshot)).toString() != digest) {
+          throw const FormatException('프로젝트 QA 스킬의 세션 사본이 달라졌습니다.');
+        }
       }
     }
     return '프로그램: $provider\n시작 폴더: ${session.path}\nEngine: ${data['engineVersion']}\n실행 계약: ${data['contractVersion']}\n작성 계약: ${data['authoringContractVersion']}\n'
@@ -123,6 +132,7 @@ class LiveDocumentRepository {
     String provider,
     Map<String, dynamic>? contract, {
     Map<String, dynamic>? authoringContract,
+    String? projectSkill,
   }) async {
     await ensureSessionRoot(session);
     final serialized = jsonEncode(contract);
@@ -138,9 +148,22 @@ class LiveDocumentRepository {
         jsonEncode(authoringContract),
       );
     }
-    String? guideSha256;
+    String? guideSha256, projectSkillSha256;
     if (['codex', 'claude'].contains(provider)) {
-      guideSha256 = await _prepareGuide(session, provider);
+      guideSha256 = await _prepareGuide(
+        session,
+        provider,
+        'qa-authoring',
+        _qaAuthoringSkill,
+      );
+      if (projectSkill != null) {
+        projectSkillSha256 = await _prepareGuide(
+          session,
+          provider,
+          'qa-project',
+          projectSkill,
+        );
+      }
     }
     await writeAuxiliary(
       session,
@@ -157,18 +180,24 @@ class LiveDocumentRepository {
         'provider': provider,
         'guidePrepared': ['codex', 'claude'].contains(provider),
         'guideSha256': guideSha256,
+        'projectSkillSha256': ?projectSkillSha256,
         'providerDiscoveryVerified': false,
       }),
     );
   }
 
-  Future<String> _prepareGuide(Directory session, String provider) async {
+  Future<String> _prepareGuide(
+    Directory session,
+    String provider,
+    String name,
+    String content,
+  ) async {
     var parent = session;
     final directories = <Directory>[];
     for (final part in [
       provider == 'codex' ? '.agents' : '.claude',
       'skills',
-      'qa-authoring',
+      name,
     ]) {
       await ensureSessionRoot(session);
       final child = Directory('${parent.path}/$part');
@@ -204,23 +233,25 @@ class LiveDocumentRepository {
       }
     }
 
-    const content = '''---
+    await checkDirectories();
+    await guide.writeAsString(content, flush: true);
+    await checkDirectories();
+    return sha256.convert(utf8.encode(content)).toString();
+  }
+
+  static const _qaAuthoringSkill = '''---
 name: qa-authoring
 description: Edit this QA session scenario.xml or scenario.json using the pinned public Engine contract.
 ---
 Read QA-CONTEXT.md, engine-contract.json and example.json in the session root.
-If PROJECT.md and QA-XML.md exist, read these local snapshots of the selected project's guides.
+Read the available PROJECT.md, QA-XML.md and QA-METHODS.md snapshots. If qa-project is present, use its project-specific testing guidance.
+Match each test case with its required evidence (functional, visual, audio, accessibility or manual). Preserve original case IDs, procedure order and expected outcomes. Separate generated QA, observations and actual run results.
 If authoring-contract.json is present, it supplies public templates/compose schemas and catalog.
 Edit only the requested QA definition; preserve unrelated nodes, references and secrets.
 Do not run tests or modify the original workspace. The user explicitly runs QA in the app.
 Only the app-designated writer can update the GUI draft after public Engine validation.
 Do not change authentication, global CLI configuration or files outside this session.
 ''';
-    await checkDirectories();
-    await guide.writeAsString(content, flush: true);
-    await checkDirectories();
-    return sha256.convert(utf8.encode(content)).toString();
-  }
 
   Future<void> writeAuxiliary(
     Directory session,
@@ -231,6 +262,7 @@ Do not change authentication, global CLI configuration or files outside this ses
       'QA-CONTEXT.md',
       'PROJECT.md',
       'QA-XML.md',
+      'QA-METHODS.md',
       'engine-contract.json',
       'example.json',
       'authoring-environment.json',

@@ -98,7 +98,7 @@ void main() {
         final settings = EngineSettings(
           nodePath: receipt['nodePath'],
           cliPath: receipt['cliPath'],
-          appiumConfig: workspace.workspace.settings['appiumConfig']!,
+          appiumConfig: workspace.qa!.appiumConfig!,
           reportRoot: '${session.path}/reports',
         );
         final plan = await engine.prepare(settings, workspace.qa!.source);

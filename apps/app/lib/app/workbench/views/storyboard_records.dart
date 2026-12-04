@@ -60,6 +60,28 @@ class _RecordsDialogState extends State<_RecordsDialog> {
     }
   }
 
+  Future<void> selectSource(List<StorySource> sources) async {
+    final result = await showDialog<StorySource>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('근거 자료 선택'),
+        children: [
+          for (final item in sources)
+            ListTile(
+              selected: item == source,
+              title: Text(item.reference),
+              onTap: () => Navigator.pop(context, item),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('취소'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && result != null) setState(() => source = result);
+  }
+
   @override
   Widget build(BuildContext context) {
     final board = widget.authoring.board!;
@@ -132,29 +154,23 @@ class _RecordsDialogState extends State<_RecordsDialog> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              DropdownButtonFormField<StorySource?>(
-                                decoration: const InputDecoration(
-                                  labelText: '근거 자료',
-                                  border: OutlineInputBorder(),
-                                ),
-                                isExpanded: true,
-                                items: [
-                                  const DropdownMenuItem<StorySource?>(
-                                    value: null,
-                                    child: Text('자료 연결 없음'),
+                              if (source != null) SelectableText(source!.reference),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: busy || board.sources.isEmpty
+                                        ? null
+                                        : () => selectSource(board.sources),
+                                    icon: const Icon(Icons.attach_file),
+                                    label: Text(source == null ? '근거 자료 선택' : '근거 자료 변경'),
                                   ),
-                                  for (final s in board.sources)
-                                    DropdownMenuItem(
-                                      value: s,
-                                      child: Text(
-                                        s.reference,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                  if (source != null)
+                                    TextButton(
+                                      onPressed: busy ? null : () => setState(() => source = null),
+                                      child: const Text('자료 연결 해제'),
                                     ),
                                 ],
-                                onChanged: busy
-                                    ? null
-                                    : (v) => setState(() => source = v),
                               ),
                               if (error != null)
                                 Padding(
@@ -263,18 +279,25 @@ class _RecordRow extends StatelessWidget {
         const SizedBox(height: 4),
         SelectableText(entry.text),
         if (entry.reference != null)
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text('저장한 근거'),
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SelectableText(
-                  '${entry.reference}\n버전 ${entry.version!.substring(0, 12)}${entry.quote == null ? '' : '\n${entry.quote}'}',
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.description_outlined, size: 16),
+              label: const Text('저장한 근거 보기'),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('저장한 근거'),
+                  scrollable: true,
+                  content: SelectableText(
+                    '${entry.reference}\n버전 ${entry.version!.substring(0, 12)}${entry.quote == null ? '' : '\n${entry.quote}'}',
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('닫기')),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
       ],
     );

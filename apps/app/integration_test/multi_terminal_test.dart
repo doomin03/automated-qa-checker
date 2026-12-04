@@ -300,6 +300,11 @@ void main() {
         find.widgetWithText(TextField, '웹 시작 URL'),
         'http://127.0.0.1:${server.port}',
       );
+      await tester.enterText(
+        find.widgetWithText(TextField, '대상 testId'),
+        'username',
+      );
+      await tester.enterText(find.byType(TextField).last, 'qa-user');
       await tester.tap(find.byKey(const Key('template-generate')));
       await wait(
         () => find.text('검증된 생성 XML · 아직 저장하지 않음').evaluate().isNotEmpty,

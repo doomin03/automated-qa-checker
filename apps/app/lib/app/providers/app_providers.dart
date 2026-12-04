@@ -27,6 +27,11 @@ import '../../features/run_review/services/android_inspector_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../../features/run_review/services/android_journey_recorder.dart';
+import '../../features/run_review/view_models/journey_recording_view_model.dart';
+
+import '../../features/interactive_terminal/view_models/project_agent_sessions.dart';
+
 import '../../features/scenario_editor/repositories/scenario_repository.dart';
 import '../../features/scenario_editor/services/scenario_file_service.dart';
 import '../../features/scenario_editor/services/scenario_file_picker.dart';
@@ -57,6 +62,7 @@ class AppProviders extends StatelessWidget {
     this.repository,
     this.engineService,
     this.engineServiceFactory,
+    this.journeyRecorder,
     this.blueprintCatalog,
     this.organizationService,
     this.workspaceFileService,
@@ -73,6 +79,7 @@ class AppProviders extends StatelessWidget {
   final ScenarioRepository? repository;
   final EngineCliService? engineService;
   final EngineCliService Function()? engineServiceFactory;
+  final AndroidJourneyRecorder? journeyRecorder;
   final BlueprintCatalog? blueprintCatalog;
   final OrganizationService? organizationService;
   final WorkspaceFileService? workspaceFileService;
@@ -87,6 +94,12 @@ class AppProviders extends StatelessWidget {
   Widget build(BuildContext context) => MultiProvider(
     providers: [
       Provider(create: (_) => AndroidInspectorService()),
+      ChangeNotifierProvider(
+        create: (context) => JourneyRecordingViewModel(
+          journeyRecorder ??
+              AndroidJourneyRecorder(context.read<AndroidInspectorService>()),
+        ),
+      ),
       Provider(create: (_) => portableRuntime ?? PortableRuntimeService()),
       Provider<ScenarioFilePicker>(
         create: (_) => filePicker ?? NativeScenarioFilePicker(),
@@ -219,6 +232,7 @@ class AppProviders extends StatelessWidget {
           context.read<AiAuthoringViewModel>(),
           context.read<BlueprintCatalog>(),
           context.read<DesktopDefaultsService>(),
+          journeys: context.read<JourneyRecordingViewModel>(),
         ),
       ),
       Provider(
@@ -288,6 +302,12 @@ class AppProviders extends StatelessWidget {
       ),
       ChangeNotifierProvider(
         create: (context) => TerminalReadinessViewModel(
+          context.read<TerminalProfileService>(),
+          context.read<TerminalPreferencesRepository>(),
+        ),
+      ),
+      ChangeNotifierProvider(
+        create: (context) => ProjectAgentSessions(
           context.read<TerminalProfileService>(),
           context.read<TerminalPreferencesRepository>(),
         ),

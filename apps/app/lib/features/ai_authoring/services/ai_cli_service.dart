@@ -29,13 +29,14 @@ abstract interface class StructuredAiCliService {
 /// Runs only a fixed definition-authoring adapter. No user shell command text.
 class LocalAiCliService implements AiCliService, StructuredAiCliService {
   LocalAiCliService({
-    this.deadline = const Duration(seconds: 180),
+    this.deadline = const Duration(minutes: 30),
+    this.readinessDeadline = const Duration(minutes: 3),
     this.closeBudget = const Duration(seconds: 7),
     this.maxStdout = 4 * 1024 * 1024,
     this.maxStderr = 1024 * 1024,
     this.startProcess,
   });
-  final Duration deadline, closeBudget;
+  final Duration deadline, readinessDeadline, closeBudget;
   final int maxStdout, maxStderr;
   final Future<Process> Function(
     String executable,
@@ -48,6 +49,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
   bool _operationBusy = false, _cleanupUnknown = false;
   int _epoch = 0;
   Future<void>? _stopping;
+  Completer<void>? _abortCommand;
   static const schema = {
     'type': 'object',
     'properties': {
@@ -143,6 +145,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
       (_) {},
       structured: false,
       budget: const Duration(seconds: 15),
+      operation: 'CLI 버전 확인',
     );
     _guard(token);
     if (settings.provider == 'claude') {
@@ -158,6 +161,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
         structured: false,
         includeStderr: false,
         budget: const Duration(seconds: 15),
+        operation: 'Claude 로그인 확인',
       );
       _guard(token);
       try {
@@ -181,6 +185,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
       (_) {},
       structured: false,
       budget: const Duration(seconds: 15),
+      operation: 'Codex 로그인 확인',
     );
     _guard(token);
     return '${version.trim()} · ${auth.toLowerCase().contains('logged in') ? '기존 CLI 로그인 확인' : '로그인 상태는 CLI에서 확인하세요'}';
@@ -398,6 +403,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     bool includeStderr = true,
     void Function(Object?)? onThreadStarted,
     Duration? budget,
+    String? operation,
   }) async {
     if (_busy || _disposed) throw const AiFailure('다른 AI 요청이 진행 중입니다.');
     _busy = true;
@@ -409,11 +415,11 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
     final doneOut = Completer<void>(),
         doneErr = Completer<void>(),
         aborted = Completer<void>();
+    _abortCommand = aborted;
     final lines = StringBuffer();
     var total = 0, errorTotal = 0, terminal = false;
     void stop(String reason) {
       failure ??= reason;
-      if (!aborted.isCompleted) aborted.complete();
       unawaited(cancel());
     }
 
@@ -528,12 +534,25 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
           if (!doneErr.isCompleted) doneErr.complete();
         },
       );
-      timer = Timer(budget ?? deadline, () => stop('AI 생성 시간 제한을 초과했습니다.'));
+      final limit =
+          budget ??
+          (settings.sessionReadinessProbe ? readinessDeadline : deadline);
+      final task =
+          operation ?? (settings.sessionReadinessProbe ? 'AI 세션 연결' : 'AI 생성');
+      timer = Timer(limit, () {
+        final duration = limit.inSeconds < 1
+            ? '${limit.inMilliseconds}밀리초'
+            : limit.inSeconds % 60 == 0
+            ? '${limit.inMinutes}분'
+            : '${limit.inSeconds}초';
+        stop('$task 요청이 $duration 안에 완료되지 않아 이번 요청을 중단했습니다.');
+      });
       child.stdin.add(utf8.encode(input));
       unawaited(child.stdin.close().catchError((_) {}));
       final exit = child.exitCode;
       final complete = Future.wait([exit, doneOut.future, doneErr.future]);
       await Future.any([complete, aborted.future]);
+      timer.cancel();
       if (failure != null || _cancelled || _disposed) {
         await cancel();
         try {
@@ -566,6 +585,7 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
       throw const AiFailure('AI CLI를 시작할 수 없습니다. 실행 경로를 확인하세요.');
     } finally {
       timer?.cancel();
+      _abortCommand = null;
       await out?.cancel();
       await err?.cancel();
       _process = null;
@@ -577,6 +597,8 @@ class LocalAiCliService implements AiCliService, StructuredAiCliService {
   Future<void> cancel() {
     _epoch++;
     _cancelled = true;
+    final signal = _abortCommand;
+    if (signal != null && !signal.isCompleted) signal.complete();
     return _stopping ??= _terminate();
   }
 

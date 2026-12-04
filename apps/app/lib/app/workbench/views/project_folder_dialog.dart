@@ -1,10 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../../features/interactive_terminal/view_models/project_agent_sessions.dart';
+import '../../../features/interactive_terminal/views/voice_plan_terminal.dart';
+import '../../../core/widgets/item_picker.dart';
+import '../../../features/interactive_terminal/repositories/live_document_repository.dart';
+import '../view_models/desktop_workspace_view_model.dart';
+import '../view_models/xml_block_workbench_view_model.dart';
 
 import '../../../features/scenario_editor/services/scenario_file_picker.dart';
 import '../../../features/project_workspace/view_models/workspace_view_model.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import 'workbench_style.dart';
+import 'project_terminal_qa_actions.dart';
 
 Future<bool> connectProjectFolder(
   BuildContext context,
@@ -15,16 +24,166 @@ Future<bool> connectProjectFolder(
       .where((p) => p.id == (destination ?? ws.projectId))
       .firstOrNull;
   if (target == null) return false;
+  String? selected;
   final result = await showDialog<(String, String)>(
     context: context,
     builder: (_) => ProjectFolderDialog(
       defaultParent: ws.repository.defaultParent,
       connect: true,
       project: target,
+      onAgentSelected: (value) => selected = value,
     ),
   );
-  return result != null &&
-      await ws.connectFolder(result.$2, destination: destination);
+  if (result == null ||
+      !await ws.connectFolder(
+        result.$2,
+        destination: target.id,
+        agentProvider: selected,
+      )) {
+    return false;
+  }
+  if (context.mounted && selected != null && ws.projectId == target.id) {
+    await openProjectAgent(context, ws, setupFolder: false);
+  }
+  return true;
+}
+
+Future<void> openProjectAgent(
+  BuildContext context,
+  WorkspaceViewModel ws, {
+  bool setupFolder = true,
+}) async {
+  final project = ws.project;
+  if (project == null) return;
+  var root = ws.repository.projectPath(project.id);
+  if (root == null && setupFolder) {
+    if (!await connectProjectFolder(context, ws, destination: project.id)) {
+      return;
+    }
+    // The connection dialog opens the agent selected during setup.
+    if (ws.project?.agentProvider != null) return;
+    root = ws.repository.projectPath(project.id);
+  }
+  if (root == null || !context.mounted || ws.projectId != project.id) return;
+  try {
+    await ws.repository.ensureAgentKit(project.id);
+    if (!context.mounted) return;
+    await ws.repository.prepareAgentDrafts(
+      project.id,
+      context.read<DesktopWorkspaceViewModel>().contract,
+    );
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('프로젝트 지침 준비 실패 · $error')));
+    }
+    return;
+  }
+  if (!context.mounted || ws.projectId != project.id) return;
+  final session = context.read<ProjectAgentSessions>().forProject(
+    project.id,
+    root,
+  );
+  final desktop = context.read<DesktopWorkspaceViewModel>();
+  await showAgentTerminalPanel(
+    context,
+    session,
+    title: '${project.name} · 프로젝트 에이전트',
+    initialProvider: ws.project?.agentProvider,
+    chooseProvider: (provider) => ws.chooseProjectAgent(project.id, provider),
+    projectActions: ProjectTerminalQaActions(
+      projectId: project.id,
+      desktop: desktop,
+      blocks: context.read<XmlBlockWorkbenchViewModel>(),
+      session: session,
+      importDraft: (panel, notify) =>
+          importProjectAgentDraft(panel, desktop, feedback: notify),
+    ),
+  );
+}
+
+Future<void> importProjectAgentDraft(
+  BuildContext context,
+  DesktopWorkspaceViewModel desktop, {
+  ValueChanged<String>? feedback,
+}) async {
+  final ws = desktop.workspace, id = desktop.workspace.projectId;
+  if (id == null || ws.project == null) return;
+  void notice(String text) {
+    if (feedback != null) {
+      feedback(text);
+      return;
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  final blocks = context.read<XmlBlockWorkbenchViewModel?>();
+  bool canImport() =>
+      !desktop.dirty &&
+      !desktop.busy &&
+      blocks?.dirty != true &&
+      blocks?.busy != true;
+  if (!canImport()) {
+    notice('열린 문서를 저장하고 다시 가져오세요.');
+    return;
+  }
+  final stamp = desktop.stamp;
+  try {
+    final names = await ws.repository.agentDraftNames(id);
+    if (!context.mounted || ws.projectId != id) return;
+    if (names.isEmpty) {
+      notice('프로젝트의 drafts 폴더에 작성된 XML 또는 JSON이 없습니다.');
+      return;
+    }
+    final selected = await pickListItem(
+      context,
+      title: '작성한 QA 가져오기',
+      labels: names,
+      selected: -1,
+      searchLabel: 'QA 파일 검색',
+    );
+    if (selected == null ||
+        !context.mounted ||
+        ws.projectId != id ||
+        desktop.stamp != stamp) {
+      return;
+    }
+    final name = names[selected],
+        source = await ws.repository.agentDraftSource(id, name);
+    if (!context.mounted || desktop.stamp != stamp) return;
+    final compiler = context.read<LiveDocumentRepository>();
+    await compiler.compile(
+      desktop.work.settings.execution,
+      LiveDocument(name, source),
+    );
+    if (!context.mounted ||
+        ws.projectId != id ||
+        desktop.stamp != stamp ||
+        !canImport()) {
+      return;
+    }
+    final title = name.substring(0, name.lastIndexOf('.'));
+    final existing = ws.project!.documents
+        .where((q) => q.name == title && q.source == source)
+        .firstOrNull;
+    if (existing != null) {
+      desktop.select(id, existing.id);
+      return;
+    }
+    if (!await desktop.createQaFromSource(title, source)) {
+      throw StateError(ws.error ?? '초안을 저장하지 못했습니다.');
+    }
+    final created = ws.qaId;
+    if (blocks != null &&
+        created != null &&
+        !await blocks.useSavedSource(id, created)) {
+      notice(blocks.error ?? '원문 편집 모드를 저장하지 못했습니다.');
+    }
+  } catch (e) {
+    notice(e.toString());
+  }
 }
 
 Future<void> showProjectFiles(
@@ -101,7 +260,7 @@ Future<void> showProjectFiles(
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
               ),
               const Text(
-                '두 문서를 펼쳐 다음 후보 요청과 새 터미널에 전달할 내용을 확인하세요.',
+                '프로젝트 환경, 작성법, 검사 방법을 열어 새 터미널에 전달할 내용을 확인하세요.',
                 style: TextStyle(color: WorkbenchStyle.muted),
               ),
               FutureBuilder<Map<String, String>>(
@@ -143,10 +302,14 @@ class ProjectFolderDialog extends StatefulWidget {
     required this.defaultParent,
     this.connect = false,
     this.project,
+    this.onAgentSelected,
+    this.initialAgentProvider,
   });
   final String defaultParent;
   final bool connect;
   final QaProject? project;
+  final ValueChanged<String?>? onAgentSelected;
+  final String? initialAgentProvider;
 
   @override
   State<ProjectFolderDialog> createState() => _ProjectFolderDialogState();
@@ -156,6 +319,8 @@ class _ProjectFolderDialogState extends State<ProjectFolderDialog> {
   late final parent = TextEditingController(text: widget.defaultParent);
   final name = TextEditingController();
   String? error;
+  late String? selectedAgent =
+      widget.initialAgentProvider ?? widget.project?.agentProvider ?? 'codex';
 
   @override
   void dispose() {
@@ -174,6 +339,7 @@ class _ProjectFolderDialogState extends State<ProjectFolderDialog> {
       );
       return;
     }
+    widget.onAgentSelected?.call(selectedAgent);
     Navigator.pop(context, (name.text.trim(), parent.text.trim()));
   }
 
@@ -281,13 +447,33 @@ class _ProjectFolderDialogState extends State<ProjectFolderDialog> {
                   const SizedBox(height: 8),
                   Text(
                     widget.project?.documents.isNotEmpty == true
-                        ? '프로젝트별 폴더에 docs/PROJECT.md와 docs/QA-XML.md를 만들고, 기존 QA의 현재 원문을 qa 폴더에 저장합니다.'
-                        : '이 위치에 프로젝트명과 ID로 된 폴더를 만듭니다. docs/PROJECT.md와 docs/QA-XML.md는 바로 생성되고, qa 폴더는 첫 QA를 저장할 때 생깁니다.',
+                        ? '프로젝트 폴더에 QA 지침 문서와 Codex·Claude 스킬을 준비하고 기존 QA 원문을 qa 폴더에 저장합니다.'
+                        : '이 위치에 프로젝트명과 ID로 된 폴더를 만듭니다. QA 지침 문서와 Codex·Claude 스킬은 바로 준비되고, qa 폴더는 첫 QA를 저장할 때 생깁니다.',
                     style: const TextStyle(color: WorkbenchStyle.muted),
                   ),
                 ],
               ),
             ),
+            if (widget.onAgentSelected != null) ...[
+              const SizedBox(height: 12),
+              const Text('프로젝트 에이전트'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final item in const <(String?, String)>[
+                    ('codex', 'Codex'),
+                    ('claude', 'Claude'),
+                    (null, '나중에 선택'),
+                  ])
+                    ChoiceChip(
+                      label: Text(item.$2),
+                      selected: selectedAgent == item.$1,
+                      onSelected: (_) =>
+                          setState(() => selectedAgent = item.$1),
+                    ),
+                ],
+              ),
+            ],
             if (error != null)
               Text(
                 error!,

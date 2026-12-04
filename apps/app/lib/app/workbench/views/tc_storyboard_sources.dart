@@ -4,6 +4,7 @@ import '../../../core/widgets/field_caption.dart';
 import '../../../features/project_workspace/services/project_story_sources.dart';
 import '../view_models/storyboard_authoring.dart';
 import 'storyboard_link_dialog.dart';
+import 'storyboard_source_inventory.dart';
 
 class TcStoryboardSources extends StatefulWidget {
   const TcStoryboardSources(
@@ -16,6 +17,7 @@ class TcStoryboardSources extends StatefulWidget {
     required this.blocked,
     required this.beforeGenerate,
     this.onGenerateProject,
+    this.onGenerateOriginal,
   });
   final StoryboardAuthoring authoring;
   final ValueChanged<bool> onBusy;
@@ -25,6 +27,7 @@ class TcStoryboardSources extends StatefulWidget {
   final bool blocked;
   final Future<void> Function() beforeGenerate;
   final Future<void> Function(ProjectStorySources, String)? onGenerateProject;
+  final Future<void> Function(ProjectStorySources, String)? onGenerateOriginal;
 
   @override
   State<TcStoryboardSources> createState() => _TcStoryboardSourcesState();
@@ -32,7 +35,7 @@ class TcStoryboardSources extends StatefulWidget {
 
 class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
   static const defaultGoal =
-      '기획·목업·코드에서 화면별 상태와 정상·예외 흐름을 설계하고, 원본 TC가 있으면 그 순서와 기대 결과를 연결해 주세요.';
+      '제공된 자료에서 화면별 상태와 정상·예외 흐름을 찾고, 원본 TC가 있으면 그 순서와 기대 결과를 연결해 주세요.';
   static const kindNames = {
     'tc': 'TC',
     'plan': '기획',
@@ -41,12 +44,11 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
   };
   final tcText = TextEditingController();
   final instructions = TextEditingController();
-  final rootInput = TextEditingController();
   final extraRoots = <String>[];
   final files = <String, String>{};
   final links = <StoryLinkInput>[];
   String? tcFile;
-  bool pasting = false, busy = false;
+  bool pasting = false, busy = false, discoverTcProject = false;
   bool generating = false;
   int generation = 0;
   Future<void>? cancelRequest;
@@ -78,9 +80,9 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
     }
     tcFile = saved['tcFile'] as String?;
     pasting = saved['pasting'] == true;
+    discoverTcProject = saved['discoverTcProject'] == true;
     tcText.text = saved['text'] as String? ?? '';
     instructions.text = saved['instructions'] as String? ?? '';
-    tcText.addListener(changed);
     instructions.addListener(changed);
   }
 
@@ -93,6 +95,7 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
     ],
     'tcFile': tcFile,
     'pasting': pasting,
+    'discoverTcProject': discoverTcProject,
     'text': tcText.text,
     'instructions': instructions.text,
   });
@@ -101,7 +104,6 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
   void dispose() {
     tcText.dispose();
     instructions.dispose();
-    rootInput.dispose();
     super.dispose();
   }
 
@@ -117,7 +119,7 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
     try {
       await work();
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = StoryboardAuthoring.errorMessage(e));
     } finally {
       if (mounted) {
         setState(() {
@@ -132,13 +134,14 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
   Future<void> collect() async {
     changed();
     if (!hasInput) return;
-    setState(() => progress = '입력한 자료와 주변 문서를 확인하는 중…');
+    setState(() => progress = '선택한 자료를 확인하는 중…');
     final snapshot = await widget.authoring.collectSources(
       roots: List.of(extraRoots),
       tcText: pasting ? tcText.text : null,
       tcFile: pasting ? null : tcFile,
       files: Map.of(files),
       links: List.of(links),
+      discoverTcProject: discoverTcProject,
     );
     if (mounted) setState(() => sources = snapshot);
   }
@@ -199,11 +202,9 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
     await collect();
   });
 
-  Future<void> addRoot({bool browse = false}) =>
+  Future<void> addRoot({String? enteredPath}) =>
       perform('참조 폴더 확인 중…', () async {
-        final path = browse
-            ? await widget.authoring.chooseSourceRoot()
-            : rootInput.text.trim();
+        final path = enteredPath ?? await widget.authoring.chooseSourceRoot();
         if (path == null ||
             path.isEmpty ||
             !mounted ||
@@ -212,11 +213,82 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
         }
         setState(() {
           extraRoots.add(path);
-          rootInput.clear();
           sources = null;
         });
         await collect();
       });
+
+  Future<void> enterRoot() async {
+    var path = '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('폴더 경로 입력'),
+          scrollable: true,
+          content: TextField(
+            key: const ValueKey('tc-root-path'),
+            autofocus: true,
+            decoration: const InputDecoration(labelText: '로컬 폴더 경로'),
+            onChanged: (value) => setDialogState(() => path = value.trim()),
+            onSubmitted: (_) {
+              if (path.isNotEmpty) Navigator.pop(context, path);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: path.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, path),
+              child: const Text('경로 추가'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && result != null) await addRoot(enteredPath: result);
+  }
+
+  Future<void> classifyFile(String path) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('파일 분류'),
+        children: [
+          for (final kind in {'auto': '자동 분류', ...kindNames}.entries)
+            ListTile(
+              selected: files[path] == kind.key,
+              title: Text(kind.value),
+              trailing: files[path] == kind.key
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(context, kind.key),
+            ),
+          const Divider(),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'remove'),
+            child: const Text('파일 제거'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('취소'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null || result == files[path]) return;
+    await updateSources(() {
+      if (result == 'remove') {
+        files.remove(path);
+      } else {
+        files[path] = result;
+      }
+    });
+  }
 
   Future<void> removeRoot(String path) => perform('참조 폴더 확인 중…', () async {
     setState(() {
@@ -226,43 +298,47 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
     await collect();
   });
 
-  Future<void> generate() => perform('AI 연결을 확인하는 중…', () async {
-    if (sources == null) await collect();
-    if (!mounted) return;
-    final snapshot = sources;
-    if (snapshot == null || snapshot.documents.isEmpty) {
-      throw const FormatException('파일·폴더 또는 근거가 담긴 링크 발췌문을 추가하세요.');
-    }
-    final vm = widget.authoring;
-    await widget.beforeGenerate();
-    if (!mounted) return;
-    final goal = instructions.text.trim();
-    final sessionGenerate = widget.onGenerateProject;
-    if (sessionGenerate != null) {
-      await sessionGenerate(snapshot, goal.isEmpty ? defaultGoal : goal);
-      return;
-    }
-    final ticket = ++generation;
-    bool active() => mounted && generation == ticket;
-    cancelRequest = null;
-    setState(() => generating = true);
-    try {
-      await vm.draftProject(
-        snapshot,
-        goal.isEmpty ? defaultGoal : goal,
-        active,
-        (message) {
-          if (active()) setState(() => progress = message);
-        },
-      );
-    } catch (_) {
-      if (active()) rethrow;
-    } finally {
-      // Wait for the owned process cleanup before another CLI request can begin.
-      await cancelRequest;
-      if (mounted) setState(() => generating = false);
-    }
-  });
+  Future<void> generate({bool originalOnly = false}) =>
+      perform('작성 자료를 확인하는 중…', () async {
+        if (sources == null) await collect();
+        if (!mounted) return;
+        final snapshot = sources;
+        if (snapshot == null || snapshot.documents.isEmpty) {
+          throw const FormatException('파일·폴더 또는 근거가 담긴 링크 발췌문을 추가하세요.');
+        }
+        final vm = widget.authoring;
+        await widget.beforeGenerate();
+        if (!mounted) return;
+        final goal = instructions.text.trim();
+        final sessionGenerate = originalOnly
+            ? widget.onGenerateOriginal
+            : widget.onGenerateProject;
+        if (sessionGenerate != null) {
+          await sessionGenerate(snapshot, goal.isEmpty ? defaultGoal : goal);
+          return;
+        }
+        if (originalOnly) return;
+        final ticket = ++generation;
+        bool active() => mounted && generation == ticket;
+        cancelRequest = null;
+        setState(() => generating = true);
+        try {
+          await vm.draftProject(
+            snapshot,
+            goal.isEmpty ? defaultGoal : goal,
+            active,
+            (message) {
+              if (active()) setState(() => progress = message);
+            },
+          );
+        } catch (_) {
+          if (active()) rethrow;
+        } finally {
+          // Wait for the owned process cleanup before another CLI request can begin.
+          await cancelRequest;
+          if (mounted) setState(() => generating = false);
+        }
+      });
 
   void stop() {
     if (!generating || cancelRequest != null) return;
@@ -289,10 +365,15 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
   Widget build(BuildContext context) {
     final snapshot = sources;
     final counts = snapshot?.categoryCounts;
-    final missing = [
-      for (final kind in ['plan', 'mockup', 'code'])
-        if (counts != null && (counts[kind] ?? 0) == 0) kindNames[kind]!,
-    ];
+    final showOriginal =
+        widget.onGenerateOriginal != null &&
+        (snapshot == null
+            ? (!pasting && tcFile?.toLowerCase().endsWith('.xlsx') == true) ||
+                  files.keys.any((p) => p.toLowerCase().endsWith('.xlsx'))
+            : snapshot.structuredCases.isNotEmpty &&
+                  snapshot.tcReferences.every(
+                    snapshot.structuredCases.containsKey,
+                  ));
     final inputCount =
         files.length +
         extraRoots.length +
@@ -305,17 +386,64 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
         spacing: 12,
         children: [
           Text('QA 자료', style: Theme.of(context).textTheme.titleMedium),
+          if (pasting || tcFile == null)
+            FieldCaption(
+              'TC 직접 입력',
+              child: TextField(
+                key: const ValueKey('input-source-tc'),
+                controller: tcText,
+                enabled: !busy,
+                minLines: 2,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  hintText: 'TC ID, 조건, 절차, 기대 결과를 붙여넣으세요.',
+                ),
+                onChanged: (_) {
+                  setState(() {
+                    pasting = true;
+                    sources = null;
+                    error = '';
+                  });
+                  changed();
+                },
+              ),
+            ),
           Wrap(
             spacing: 8,
             runSpacing: 6,
             children: [
+              OutlinedButton.icon(
+                onPressed: busy ? null : pickTc,
+                icon: const Icon(Icons.fact_check_outlined),
+                label: Text(
+                  tcFile == null || pasting ? 'TC 파일 선택' : 'TC 파일 변경',
+                ),
+              ),
+              if (tcFile != null)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          if (pasting) {
+                            updateSources(() => pasting = false);
+                          } else {
+                            setState(() {
+                              pasting = true;
+                              sources = null;
+                              error = '';
+                            });
+                            changed();
+                          }
+                        },
+                  child: Text(pasting ? '선택한 TC 파일 사용' : 'TC 직접 입력'),
+                ),
               OutlinedButton.icon(
                 onPressed: busy ? null : pickFiles,
                 icon: const Icon(Icons.file_copy_outlined),
                 label: const Text('파일 추가'),
               ),
               OutlinedButton.icon(
-                onPressed: busy ? null : () => addRoot(browse: true),
+                onPressed: busy ? null : () => addRoot(),
                 icon: const Icon(Icons.create_new_folder_outlined),
                 label: const Text('폴더 추가'),
               ),
@@ -324,167 +452,119 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
                 icon: const Icon(Icons.add_link),
                 label: const Text('링크 추가'),
               ),
+              TextButton(
+                onPressed: busy ? null : enterRoot,
+                child: const Text('폴더 경로 입력'),
+              ),
             ],
           ),
-          if (inputCount > 0)
-            ExpansionTile(
-              key: const ValueKey('story-selected-inputs'),
-              title: Text('선택한 자료 $inputCount개'),
-              children: [
-                for (final file in files.entries)
-                  ListTile(
-                    leading: const Icon(Icons.insert_drive_file_outlined),
-                    title: Tooltip(
-                      message: file.key,
-                      child: Text(
-                        file.key.replaceAll('\\', '/').split('/').last,
+          if ((!pasting && tcFile != null) ||
+              files.entries.any(
+                (entry) => ProjectStorySources.isTcFile(entry.key, entry.value),
+              ))
+            CheckboxListTile(
+              key: const ValueKey('discover-tc-project'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              title: const Text('TC가 있는 프로젝트도 탐색'),
+              subtitle: const Text('TC 파일의 상위 프로젝트를 찾아 관련 문서를 후보에 포함합니다.'),
+              value: discoverTcProject,
+              onChanged: busy
+                  ? null
+                  : (value) => updateSources(() => discoverTcProject = value!),
+            ),
+          if (inputCount > 0) ...[
+            Text(
+              '선택한 자료 $inputCount개',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: ListView(
+                key: const ValueKey('story-selected-inputs'),
+                primary: false,
+                shrinkWrap: true,
+                children: [
+                  for (final file in files.entries)
+                    ListTile(
+                      leading: const Icon(Icons.insert_drive_file_outlined),
+                      title: Tooltip(
+                        message: file.key,
+                        child: Text(
+                          file.key.replaceAll('\\', '/').split('/').last,
+                        ),
+                      ),
+                      subtitle: Text(
+                        file.value == 'auto'
+                            ? '종류 자동 분류'
+                            : kindNames[file.value]!,
+                      ),
+                      trailing: TextButton(
+                        onPressed: busy ? null : () => classifyFile(file.key),
+                        child: const Text('분류 변경'),
                       ),
                     ),
-                    subtitle: Text(
-                      file.value == 'auto'
-                          ? '종류 자동 분류'
-                          : kindNames[file.value]!,
+                  for (final path in extraRoots)
+                    ListTile(
+                      leading: const Icon(Icons.folder_outlined),
+                      title: SelectableText(path),
+                      trailing: IconButton(
+                        tooltip: '참조 폴더 제거',
+                        onPressed: busy ? null : () => removeRoot(path),
+                        icon: const Icon(Icons.close),
+                      ),
                     ),
-                    trailing: PopupMenuButton<String>(
-                      tooltip: '파일 분류 또는 제거',
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'auto',
-                          child: Text('자동 분류'),
-                        ),
-                        for (final kind in kindNames.entries)
-                          PopupMenuItem(
-                            value: kind.key,
-                            child: Text(kind.value),
-                          ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(value: 'remove', child: Text('제거')),
-                      ],
-                      onSelected: (v) => updateSources(() {
-                        if (v == 'remove') {
-                          files.remove(file.key);
-                        } else {
-                          files[file.key] = v;
-                        }
-                      }),
-                      enabled: !busy,
+                  for (final (i, link) in links.indexed)
+                    ListTile(
+                      leading: const Icon(Icons.link),
+                      title: Text(link.url),
+                      subtitle: Text(
+                        '${kindNames[link.category]} · ${link.excerpt.isEmpty ? '링크만 기록' : '발췌문 포함'}',
+                      ),
+                      onTap: busy ? null : () => editLink(i),
+                      trailing: IconButton(
+                        tooltip: '링크 제거',
+                        onPressed: busy
+                            ? null
+                            : () => updateSources(() => links.removeAt(i)),
+                        icon: const Icon(Icons.close),
+                      ),
                     ),
-                  ),
-                for (final path in extraRoots)
-                  ListTile(
-                    leading: const Icon(Icons.folder_outlined),
-                    title: SelectableText(path),
-                    trailing: IconButton(
-                      tooltip: '참조 폴더 제거',
-                      onPressed: busy ? null : () => removeRoot(path),
-                      icon: const Icon(Icons.close),
+                  if (pasting && tcText.text.trim().isNotEmpty ||
+                      !pasting && tcFile != null)
+                    ListTile(
+                      leading: const Icon(Icons.fact_check_outlined),
+                      title: pasting
+                          ? const Text('직접 입력한 TC')
+                          : Tooltip(
+                              message: tcFile!,
+                              child: Text(
+                                tcFile!.replaceAll('\\', '/').split('/').last,
+                              ),
+                            ),
+                      subtitle: const Text('원본 TC'),
+                      trailing: IconButton(
+                        tooltip: 'TC 제거',
+                        onPressed: busy
+                            ? null
+                            : () => updateSources(() {
+                                tcText.clear();
+                                tcFile = null;
+                                pasting = false;
+                              }),
+                        icon: const Icon(Icons.close),
+                      ),
                     ),
-                  ),
-                for (final (i, link) in links.indexed)
-                  ListTile(
-                    leading: const Icon(Icons.link),
-                    title: Text(link.url),
-                    subtitle: Text(
-                      '${kindNames[link.category]} · ${link.excerpt.isEmpty ? '링크만 기록' : '발췌문 포함'}',
-                    ),
-                    onTap: busy ? null : () => editLink(i),
-                    trailing: IconButton(
-                      tooltip: '링크 제거',
-                      onPressed: busy
-                          ? null
-                          : () => updateSources(() => links.removeAt(i)),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ),
-                if (pasting && tcText.text.trim().isNotEmpty ||
-                    !pasting && tcFile != null)
-                  ListTile(
-                    leading: const Icon(Icons.fact_check_outlined),
-                    title: Text(pasting ? '직접 입력한 TC' : tcFile!),
-                    subtitle: const Text('원본 TC'),
-                    trailing: IconButton(
-                      tooltip: 'TC 제거',
-                      onPressed: busy
-                          ? null
-                          : () => updateSources(() {
-                              tcText.clear();
-                              tcFile = null;
-                              pasting = false;
-                            }),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ),
-              ],
-            ),
-          ExpansionTile(
-            key: const ValueKey('story-tc-entry'),
-            title: const Text('원본 TC 또는 경로 직접 입력'),
-            childrenPadding: const EdgeInsets.only(bottom: 12),
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : pickTc,
-                    icon: const Icon(Icons.note_add_outlined),
-                    label: Text(tcFile == null ? 'TC 파일 선택' : 'TC 파일 변경'),
-                  ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() {
-                            pasting = !pasting;
-                            changed();
-                            sources = null;
-                            error = '';
-                          }),
-                    child: Text(pasting ? '파일 입력으로' : 'TC 직접 입력'),
-                  ),
                 ],
               ),
-              if (pasting)
-                FieldCaption(
-                  'TC 원문',
-                  child: TextField(
-                    key: const ValueKey('input-source-tc'),
-                    controller: tcText,
-                    enabled: !busy,
-                    minLines: 3,
-                    maxLines: 8,
-                    decoration: const InputDecoration(
-                      hintText: 'TC ID, 조건, 절차, 기대 결과를 붙여넣으세요.',
-                    ),
-                    onChanged: (_) => setState(() {
-                      sources = null;
-                      error = '';
-                    }),
-                  ),
-                )
-              else if (tcFile != null)
-                SelectableText(tcFile!),
-              FieldCaption(
-                '로컬 폴더 경로',
-                child: TextField(
-                  key: const ValueKey('tc-root-path'),
-                  controller: rootInput,
-                  enabled: !busy,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => addRoot(),
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: busy || rootInput.text.trim().isEmpty
-                      ? null
-                      : () => addRoot(),
-                  child: const Text('경로 추가'),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
           if (snapshot != null) ...[
+            if (snapshot.excludedAccountFiles.isNotEmpty)
+              StoryAccountExclusion(snapshot.excludedAccountFiles),
+            if (snapshot.folderScanLimited)
+              const Text('폴더 자료 일부만 확인했습니다. 필요한 문서는 파일 추가로 직접 포함할 수 있습니다.'),
             Wrap(
               spacing: 12,
               runSpacing: 4,
@@ -493,56 +573,37 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
                   Text('${kind.value} ${counts?[kind.key] ?? 0}'),
               ],
             ),
-            ExpansionTile(
-              key: const ValueKey('story-intake-preview'),
-              title: const Text('AI에 제공할 자료 확인'),
-              subtitle: Text(
-                '${snapshot.documents.length}개 본문 · 제외 ${snapshot.skipped.length}개',
-              ),
-              initiallyExpanded: false,
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (missing.isNotEmpty)
-                  Text('아직 찾지 못한 자료 · ${missing.join(', ')}'),
-                for (final path in snapshot.roots)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.folder_outlined),
-                    title: SelectableText(path),
-                  ),
-                SizedBox(
-                  height: 160,
-                  child: ListView.builder(
-                    itemCount:
-                        snapshot.documents.length + snapshot.skipped.length,
-                    itemBuilder: (context, index) => Text(
-                      index < snapshot.documents.length
-                          ? snapshot.documents.keys.elementAt(index)
-                          : snapshot.skipped[index - snapshot.documents.length],
-                    ),
-                  ),
+                Text(
+                  '${snapshot.documents.length}개 본문 · 제외 ${snapshot.skippedCount}개',
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('story-intake-preview'),
+                  onPressed: busy
+                      ? null
+                      : () => showStorySourceInventory(context, snapshot),
+                  icon: const Icon(Icons.list_alt),
+                  label: const Text('AI에 제공할 자료 확인'),
                 ),
               ],
             ),
           ],
           widget.guidelines,
-          ExpansionTile(
-            key: const ValueKey('story-intake-instructions'),
-            title: const Text('AI 작성 지시'),
-            subtitle: const Text('범위, 예외 흐름, 우선순위'),
-            childrenPadding: const EdgeInsets.only(bottom: 12),
-            children: [
-              FieldCaption(
-                '추가 요청',
-                child: TextField(
-                  key: const ValueKey('tc-instructions'),
-                  controller: instructions,
-                  enabled: !busy,
-                  minLines: 2,
-                  maxLines: 6,
-                  decoration: const InputDecoration(hintText: defaultGoal),
-                ),
+          FieldCaption(
+            'AI 작성 지시 (선택)',
+            child: TextField(
+              key: const ValueKey('tc-instructions'),
+              controller: instructions,
+              enabled: !busy,
+              minLines: 2,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                hintText: '우선 확인할 범위나 예외 흐름을 입력하세요.',
               ),
-            ],
+            ),
           ),
           if (error.isNotEmpty)
             SelectableText(
@@ -570,30 +631,47 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
           Text(
             snapshot != null && snapshot.documents.isEmpty
                 ? '스토리보드를 생성하려면 링크에 발췌문을 입력하거나 파일·폴더를 추가하세요.'
+                : showOriginal
+                ? '원본 TC는 엑셀의 여정과 검증 포인트로 보드를 엽니다. AI는 함께 선택한 기획·화면 자료를 단계에 연결합니다.'
                 : '선택한 에이전트가 자료와 지침으로 스토리보드를 작성합니다. QA XML은 보드에서 생성할 행을 선택하세요.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: busy || !hasInput
-                  ? null
-                  : snapshot == null && widget.onGenerateProject == null
-                  ? () => perform('자료 확인 중…', collect)
-                  : snapshot?.documents.isEmpty == true
-                  ? null
-                  : generate,
-              icon: Icon(
-                snapshot == null && widget.onGenerateProject == null
-                    ? Icons.folder_open
-                    : Icons.auto_awesome_outlined,
-                size: 18,
-              ),
-              label: Text(
-                widget.onGenerateProject == null && snapshot == null
-                    ? '자료 확인'
-                    : '스토리보드 생성',
-              ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                if (showOriginal)
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => generate(originalOnly: true),
+                    icon: const Icon(Icons.fact_check_outlined),
+                    label: const Text('원본 TC로 스토리보드 열기'),
+                  ),
+                FilledButton.icon(
+                  onPressed: busy || !hasInput
+                      ? null
+                      : snapshot == null && widget.onGenerateProject == null
+                      ? () => perform('자료 확인 중…', collect)
+                      : snapshot?.documents.isEmpty == true
+                      ? null
+                      : () => generate(),
+                  icon: Icon(
+                    snapshot == null && widget.onGenerateProject == null
+                        ? Icons.folder_open
+                        : Icons.auto_awesome_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    widget.onGenerateProject == null && snapshot == null
+                        ? '자료 확인'
+                        : showOriginal
+                        ? 'AI로 스토리보드 작성'
+                        : '스토리보드 생성',
+                  ),
+                ),
+              ],
             ),
           ),
         ],
