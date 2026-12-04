@@ -661,8 +661,8 @@ class AndroidInspectorService {
     return png;
   }
 
-  /// Returns a transient target-app frame. Mosaic callers downsample it before
-  /// display. Only explicit full-resolution previews inspect editable fields.
+  /// Returns a transient target-app frame. Masked previews redraw only layout
+  /// regions. Only explicit full-resolution previews inspect editable fields.
   Future<Uint8List> previewPng(
     String serial,
     String package, {

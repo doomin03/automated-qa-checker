@@ -22,6 +22,7 @@ void main() {
       final scratch = await Directory.systemTemp.createTemp('qa-usb-');
       addTearDown(() => scratch.delete(recursive: true));
       const runEngine = bool.fromEnvironment('QA_RUN_CONNECTED_ENGINE');
+      const previewPackage = String.fromEnvironment('QA_LIVE_PREVIEW_PACKAGE');
       Future<bool> serverListening() async {
         try {
           final socket = await Socket.connect(
@@ -115,7 +116,9 @@ void main() {
           'id': 'device',
           'environment': 'local',
           'platform': 'android',
-          'launchTargets': {'app': 'org.example.qa'},
+          'launchTargets': {
+            'app': previewPackage.isEmpty ? 'org.example.qa' : previewPackage,
+          },
         },
         'flow': {
           'schemaVersion': 'qa.flow/v1',
@@ -154,6 +157,24 @@ void main() {
       await waitFor(() => online('선택됨').evaluate().isNotEmpty);
       final viewport = find.byKey(const Key('android-preview-viewport'));
       await waitFor(() => viewport.evaluate().isNotEmpty);
+      var maskedFrames = 0;
+      if (previewPackage.isNotEmpty) {
+        final liveFrame = find.byKey(const Key('android-preview-frame'));
+        ui.Image? previous;
+        await waitFor(() {
+          if (liveFrame.evaluate().isEmpty) return false;
+          final frame = tester.widget<RawImage>(liveFrame).image;
+          if (frame != null && !identical(frame, previous)) {
+            expect(find.text('실시간'), findsOneWidget);
+            expect(find.byTooltip('모자이크 해제'), findsOneWidget);
+            expect(frame.width, lessThanOrEqualTo(384));
+            expect(frame.height, lessThanOrEqualTo(384));
+            previous = frame;
+            maskedFrames++;
+          }
+          return maskedFrames >= 3;
+        }, seconds: 50);
+      }
       final frame = tester.getRect(viewport);
       final canvas = tester.getRect(find.byKey(boundary));
       await File('${folder.path}/preview-layout.json').writeAsString(
@@ -206,6 +227,7 @@ void main() {
         jsonEncode({
           'homeDeviceVisible': true,
           'editorSelectionPersisted': true,
+          'distinctMaskedFrames': maskedFrames,
           'runId': runId,
           'appiumAlreadyRunning': alreadyRunning,
           'ownedServerClosed': runEngine && !alreadyRunning,

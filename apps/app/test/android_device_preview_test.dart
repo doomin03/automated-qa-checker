@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:automated_qa_desktop/features/run_review/services/android_inspector_service.dart';
 import 'package:automated_qa_desktop/features/run_review/views/android_device_preview.dart';
+import 'package:automated_qa_desktop/features/run_review/views/masked_device_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -31,7 +32,7 @@ class _Frames extends AndroidInspectorService {
 
 void main() {
   testWidgets(
-    'preview draws only a reduced mosaic, masks again on run, and stops sampling on close',
+    'preview redraws the layout, masks again on run, and stops sampling on close',
     (tester) async {
       final fixture = await tester.runAsync(() async {
         final folder = await Directory.systemTemp.createTemp(
@@ -100,15 +101,15 @@ void main() {
       int frameHeight() => raw.evaluate().isEmpty
           ? 0
           : tester.widget<RawImage>(raw).image!.height;
-      await until(() => frameHeight() == 4);
-      expect(tester.widget<RawImage>(raw).image!.width, 2);
+      await until(() => frameHeight() == 96);
+      expect(tester.widget<RawImage>(raw).image!.width, 48);
       await tester.tap(find.byTooltip('모자이크 해제'));
       await until(() => frameHeight() == 32);
       expect(service.modes.last, false);
       running.value = true;
       await tester.pump();
       expect(raw, findsNothing);
-      await until(() => frameHeight() == 4);
+      await until(() => frameHeight() == 96);
       expect(service.modes.last, true);
       await tester.tap(find.byTooltip('미리보기 일시정지'));
       await tester.pump();
@@ -123,6 +124,54 @@ void main() {
       service.pending!.complete(bytes);
       await tester.pump(const Duration(seconds: 4));
       expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'masked controls move with the source and omit small glyphs and source colours',
+    (tester) async {
+      await tester.runAsync(() async {
+        Future<Uint8List> pixels(double y, int glyphOffset) async {
+          final recorder = ui.PictureRecorder();
+          final canvas = ui.Canvas(recorder);
+          canvas.drawColor(Colors.white, ui.BlendMode.src);
+          final paint = ui.Paint()..color = const Color(0xffed3028);
+          canvas.drawRect(Rect.fromLTWH(10, y, 42, 12), paint);
+          paint.color = Colors.black;
+          for (var i = 0; i < 5; i++) {
+            canvas.drawRect(
+              Rect.fromLTWH(16.0 + i * 5 + glyphOffset, y + 5, 1, 2),
+              paint,
+            );
+          }
+          final picture = recorder.endRecording();
+          final source = await picture.toImage(64, 100);
+          try {
+            final masked = await maskedDeviceFrame(source);
+            try {
+              final data = await masked.toByteData(
+                format: ui.ImageByteFormat.rawRgba,
+              );
+              return data!.buffer.asUint8List();
+            } finally {
+              masked.dispose();
+            }
+          } finally {
+            source.dispose();
+            picture.dispose();
+          }
+        }
+
+        final first = await pixels(15, 0);
+        final changedText = await pixels(15, 2);
+        final moved = await pixels(45, 0);
+        expect(first, orderedEquals(changedText));
+        int red(Uint8List image, int x, int y) =>
+            image[(y * 3 * 192 + x * 3) * 4];
+        expect(red(first, 25, 18), 228);
+        expect(red(first, 25, 48), 252);
+        expect(red(moved, 25, 18), 252);
+        expect(red(moved, 25, 48), 228);
+      });
     },
   );
 }

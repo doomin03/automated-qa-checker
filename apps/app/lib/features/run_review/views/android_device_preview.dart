@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../services/android_inspector_service.dart';
 import '../view_models/journey_recording_view_model.dart';
+import 'masked_device_frame.dart';
 
 class AndroidDevicePreview extends StatefulWidget {
   const AndroidDevicePreview({
@@ -130,14 +131,23 @@ class _AndroidDevicePreviewState extends State<AndroidDevicePreview>
         throw const FormatException('기기 화면의 크기를 확인할 수 없습니다.');
       }
       final longest = math.max(width, height);
-      final scale = math.min(1.0, (mosaic ? 4 : 960) / longest);
+      final scale = math.min(1.0, (mosaic ? 128 : 960) / longest);
       final codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: math.max(1, (width * scale).round()),
         targetHeight: math.max(1, (height * scale).round()),
       );
       try {
-        next = (await codec.getNextFrame()).image;
+        final sample = (await codec.getNextFrame()).image;
+        if (mosaic) {
+          try {
+            next = await maskedDeviceFrame(sample);
+          } finally {
+            sample.dispose();
+          }
+        } else {
+          next = sample;
+        }
       } finally {
         codec.dispose();
       }
