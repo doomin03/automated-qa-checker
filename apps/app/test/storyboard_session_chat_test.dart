@@ -1,9 +1,13 @@
+import 'package:automated_qa_desktop/features/interactive_terminal/view_models/project_agent_sessions.dart';
+import 'package:xterm2/xterm.dart';
+
+import 'fixtures/project_terminal_view_fixture.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
-import 'package:automated_qa_desktop/app/workbench/view_models/storyboard_agent_thread.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/storyboard_authoring.dart';
 import 'package:automated_qa_desktop/app/workbench/views/storyboard_workspace.dart';
 import 'package:automated_qa_desktop/core/authoring_profile.dart';
@@ -33,7 +37,7 @@ class _Conversation extends StoryAi {
 
 void main() {
   testWidgets(
-    'a saved session exposes chat before a board exists; narrow view retains its draft and response',
+    'a saved session on a narrow display reuses its project terminal before a board exists',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('checker-chat-surface-');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -71,18 +75,10 @@ void main() {
       await tester.runAsync(() async {
         final ws = desktop.workspace;
         await ws.initialize();
-        await ws.createProject('예시 프로젝트');
+        await ws.createProject('예시 프로젝트', parent: dir.path);
+        await isolateTerminalPrograms(ws.repository.directory, dir.path);
         final projectId = ws.project!.id;
         expect(await ws.chooseProjectAgent(projectId, 'claude'), isTrue);
-        final projectThread = StoryboardAgentThread(
-          StoryboardAuthoring(desktop),
-        );
-        expect(projectThread.title, '예시 프로젝트');
-        expect(projectThread.provider, 'claude');
-        await projectThread.ask('프로젝트에서 무엇을 준비할까요?', () => true);
-        expect(ai.calls.last.$1, 'claude');
-        expect(ai.calls.last.$2['projectName'], '예시 프로젝트');
-        expect(ai.calls.last.$2['qaSessionId'], isNull);
         expect(
           await ws.saveAuthoringSession(
             projectId,
@@ -110,30 +106,50 @@ void main() {
         expect(f, findsWidgets);
       }
 
-      final field = find.byKey(const ValueKey('story-agent-input'));
-      await until(find.byTooltip('요청 보내기'));
-      expect(tester.getTopLeft(field).dx, greaterThan(700));
-      expect(find.text('프로젝트에서 무엇을 준비할까요?'), findsNothing);
-      await tester.enterText(field, '입력 직후의 기대 결과는?');
-      tester.view.physicalSize = const Size(430, 720);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextField>(field).controller!.text,
-        '입력 직후의 기대 결과는?',
+      final entry = find.byKey(const Key('story-agent-terminal'));
+      await until(entry);
+      await tester.tap(entry);
+      await waitForTerminalWidget(
+        tester,
+        find.byKey(const Key('project-agent-pty')),
       );
-      await tester.tap(find.byKey(const ValueKey('session-agent-tab')));
-      await tester.pumpAndSettle();
-      expect(find.text('Codex · QA 에이전트'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('session-board-tab')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('요청 보내기'));
-      await until(find.text('기대 결과와 기준을 정리했습니다.'));
-      expect(ai.calls.last.$1, 'codex');
-      expect(ai.calls.last.$2['qaSessionId'], sessionId);
-      expect(ai.calls.last.$2['request'], '입력 직후의 기대 결과는?');
-      expect(find.text('Codex · QA 에이전트'), findsOneWidget);
+      final host = find.byKey(const Key('project-agent-pty'));
+      final pool = tester.element(host).read<ProjectAgentSessions>();
+      final pid = desktop.workspace.projectId!;
+      final root = desktop.workspace.repository.projectPath(pid)!;
+      final primary = pool.primaryForProject(pid, root);
+      expect(primary.tabId, isNotEmpty);
+      expect(
+        tester.widget<TerminalView>(host).terminal,
+        same(primary.terminal),
+      );
+      expect(find.byKey(const Key('story-agent-input')), findsNothing);
+      expect(find.byKey(const Key('project-agent-request')), findsNothing);
+      tester.view.physicalSize = const Size(430, 720);
+      await tester.pump();
+      final close = find.byTooltip('닫기').hitTestable();
+      await waitForTerminalWidget(tester, close);
+      await tester.tap(close);
+      await waitForTerminalWidget(tester, host, present: false);
+      await waitForTerminalWidget(tester, entry.hitTestable());
+      final secondary = pool.addTab(pid, root);
+      expect(pool.forProject(pid, root), same(secondary));
+      await tester.tap(entry);
+      await waitForTerminalWidget(
+        tester,
+        find.byKey(const Key('project-agent-pty')),
+      );
+      expect(pool.forProject(pid, root), same(primary));
+      expect(
+        tester.widget<TerminalView>(host).terminal,
+        same(primary.terminal),
+      );
+      expect(ai.calls, isEmpty);
       expect(engine.runs, 0);
       expect(tester.takeException(), isNull);
+      await tester.tap(close);
+      await waitForTerminalWidget(tester, host, present: false);
+      await finishTerminalOperation(tester, 'project terminal', pool.closeAll);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

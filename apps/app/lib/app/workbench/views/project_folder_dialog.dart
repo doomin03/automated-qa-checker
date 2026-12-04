@@ -14,7 +14,8 @@ import '../../../features/project_workspace/view_models/workspace_view_model.dar
 import '../../../features/project_workspace/models/workspace.dart';
 import 'workbench_style.dart';
 import 'project_terminal_qa_actions.dart';
-import 'storyboard_agent_panel.dart';
+import '../../../features/project_workspace/models/storyboard.dart';
+import 'terminal_authoring_review.dart';
 import '../view_models/storyboard_authoring.dart';
 
 Future<bool> connectProjectFolder(
@@ -51,17 +52,25 @@ Future<void> openProjectAgent(
   BuildContext context,
   WorkspaceViewModel ws,
 ) async {
-  if (ws.project == null) return;
-  await showStoryboardAgent(
-    context,
-    StoryboardAuthoring(context.read<DesktopWorkspaceViewModel>()),
-  );
+  await openProjectAgentTerminal(context, ws, primary: true);
 }
 
 Future<void> openProjectAgentTerminal(
   BuildContext context,
   WorkspaceViewModel ws, {
   bool setupFolder = true,
+  bool primary = false,
+  String? scopeLabel,
+  String? request,
+  String? nodeId,
+  StoryboardAuthoring? author,
+  QaDocument? document,
+  StoryState? row,
+  List<StorySource>? sources,
+  String? journeyName,
+  String? kind,
+  String? expectedTarget,
+  String? expectedPlatform,
 }) async {
   final project = ws.project;
   if (project == null) return;
@@ -91,21 +100,83 @@ Future<void> openProjectAgentTerminal(
   final sessions = context.read<ProjectAgentSessions>();
   final desktop = context.read<DesktopWorkspaceViewModel>();
   final blocks = context.read<XmlBlockWorkbenchViewModel>();
+  final qa = document ?? ws.qa;
+  final scope =
+      author ?? StoryboardAuthoring(desktop, sessionId: qa?.sessionId);
+  final session = scope.session;
+  if (scope.projectId != project.id) return;
+  final currentPath = qa == null
+      ? null
+      : ws.repository.sourcePath(project.id, qa);
+  String? sourceContext;
+  try {
+    if (sources != null && sources.isNotEmpty) {
+      sourceContext = await scope.prepareTerminalSources(sources);
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('작업 자료를 준비하지 못했습니다. $error')));
+    }
+    return;
+  }
+  if (!context.mounted || ws.projectId != project.id) return;
+  if (primary) sessions.openPrimary(project.id, root);
+  final task = [
+    '프로젝트: ${project.name}',
+    if (session != null) 'QA 세션: ${session.number} (${session.id})',
+    if (qa != null) 'QA: ${qa.name}',
+    if (currentPath != null) '저장된 원본: $currentPath',
+    if (nodeId != null) '선택 블록: $nodeId',
+    if (row != null) '선택 화면: ${row.screen} / ${row.state}',
+    if (sourceContext != null) '사용자가 선택한 근거: $sourceContext',
+    if (request != null && request.trim().isNotEmpty) request.trim(),
+    '검토할 후보 파일은 drafts/ 아래에 새 이름으로 작성하세요. 현재 원본을 직접 수정하지 마세요.',
+  ].join('\n');
   await showProjectTerminalTabs(
     context,
     sessions: sessions,
     projectId: project.id,
     projectRoot: root,
     title: '${project.name} · 프로젝트 에이전트',
-    initialProvider: ws.project?.agentProvider,
+    initialProvider:
+        session?.profile.provider ??
+        ws.project?.agentProvider ??
+        (primary ? desktop.ai.settings.provider : null),
+    initialModel: session?.profile.model,
     chooseProvider: (provider) => ws.chooseProjectAgent(project.id, provider),
-    actions: (session) => ProjectTerminalQaActions(
-      projectId: project.id,
-      desktop: desktop,
-      blocks: blocks,
-      session: session,
-      importDraft: (panel, notify) =>
-          importProjectAgentDraft(panel, desktop, feedback: notify),
+    actions: (terminal) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TerminalAuthoringReview(
+          desktop: desktop,
+          blocks: blocks,
+          author: scope,
+          scope: scopeLabel ?? qa?.name ?? project.name,
+          request: task,
+          document: qa,
+          sources: sources,
+        ),
+        ProjectTerminalQaActions(
+          projectId: project.id,
+          desktop: desktop,
+          blocks: blocks,
+          session: terminal,
+          importDraft: (panel, notify) =>
+              scope.sessionId != null || row != null || journeyName != null
+              ? importLinkedTerminalQa(
+                  panel,
+                  scope,
+                  row: row,
+                  journeyName: journeyName,
+                  kind: kind,
+                  expectedTarget: expectedTarget,
+                  expectedPlatform: expectedPlatform,
+                  feedback: notify,
+                )
+              : importProjectAgentDraft(panel, desktop, feedback: notify),
+        ),
+      ],
     ),
   );
 }

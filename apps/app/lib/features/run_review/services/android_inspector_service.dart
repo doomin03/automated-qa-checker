@@ -14,6 +14,18 @@ import 'android_recording_segment.dart';
 
 typedef AndroidDevice = ({String serial, String state, String model});
 
+/// Cancels the short-lived ADB client when its inventory view is closed.
+class AndroidDeviceScan {
+  bool _cancelled = false;
+  void Function()? _stop;
+
+  void cancel() {
+    _cancelled = true;
+    _stop?.call();
+    _stop = null;
+  }
+}
+
 class AndroidHierarchyInterrupted extends FormatException {
   const AndroidHierarchyInterrupted()
     : super('Android에서 화면 요소 조회가 중단되었습니다. 현재 화면과 동시에 실행 중인 검사 상태를 확인하세요.');
@@ -139,6 +151,7 @@ class AndroidInspectorService {
     List<String> args, {
     required int limit,
     Duration? timeout,
+    AndroidDeviceScan? scan,
   }) async {
     final process = await Process.start(executable, args, runInShell: false);
     Future<Uint8List> collect(Stream<List<int>> stream, int max) async {
@@ -165,6 +178,13 @@ class AndroidInspectorService {
         process.kill();
       },
     );
+    if (scan != null) {
+      scan._stop = () {
+        timer.cancel();
+        process.kill();
+      };
+      if (scan._cancelled) scan.cancel();
+    }
     try {
       final (out, err, status) = await (
         collect(process.stdout, limit),
@@ -196,6 +216,7 @@ class AndroidInspectorService {
       return out;
     } finally {
       timer.cancel();
+      scan?._stop = null;
     }
   }
 
@@ -216,9 +237,13 @@ class AndroidInspectorService {
     return result;
   }
 
-  Future<List<AndroidDevice>> devices() async => parseDevices(
-    utf8.decode(await command(['devices', '-l']), allowMalformed: true),
-  );
+  Future<List<AndroidDevice>> devices({AndroidDeviceScan? scan}) async {
+    const args = ['devices', '-l'];
+    final bytes = scan == null
+        ? await command(args)
+        : await _runTool(_adb(), args, limit: 1024 * 1024, scan: scan);
+    return parseDevices(utf8.decode(bytes, allowMalformed: true));
+  }
 
   Future<String?> chooseApk() async {
     final file = await openFile(
@@ -634,7 +659,7 @@ class AndroidInspectorService {
     return png;
   }
 
-  Future<_AndroidActivity> _resumed(String serial) async {
+  Future<void> ensureUnlocked(String serial) async {
     final policy = utf8.decode(
       await command(['-s', serial, 'shell', 'dumpsys', 'window', 'policy']),
       allowMalformed: true,
@@ -645,6 +670,10 @@ class AndroidInspectorService {
     ).hasMatch(policy)) {
       throw const FormatException('기기가 잠겨 있습니다. 휴대전화에서 잠금을 풀고 검사할 앱을 여세요.');
     }
+  }
+
+  Future<_AndroidActivity> _resumed(String serial) async {
+    await ensureUnlocked(serial);
     return _foregroundActivity(
       utf8.decode(
         await command([

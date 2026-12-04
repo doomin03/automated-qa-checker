@@ -70,7 +70,7 @@ class JourneyRecordingViewModel extends ChangeNotifier {
     required Map<String, dynamic> plan,
   }) async {
     final package = _package(plan['blueprint']);
-    final serial = await _configuredSerial(config);
+    final serial = await configuredSerial(config);
     return (
       projectRoot: projectRoot,
       projectId: projectId,
@@ -105,7 +105,7 @@ class JourneyRecordingViewModel extends ChangeNotifier {
     return packages.single;
   }
 
-  static Future<String> _configuredSerial(String config) async {
+  static Future<String> configuredSerial(String config) async {
     final f = File(config);
     if (config.isEmpty ||
         !f.isAbsolute ||

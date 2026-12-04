@@ -28,7 +28,7 @@ class _XmlBlockStudioState extends State<XmlBlockStudio> {
   final Map<String, Offset> dragPositions = {};
   String? dragging, wire, fittedIdentity;
   Offset? pointer;
-  bool inspector = true;
+  bool inspector = false, libraryOpen = false;
   String tab = '속성';
   double get nodeHeight =>
       125 + (MediaQuery.textScalerOf(context).scale(13) - 13) * 6;
@@ -202,34 +202,41 @@ class _XmlBlockStudioState extends State<XmlBlockStudio> {
             color: const Color(0xff323232),
             child: Row(
               children: [
-                TextButton(
-                  onPressed: () => showLibrary(vm),
-                  child: const Text('라이브러리'),
-                ),
-                TextButton(
-                  onPressed: () => fit(positions),
-                  child: const Text('전체 보기'),
-                ),
-                IconButton(
-                  tooltip: '축소',
-                  icon: const Icon(Icons.remove, size: 16),
-                  onPressed: () {
-                    transform.value = transform.value.clone()
-                      ..scaleByDouble(.85, .85, 1, 1);
-                  },
-                ),
-                IconButton(
-                  tooltip: '확대',
-                  icon: const Icon(Icons.add, size: 16),
-                  onPressed: () {
-                    transform.value = transform.value.clone()
-                      ..scaleByDouble(1.18, 1.18, 1, 1);
-                  },
-                ),
-                const Spacer(),
-                Text(
-                  '${vm.instances.length}개 파일 블록',
-                  style: const TextStyle(fontSize: 12),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => bounds.maxWidth >= 1100
+                              ? setState(() => libraryOpen = !libraryOpen)
+                              : showLibrary(vm),
+                          child: const Text('라이브러리'),
+                        ),
+                        TextButton(
+                          onPressed: () => fit(positions),
+                          child: const Text('전체 보기'),
+                        ),
+                        IconButton(
+                          tooltip: '축소',
+                          icon: const Icon(Icons.remove, size: 16),
+                          onPressed: () {
+                            transform.value = transform.value.clone()
+                              ..scaleByDouble(.85, .85, 1, 1);
+                          },
+                        ),
+                        IconButton(
+                          tooltip: '확대',
+                          icon: const Icon(Icons.add, size: 16),
+                          onPressed: () {
+                            transform.value = transform.value.clone()
+                              ..scaleByDouble(1.18, 1.18, 1, 1);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 TextButton(
                   key: const Key('studio-properties'),
@@ -255,8 +262,8 @@ class _XmlBlockStudioState extends State<XmlBlockStudio> {
             child: LayoutBuilder(
               builder: (context, c) => Row(
                 children: [
-                  tools(vm, locked, positions),
-                  if (c.maxWidth >= 1100)
+                  tools(vm, locked),
+                  if (libraryOpen && c.maxWidth >= 1100)
                     SizedBox(
                       key: const Key('studio-library'),
                       width: 190,
@@ -281,11 +288,7 @@ class _XmlBlockStudioState extends State<XmlBlockStudio> {
     );
   }
 
-  Widget tools(
-    XmlBlockWorkbenchViewModel vm,
-    bool locked,
-    Map<String, Offset> positions,
-  ) => Container(
+  Widget tools(XmlBlockWorkbenchViewModel vm, bool locked) => Container(
     width: 36,
     color: const Color(0xff292929),
     child: SingleChildScrollView(
@@ -296,22 +299,20 @@ class _XmlBlockStudioState extends State<XmlBlockStudio> {
             onPressed: () => focus.requestFocus(),
             icon: const Icon(Icons.near_me_outlined, size: 18),
           ),
-          IconButton(
-            tooltip: 'XML 가져오기',
-            onPressed: locked ? null : widget.importXml,
-            icon: const Icon(Icons.note_add_outlined, size: 18),
-          ),
-          IconButton(
-            tooltip: '블록 삭제',
-            onPressed: locked || vm.selected == null ? null : vm.removeSelected,
-            icon: const Icon(Icons.delete_outline, size: 18),
-          ),
-          const Divider(),
-          IconButton(
-            tooltip: '전체 보기',
-            onPressed: () => fit(positions),
-            icon: const Icon(Icons.fit_screen, size: 18),
-          ),
+          if (vm.instances.isNotEmpty)
+            IconButton(
+              tooltip: 'XML 가져오기',
+              onPressed: locked ? null : widget.importXml,
+              icon: const Icon(Icons.note_add_outlined, size: 18),
+            ),
+          if (vm.selected != null)
+            IconButton(
+              tooltip: '블록 삭제',
+              onPressed: locked || vm.selected == null
+                  ? null
+                  : vm.removeSelected,
+              icon: const Icon(Icons.delete_outline, size: 18),
+            ),
         ],
       ),
     ),
@@ -442,14 +443,6 @@ class _XmlBlockStudioState extends State<XmlBlockStudio> {
                         const Text(
                           'XML 파일을 블록으로 배치',
                           style: TextStyle(fontSize: 14),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          '파일을 추가하고 실행 순서대로 연결하세요.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Color(0xffbcbcbc),
-                          ),
                         ),
                         const SizedBox(height: 20),
                         OutlinedButton(

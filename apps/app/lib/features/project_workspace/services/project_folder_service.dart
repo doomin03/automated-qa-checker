@@ -66,6 +66,27 @@ class ProjectFolderService {
     return names..sort();
   }
 
+  Future<String> writeAuthoringContext(
+    String id,
+    Map<String, dynamic> context,
+  ) async {
+    final text = jsonEncode(context);
+    final size = utf8.encode(text).length;
+    if (size > 4 * 1024 * 1024) {
+      throw const FormatException('선택한 작성 자료가 4 MiB를 초과합니다.');
+    }
+    final root = (await _draftFolder(id)).parent;
+    final runtime = Directory('${root.path}/runtime');
+    await _directory(runtime, create: true);
+    final name = 'authoring-context-${_hash(text)}.json';
+    final file = File('${runtime.path}/$name');
+    await _seed(file, text);
+    if (await _read(file, size) != text) {
+      throw const FormatException('작성 자료 사본이 변경되었습니다.');
+    }
+    return 'runtime/$name';
+  }
+
   static final _draftExtension = RegExp(r'\.(xml|json)$', caseSensitive: false);
   static bool _validDraftPart(String part) =>
       part.isNotEmpty &&
@@ -360,17 +381,42 @@ class ProjectFolderService {
     };
   }
 
+  String _androidConfig(String serial, {required bool coldStart}) =>
+      jsonEncode({
+        'endpoint': 'http://127.0.0.1:4723',
+        if (coldStart) 'requestTimeoutMs': 120000,
+        'capabilities': {
+          'platformName': 'Android',
+          'appium:automationName': 'UiAutomator2',
+          'appium:udid': serial,
+          'appium:deviceName': serial,
+          'appium:noReset': true,
+          if (coldStart) 'appium:uiautomator2ServerInstallTimeout': 120000,
+          if (coldStart) 'appium:adbExecTimeout': 120000,
+        },
+      });
+
+  Future<String> refreshAndroidConfig(String path) async {
+    final file = File(path);
+    final dir = Directory('${workspace.path}/android-devices');
+    if (file.parent.absolute.path != dir.absolute.path ||
+        !await file.exists()) {
+      return path;
+    }
+    final data = await _read(file, 16384);
+    final value = jsonDecode(data);
+    final caps = value is Map ? value['capabilities'] : null;
+    final serial = caps is Map ? caps['appium:udid'] : null;
+    if (serial is! String ||
+        data != _androidConfig(serial, coldStart: false) ||
+        file.uri.pathSegments.last != '${_hash(data)}.json') {
+      return path;
+    }
+    return saveAndroidConfig(serial);
+  }
+
   Future<String> saveAndroidConfig(String serial) async {
-    final data = jsonEncode({
-      'endpoint': 'http://127.0.0.1:4723',
-      'capabilities': {
-        'platformName': 'Android',
-        'appium:automationName': 'UiAutomator2',
-        'appium:udid': serial,
-        'appium:deviceName': serial,
-        'appium:noReset': true,
-      },
-    });
+    final data = _androidConfig(serial, coldStart: true);
     final dir = Directory('${workspace.path}/android-devices');
     await _directory(dir, create: true);
     final file = File('${dir.path}/${_hash(data)}.json');

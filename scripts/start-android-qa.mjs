@@ -19,6 +19,7 @@ const childEnv = { ...env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk, JAVA_HOME: 
 const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
 childEnv[pathKey] = [path.join(sdk, 'platform-tools'), path.join(java, 'bin'), path.dirname(process.execPath), env[pathKey]].join(path.delimiter);
 const checkOnly = process.argv.slice(2).includes('--check');
+const serveOnly = process.argv[2] === '--serve-stdio';
 let server;
 
 async function ready() {
@@ -37,10 +38,7 @@ async function ready() {
   return true;
 }
 
-async function run() {
-  ownWindowsProcessTree();
-  if (!sdk) throw new Error('Android SDK Platform-Tools를 설치하고 ANDROID_HOME에 SDK 폴더를 지정하세요.');
-  if (!java) throw new Error('Android Studio의 JBR 또는 JDK가 필요합니다. JAVA_HOME을 확인하세요.');
+function verifiedDesktopNode() {
   if (!existsSync(desktop)) throw new Error('Windows 배포 앱을 찾지 못했습니다. ' + desktop);
   const assets = path.join(path.dirname(desktop), 'data/flutter_assets/assets');
   const receipt = JSON.parse(readFileSync(path.join(assets, 'desktop-installation.json'), 'utf8'));
@@ -58,13 +56,27 @@ async function run() {
     throw new Error('제품 엔진 버전을 확인할 수 없습니다. 설치 기록을 확인하세요.');
   }
   console.log('QA Engine ' + pin.engineVersion);
+  return node;
+}
+
+async function run() {
+  ownWindowsProcessTree();
+  if (serveOnly) {
+    // A crashed or closed Checker also closes this pipe and its Windows Job.
+    process.stdin.on('end', () => process.exit(0));
+    process.stdin.on('error', () => process.exit(1));
+    process.stdin.resume();
+  }
+  const node = serveOnly ? process.execPath : verifiedDesktopNode();
   if (!await ready()) {
+    if (!sdk) throw new Error('Android SDK Platform-Tools를 설치하고 ANDROID_HOME에 SDK 폴더를 지정하세요.');
+    if (!java) throw new Error('Android Studio의 JBR 또는 JDK가 필요합니다. JAVA_HOME을 확인하세요.');
     const tools = portable ? await prepareAndroidTools(path.join(root, 'tools'), env.LOCALAPPDATA) : path.join(root, '.local', 'android-tools');
     const appium = path.join(tools, 'node_modules/appium/index.js');
     if (!existsSync(appium)) throw new Error('Appium 설치를 확인하세요. ' + appium);
     childEnv.APPIUM_HOME = tools;
     server = spawn(node, [appium, '--address', '127.0.0.1', '--port', '4723'], {
-      cwd: tools, env: childEnv, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
+      cwd: tools, env: childEnv, stdio: serveOnly ? 'ignore' : ['ignore', 'inherit', 'inherit'], windowsHide: true,
     });
     let failed;
     server.on('error', error => { failed = error; });
@@ -76,6 +88,13 @@ async function run() {
       if (await ready()) { started = true; break; }
     }
     if (!started) throw new Error('30초 안에 Appium이 준비되지 않았습니다.');
+  }
+  if (serveOnly) {
+    console.log('CHECKER_APPIUM_READY');
+    // Keep the owned server in this job until stdin closes.
+    if (server) await once(server, 'exit');
+    process.stdin.pause();
+    return;
   }
   console.log('Appium 4.0.2 준비 완료 · http://127.0.0.1:4723');
   if (checkOnly) return;
@@ -94,4 +113,5 @@ try {
   process.exitCode = 1;
 } finally {
   stopServer();
+  if (serveOnly) process.stdin.destroy();
 }

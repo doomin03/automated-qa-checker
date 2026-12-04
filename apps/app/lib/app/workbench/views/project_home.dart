@@ -15,12 +15,14 @@ import 'receive_qa_dialog.dart';
 import '../../../features/run_review/services/android_inspector_service.dart';
 import '../../../features/run_review/view_models/android_inspector_view_model.dart';
 import '../../../features/run_review/views/android_inspector_dialog.dart';
+import '../../../features/run_review/views/connected_android_devices.dart';
 import '../../../features/run_review/views/journey_media_dialog.dart';
 
 Future<bool> showProjectAndroidInspector(
   BuildContext context,
-  DesktopWorkspaceViewModel desktop,
-) async {
+  DesktopWorkspaceViewModel desktop, {
+  String? deviceSerial,
+}) async {
   final ws = desktop.workspace;
   final id = ws.projectId;
   if (id == null) return false;
@@ -32,6 +34,7 @@ Future<bool> showProjectAndroidInspector(
   final service = context.read<AndroidInspectorService>();
   final blocks = context.read<XmlBlockWorkbenchViewModel?>();
   final inspector = AndroidInspectorViewModel(service, ws.repository, id);
+  inspector.chooseDevice(deviceSerial);
   final recording = desktop.journeys;
   bool hasManual() =>
       recording?.occupied == true &&
@@ -115,101 +118,71 @@ class ProjectHome extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(13) > 16;
         return Column(
           children: [
-            ColoredBox(
+            Material(
               color: Theme.of(context).colorScheme.surface,
-              child: SizedBox(
-                height: workbenchLineHeight(context, 44),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.dashboard_outlined,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.primary,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      key: const Key('home-sections'),
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        children: [
+                          for (final item in [
+                            ('projects', '내 프로젝트'),
+                            ('available', '서버에서 받기'),
+                            ('received', '가져온 QA'),
+                          ])
+                            Semantics(
+                              selected: home.section == item.$1,
+                              child: TextButton(
+                                onPressed: locked
+                                    ? null
+                                    : () => home.navigate(item.$1),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: home.section == item.$1
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                  backgroundColor: home.section == item.$1
+                                      ? Theme.of(context)
+                                            .colorScheme
+                                            .surfaceContainer
+                                      : null,
+                                ),
+                                child: Text(item.$2),
+                              ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        '작업 공간',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (ws.project != null && home.section == 'projects') ...[
-                        const Text('  /  '),
-                        Flexible(
-                          child: Text(
-                            ws.project!.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                      const Spacer(),
-                      if (!compact) ...[
-                        Icon(
-                          home.shared.connected
-                              ? Icons.cloud_done_outlined
-                              : Icons.cloud_off_outlined,
-                          size: 16,
-                          color: home.shared.connected
-                              ? Theme.of(context).colorScheme.primary
-                              : Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          home.shared.connected
-                              ? (home.localMode ? '로컬 테스트 서버' : '서버 연결됨')
-                              : '서버 연결 안 됨',
-                          style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: 10),
-                      TextButton(
-                        key: const Key('home-connect'),
-                        onPressed: locked
-                            ? null
-                            : () => _connection(context, home),
-                        child: const Text('서버 연결'),
-                      ),
-                      if (home.shared.connected)
-                        TextButton(
-                          onPressed: home.disconnect,
-                          child: const Text('연결 해제'),
-                        ),
-                    ],
+                    ),
                   ),
-                ),
+                  IconButton(
+                    key: const Key('home-connect'),
+                    tooltip: home.shared.connected
+                        ? (home.localMode ? '로컬 테스트 서버 연결 설정' : '서버 연결 설정')
+                        : '서버 연결',
+                    icon: Icon(
+                      home.shared.connected
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_outlined,
+                      size: 19,
+                    ),
+                    onPressed: locked ? null : () => _connection(context, home),
+                  ),
+                  if (home.shared.connected)
+                    IconButton(
+                      tooltip: '연결 해제',
+                      onPressed: locked ? null : home.disconnect,
+                      icon: const Icon(Icons.link_off, size: 18),
+                    ),
+                  const SizedBox(width: 6),
+                ],
               ),
             ),
             const Divider(height: 1),
-            if (compact)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: DropdownButton<String>(
-                  key: const Key('home-sections'),
-                  value: home.section,
-                  isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(value: 'projects', child: Text('내 프로젝트')),
-                    DropdownMenuItem(
-                      value: 'available',
-                      child: Text('서버에서 받기'),
-                    ),
-                    DropdownMenuItem(value: 'received', child: Text('가져온 QA')),
-                  ],
-                  onChanged: locked
-                      ? null
-                      : (v) {
-                          if (v != null) home.navigate(v);
-                        },
-                ),
-              ),
             if (home.busy) const LinearProgressIndicator(minHeight: 2),
             if (ws.error != null)
               Text(
@@ -228,52 +201,6 @@ class ProjectHome extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!compact)
-                    SizedBox(
-                      width: 206,
-                      child: Material(
-                        color: Theme.of(context).colorScheme.surface,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 16,
-                          ),
-                          child: ListView(
-                            children: [
-                              for (final item in [
-                                ('projects', '내 프로젝트'),
-                                ('available', '서버에서 받기'),
-                                ('received', '가져온 QA'),
-                              ])
-                                ListTile(
-                                  dense: true,
-                                  selected: home.section == item.$1,
-                                  shape: const RoundedRectangleBorder(
-                                    borderRadius: WorkbenchStyle.radius,
-                                  ),
-                                  selectedTileColor: Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer,
-                                  selectedColor: Theme.of(context)
-                                      .colorScheme
-                                      .primary,
-                                  leading: Icon(switch (item.$1) {
-                                    'projects' => Icons.folder_outlined,
-                                    'available' =>
-                                      Icons.cloud_download_outlined,
-                                    _ => Icons.move_to_inbox_outlined,
-                                  }, size: 19),
-                                  title: Text(item.$2),
-                                  onTap: locked
-                                      ? null
-                                      : () => home.navigate(item.$1),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (!compact) const VerticalDivider(width: 1),
                   Expanded(
                     child: Padding(
                       padding: EdgeInsets.symmetric(
@@ -283,171 +210,16 @@ class ProjectHome extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Builder(
-                            builder: (context) {
-                              final actions = Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 8,
-                                children: [
-                                  Text(
-                                    {
-                                      'projects': ws.project == null
-                                          ? '프로젝트'
-                                          : ws.project!.name,
-                                      'available': '받을 수 있는 QA',
-                                      'received': '가져온 QA',
-                                    }[home.section]!,
-                                    style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  if (home.section == 'projects') ...[
-                                    if (ws.projectId != null &&
-                                        home.desktop.journeys != null)
-                                      IconButton(
-                                        onPressed: locked
-                                            ? null
-                                            : () => showJourneyMedia(
-                                                context,
-                                                projectId: ws.projectId!,
-                                              ),
-                                        tooltip: '프로젝트 여정 영상·사진',
-                                        icon: const Icon(
-                                          Icons.video_library_outlined,
-                                        ),
-                                      ),
-                                    if (ws.project != null)
-                                      OutlinedButton.icon(
-                                        onPressed: locked
-                                            ? null
-                                            : () =>
-                                                  openProjectAgent(context, ws),
-                                        icon: const Icon(
-                                          Icons.forum_outlined,
-                                          size: 17,
-                                        ),
-                                        label: const Text('프로젝트 에이전트'),
-                                      ),
-                                    if (ws.project != null && onWebQa != null)
-                                      OutlinedButton.icon(
-                                        onPressed: locked ? null : onWebQa,
-                                        icon: const Icon(
-                                          Icons.language,
-                                          size: 17,
-                                        ),
-                                        label: const Text('웹 QA'),
-                                      ),
-                                    if (ws.project != null)
-                                      OutlinedButton.icon(
-                                        onPressed: locked
-                                            ? null
-                                            : () =>
-                                                  showProjectAndroidInspector(
-                                                    context,
-                                                    desktop,
-                                                  ).then((created) {
-                                                    if (created) onReceived();
-                                                  }),
-                                        icon: const Icon(
-                                          Icons.phone_android,
-                                          size: 17,
-                                        ),
-                                        label: const Text('Android 앱 검사'),
-                                      ),
-                                    if (ws.project != null)
-                                      TextButton(
-                                        onPressed: locked
-                                            ? null
-                                            : () => showProjectFiles(
-                                                context,
-                                                ws,
-                                                ws.project!.documents
-                                                        .where(
-                                                          (q) =>
-                                                              q.id ==
-                                                              home.selectedLocalQa,
-                                                        )
-                                                        .firstOrNull ??
-                                                    ws.qa,
-                                              ),
-                                        child: Text(
-                                          ws.repository.projectPath(
-                                                    ws.projectId!,
-                                                  ) ==
-                                                  null
-                                              ? '기존 내부 저장 · 폴더 연결'
-                                              : '프로젝트 파일',
-                                        ),
-                                      ),
-                                    if (ws.project != null)
-                                      OutlinedButton(
-                                        onPressed: locked
-                                            ? null
-                                            : () => onCreate(false),
-                                        child: const Text('빈 QA 직접 작성'),
-                                      ),
-                                    if (ws.project?.storyboard != null)
-                                      OutlinedButton(
-                                        onPressed: locked ? null : onStoryboard,
-                                        child: const Text('스토리보드'),
-                                      ),
-                                    if (ws.project != null)
-                                      TextButton(
-                                        onPressed: locked
-                                            ? null
-                                            : () => onOpen(null, null),
-                                        child: const Text('모든 프로젝트'),
-                                      ),
-                                    FilledButton.icon(
-                                      icon: const Icon(Icons.add, size: 16),
-                                      onPressed: locked
-                                          ? null
-                                          : ws.project == null
-                                          ? () => onCreate(true)
-                                          : (onNewSession ?? onStoryboard),
-                                      label: Text(
-                                        ws.project == null ? '새 프로젝트' : '새 QA',
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              );
-                              if (compact && bounds.maxHeight < 550) {
-                                return SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: actions,
-                                );
-                              }
-                              return actions;
-                            },
+                          _header(
+                            context,
+                            home,
+                            locked,
+                            iconsOnly:
+                                bounds.maxWidth <
+                                620 *
+                                    MediaQuery.textScalerOf(context).scale(13) /
+                                    13,
                           ),
-                          if (home.section == 'projects') ...[
-                            const SizedBox(height: 6),
-                            Builder(
-                              builder: (context) {
-                                final project = ws.project;
-                                final caption = project == null
-                                    ? '이 컴퓨터의 프로젝트 ${ws.workspace.projects.length}개'
-                                    : (ws.repository.projectPath(project.id) ??
-                                          '기존 내부 저장 · 폴더를 연결하면 QA 버전과 작성 지침을 확인할 수 있습니다.');
-                                return Tooltip(
-                                  message: caption,
-                                  child: Text(
-                                    caption,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
                           const SizedBox(height: 12),
                           TextFormField(
                             key: ValueKey(
@@ -479,29 +251,173 @@ class ProjectHome extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-              child: Row(
-                children: [
-                  Expanded(
+            if (home.section == 'projects') ...[
+              const Divider(height: 1),
+              ConnectedAndroidDevices(
+                onDevice: ws.projectId == null || locked
+                    ? null
+                    : (device) async {
+                        final created = await showProjectAndroidInspector(
+                          context,
+                          desktop,
+                          deviceSerial: device.serial,
+                        );
+                        if (created && context.mounted) onReceived();
+                      },
+              ),
+            ],
+            if (home.message.isNotEmpty) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 5,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Semantics(
+                    liveRegion: true,
                     child: Text(
-                      home.message.isEmpty
-                          ? '프로젝트에서 QA를 열거나 서버에서 게시된 QA를 가져오세요.'
-                          : home.message,
-                      maxLines: 1,
+                      home.message,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
+                      style: Theme.of(context).textTheme.labelMedium,
                     ),
                   ),
-                  if (home.shared.connected)
-                    const Text('수신 시 실행하지 않음', style: TextStyle(fontSize: 12)),
-                ],
+                ),
               ),
-            ),
+            ],
           ],
         );
       },
+    );
+  }
+
+  Widget _header(
+    BuildContext context,
+    ProjectHomeViewModel home,
+    bool locked, {
+    required bool iconsOnly,
+  }) {
+    final desktop = home.desktop, ws = desktop.workspace, project = ws.project;
+    final local = home.section == 'projects';
+    final title = local
+        ? (project?.name ?? '프로젝트')
+        : home.section == 'available'
+        ? '받을 수 있는 QA'
+        : '가져온 QA';
+    Widget action(String label, IconData icon, VoidCallback? onPress) =>
+        iconsOnly
+        ? IconButton(
+            key: ValueKey('home-action-$label'),
+            tooltip: label,
+            icon: Icon(icon, size: 19),
+            onPressed: locked ? null : onPress,
+          )
+        : TextButton.icon(
+            key: ValueKey('home-action-$label'),
+            icon: Icon(icon, size: 17),
+            label: Text(label),
+            onPressed: locked ? null : onPress,
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Tooltip(
+                message: !local || project == null
+                    ? title
+                    : ws.repository.projectPath(project.id) ?? title,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            if (local) ...[
+              FilledButton.icon(
+                icon: const Icon(Icons.add, size: 16),
+                label: Text(project == null ? '새 프로젝트' : '새 QA'),
+                onPressed: locked
+                    ? null
+                    : project == null
+                    ? () => onCreate(true)
+                    : onNewSession ?? onStoryboard,
+              ),
+              if (project != null)
+                PopupMenuButton<String>(
+                  tooltip: '프로젝트 작업',
+                  enabled: !locked,
+                  icon: const Icon(Icons.more_horiz),
+                  onSelected: (value) {
+                    if (value == 'blank') onCreate(false);
+                    if (value == 'boards') onStoryboard();
+                    if (value == 'projects') onOpen(null, null);
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'blank',
+                      child: Text('빈 QA 직접 작성'),
+                    ),
+                    if (project.storyboard != null)
+                      const PopupMenuItem(
+                        value: 'boards',
+                        child: Text('스토리보드'),
+                      ),
+                    const PopupMenuItem(
+                      value: 'projects',
+                      child: Text('모든 프로젝트'),
+                    ),
+                  ],
+                ),
+            ],
+          ],
+        ),
+        if (local && project != null)
+          Wrap(
+            spacing: 4,
+            children: [
+              action(
+                ws.repository.projectPath(project.id) == null
+                    ? '프로젝트 폴더 연결'
+                    : '프로젝트 파일',
+                Icons.folder_open_outlined,
+                () => showProjectFiles(
+                  context,
+                  ws,
+                  project.documents
+                          .where((q) => q.id == home.selectedLocalQa)
+                          .firstOrNull ??
+                      ws.qa,
+                ),
+              ),
+              action(
+                '프로젝트 에이전트',
+                Icons.terminal,
+                () => openProjectAgent(context, ws),
+              ),
+              if (desktop.journeys != null)
+                action(
+                  '영상·사진',
+                  Icons.perm_media_outlined,
+                  () => showJourneyMedia(context, projectId: project.id),
+                ),
+              if (onWebQa != null) action('웹 QA', Icons.language, onWebQa),
+              action('Android 앱 검사', Icons.phone_android, () async {
+                final created = await showProjectAndroidInspector(
+                  context,
+                  desktop,
+                );
+                if (created && context.mounted) onReceived();
+              }),
+            ],
+          ),
+      ],
     );
   }
 
@@ -661,10 +577,16 @@ class ProjectHome extends StatelessWidget {
         size: 21,
       ),
       title: Text(q.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '${r == null ? '로컬 작성' : r.label}  ·  ${_outcome(q.lastRun?.outcome)}\n${_date(q.updatedAt)}',
-      ),
-      isThreeLine: true,
+      subtitle: r != null || q.lastRun != null
+          ? Text(
+              [
+                if (r != null) r.label,
+                if (q.lastRun != null) _outcome(q.lastRun!.outcome),
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          : null,
       trailing: TextButton(
         onPressed: disabled ? null : () => onOpen(p.id, q.id),
         child: const Text('열기'),
@@ -689,8 +611,6 @@ class ProjectHome extends StatelessWidget {
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 16),
-          Text('프로젝트  ${p.name}'),
-          const SizedBox(height: 8),
           Text('최근 수정  ${_date(q.updatedAt)}'),
           const SizedBox(height: 8),
           Text('최근 실행  ${_outcome(q.lastRun?.outcome)}'),
@@ -710,8 +630,8 @@ class ProjectHome extends StatelessWidget {
                 ),
               ),
             ),
-          const Divider(height: 30),
           if (r != null) ...[
+            const Divider(height: 24),
             const Text('받은 원본', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             Text(r.label),
@@ -728,8 +648,7 @@ class ProjectHome extends StatelessWidget {
                 ),
               ],
             ),
-          ] else
-            const Text('이 컴퓨터에서 작성한 QA'),
+          ],
           const SizedBox(height: 16),
           FilledButton(
             onPressed: disabled ? null : () => onOpen(p.id, q.id),

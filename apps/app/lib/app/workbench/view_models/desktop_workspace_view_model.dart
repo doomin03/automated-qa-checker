@@ -14,6 +14,7 @@ import '../../../features/interactive_terminal/services/terminal_profile_service
 import '../../../features/interactive_terminal/repositories/terminal_preferences_repository.dart';
 import '../../../features/scenario_editor/repositories/blueprint_catalog.dart';
 import '../../../features/run_review/services/jira_handoff_service.dart';
+import '../../../features/run_review/models/engine_execution.dart';
 import '../../../features/run_review/view_models/journey_recording_view_model.dart';
 import 'workbench_view_model.dart';
 
@@ -299,9 +300,15 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
     String name,
     String source, {
     String? appiumConfig,
+    String? sessionId,
   }) async {
     if (busy || workspace.projectId == null) return false;
-    if (await workspace.createQa(name, source, appiumConfig: appiumConfig)) {
+    if (await workspace.createQa(
+      name,
+      source,
+      appiumConfig: appiumConfig,
+      sessionId: sessionId,
+    )) {
       _activateDocument();
       work.editor.loadWorkspaceDocument(source);
       _identityRevision++;
@@ -310,6 +317,29 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       return true;
     }
     return false;
+  }
+
+  Future<bool> selectAndroidRunDevice(String serial, AiStamp owner) async {
+    if (!_current(owner) ||
+        busy ||
+        journeys?.occupied == true ||
+        documentPlatform != 'android' ||
+        workspace.qa == null ||
+        serial.isEmpty) {
+      return false;
+    }
+    try {
+      final config = await workspace.repository.androidConfig(serial);
+      if (!_current(owner) || busy || journeys?.occupied == true) return false;
+      work.settings.update(work.settings.value.copyWith(appiumConfig: config));
+      return true;
+    } catch (e) {
+      if (_current(owner)) {
+        error = '실행 기기 설정을 저장할 수 없습니다. $e';
+        _changed();
+      }
+      return false;
+    }
   }
 
   Map<String, String> get savedSettings => {
@@ -439,6 +469,52 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       _changed();
       return false;
     }
+    return applyTerminalDraft(proposal);
+  }
+
+  Future<AiProposal> reviewTerminalDraft(String draftName) async {
+    final project = workspace.projectId;
+    if (busy || project == null || workspace.qa == null || work.flow.isDirty) {
+      throw StateError('대상 QA와 편집 중인 Flow를 먼저 확인하세요.');
+    }
+    final snapshot = stamp, originalText = work.source;
+    final execution = work.settings.execution;
+    final draft = await workspace.repository.agentDraftSource(
+      project,
+      draftName,
+    );
+    final candidate = await ai.engine.validate(execution, draft);
+    PreparedScenario? original;
+    String? issue;
+    try {
+      original = await ai.engine.validate(execution, originalText);
+    } catch (e) {
+      issue = e.toString();
+    }
+    if (!_current(snapshot) ||
+        work.source != originalText ||
+        work.flow.isDirty) {
+      throw StateError('검토 중 QA가 변경되었습니다. 다시 검토하세요.');
+    }
+    return AiProposal(
+      answer: AiAnswer(draftName, draft, ''),
+      candidate: candidate,
+      original: original,
+      sourceIssue: issue,
+      source: originalText,
+      stamp: snapshot,
+    );
+  }
+
+  bool applyTerminalDraft(AiProposal proposal) {
+    if (busy ||
+        !_current(proposal.stamp) ||
+        work.source != proposal.source ||
+        work.flow.isDirty) {
+      error = '검토 이후 문서가 변경되었습니다. 다시 검토하세요.';
+      _changed();
+      return false;
+    }
     _undoSource = work.source;
     work.editor.edit(proposal.answer.xml);
     _undoRevision = work.editor.revision;
@@ -491,6 +567,31 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
       if (work.flow.isDirty) applyFlow();
       final identity = _activeDocument, source = work.source;
       _syncTarget(QaDocument.sourcePlatform(source));
+      final config = work.settings.execution.appiumConfig;
+      if (documentPlatform == 'android' && config.isNotEmpty) {
+        try {
+          final refreshed = await workspace.repository.refreshAndroidConfig(
+            config,
+          );
+          if (_disposed ||
+              identity != _activeDocument ||
+              source != work.source ||
+              work.settings.execution.appiumConfig != config) {
+            return;
+          }
+          if (refreshed != config) {
+            work.settings.update(
+              work.settings.value.copyWith(appiumConfig: refreshed),
+            );
+          }
+        } catch (e) {
+          if (!_disposed && identity == _activeDocument) {
+            error = '실행 기기 설정을 확인하세요. $e';
+            _changed();
+          }
+          return;
+        }
+      }
       await work.validate();
       if (!_disposed &&
           identity == _activeDocument &&
@@ -564,7 +665,13 @@ class DesktopWorkspaceViewModel extends ChangeNotifier {
           await capture.stop(
             outcome: fresh ? outcome['outcome'] : 'cancelled',
             runId: fresh ? outcome['runId'] : null,
-            captureFailure: fresh && outcome['outcome'] == 'failed',
+            captureFailure:
+                fresh &&
+                const {
+                  'failed',
+                  'blocked',
+                  'infra_error',
+                }.contains(outcome['outcome']),
           );
         }
       }

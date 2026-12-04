@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,8 +17,6 @@ import 'storyboard_diagram_test.dart' show boardWith, row;
 
 class SessionAuthor extends StoryAi {
   final calls = <({AiSettings settings, String prompt})>[];
-  Completer<bool>? handshake;
-  Completer<void>? entered;
 
   @override
   Future<Map<String, dynamic>> generateObject(
@@ -29,10 +26,6 @@ class SessionAuthor extends StoryAi {
     Map<String, dynamic> schema,
   ) async {
     calls.add((settings: settings, prompt: prompt));
-    if ((schema['properties'] as Map).containsKey('ready')) {
-      entered?.complete();
-      return {'ready': await (handshake?.future ?? Future.value(true))};
-    }
     return super.generateObject(settings, root, prompt, schema);
   }
 
@@ -50,7 +43,7 @@ class SessionAuthor extends StoryAi {
 
 void main() {
   testWidgets(
-    'prepares the selected agent before intake and isolates guidance, documents and legacy boards across restart',
+    'creates a session locally and isolates guidance, documents and legacy boards across restart',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('qa-isolated-sessions-');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -107,9 +100,7 @@ void main() {
         await first.createSession('codex', 'first-model');
         expect(first.board, isNull);
         expect(first.session!.profile.model, 'first-model');
-        expect(ai.calls.single.settings.sessionId, first.sessionId);
-        expect(ai.calls.single.prompt, isNot(contains(ws.project!.name)));
-        expect(ai.calls.single.prompt, isNot(contains(dir.path)));
+        expect(ai.calls, isEmpty);
         final ownFiles = {
           'file': 'internal.md',
           'links': ['https://qa.test/plan'],
@@ -164,29 +155,18 @@ void main() {
         expect(project.session(qa.sessionId!)!.board!.states.first.choice, 0);
         expect(project.session(second.sessionId!)!.profile.provider, 'claude');
         await expectLater(first.updateSessionInputs({}), throwsStateError);
-        ai.handshake = Completer();
-        ai.entered = Completer();
         final canceled = StoryboardAuthoring(desktop);
         final pending = canceled.createSession('claude', 'canceled');
-        await ai.entered!.future;
-        await expectLater(
+        final duplicate = expectLater(
           canceled.createSession('codex', 'duplicate'),
           throwsStateError,
         );
         final failure = expectLater(pending, throwsStateError);
         await canceled.cancelDraft();
-        ai.handshake!.complete(true);
+        await duplicate;
         await failure;
         expect(canceled.sessionId, isNull);
         expect((await file.read()).projects.single.sessions, hasLength(2));
-        ai.entered = null;
-        ai.handshake = Completer()..complete(false);
-        await expectLater(
-          canceled.createSession('claude', 'failed'),
-          throwsStateError,
-        );
-        expect(ws.project!.sessions, hasLength(2));
-        ai.handshake = null;
         final batch = StoryboardAuthoring(desktop);
         await batch.createSession('codex', 'batch');
         final needsReview = row('Confirm', 'Unclear');

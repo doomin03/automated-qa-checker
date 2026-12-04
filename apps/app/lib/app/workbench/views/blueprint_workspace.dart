@@ -24,7 +24,7 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
   String? _dragging, _wireFrom, _wireLabel;
   Offset? _wireEnd;
   final Map<String, Offset> _drag = {};
-  bool _properties = true, _runSnapshot = false;
+  bool _properties = false, _runSnapshot = false;
   String? _fitIdentity;
   String? _shownFailure;
   @override
@@ -363,8 +363,15 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                     key: Key(
                                                       'blueprint-node-${node['id']}',
                                                     ),
-                                                    onTap: () => desktop
-                                                        .selectNode(node['id']),
+                                                    onTap: () {
+                                                      desktop.selectNode(
+                                                        node['id'],
+                                                      );
+                                                      setState(
+                                                        () =>
+                                                            _properties = true,
+                                                      );
+                                                    },
                                                     onPanStart: readonly
                                                         ? null
                                                         : (_) {
@@ -516,7 +523,9 @@ class _BlueprintWorkspaceState extends State<BlueprintWorkspace> {
                                                                 Text(
                                                                   states[node['id']] ??
                                                                       '미실행',
-                                                                  key: ValueKey('blueprint-outcome-${node['id']}'),
+                                                                  key: ValueKey(
+                                                                    'blueprint-outcome-${node['id']}',
+                                                                  ),
                                                                   style: TextStyle(
                                                                     fontSize:
                                                                         11,

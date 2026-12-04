@@ -12,9 +12,16 @@ class WorkspaceRepository {
 
   String get defaultParent => service.folders.defaultParent.absolute.path;
   String? projectPath(String id) => service.folders.location(id);
-  Future<void> prepareAgentDrafts(String id, Map<String,dynamic>? contract) => service.folders.prepareAgentDrafts(id,contract);
-  Future<List<String>> agentDraftNames(String id) => service.folders.agentDraftNames(id);
-  Future<String> agentDraftSource(String id,String name) => service.folders.agentDraftSource(id,name);
+  Future<void> prepareAgentDrafts(String id, Map<String, dynamic>? contract) =>
+      service.folders.prepareAgentDrafts(id, contract);
+  Future<List<String>> agentDraftNames(String id) =>
+      service.folders.agentDraftNames(id);
+  Future<String> agentDraftSource(String id, String name) =>
+      service.folders.agentDraftSource(id, name);
+  Future<String> writeAuthoringContext(
+    String id,
+    Map<String, dynamic> context,
+  ) => service.folders.writeAuthoringContext(id, context);
   String? sourcePath(String projectId, QaDocument qa) {
     final root = projectPath(projectId);
     return root == null ? null : service.folders.sourcePath(root, qa);
@@ -57,6 +64,8 @@ class WorkspaceRepository {
   String get directory => service.directory.path;
   Future<String> androidConfig(String serial) =>
       service.folders.saveAndroidConfig(serial);
+  Future<String> refreshAndroidConfig(String path) =>
+      service.folders.refreshAndroidConfig(path);
   Future<String> androidEvidence(
     String projectId,
     List<int> png,

@@ -58,10 +58,6 @@ class StoryboardAuthoring {
     if (_creating || sessionId != null || project == null) {
       throw StateError('새 세션을 시작할 수 없습니다.');
     }
-    final service = desktop.ai.repository.service;
-    if (service is! StructuredAiCliService) {
-      throw StateError('구조화 출력을 제공하는 AI 연결이 필요합니다.');
-    }
     if (!{'claude', 'codex'}.contains(provider)) {
       throw const FormatException('작성 에이전트를 선택하세요.');
     }
@@ -78,10 +74,7 @@ class StoryboardAuthoring {
     }
 
     try {
-      final settings = (await desktop.settingsForAuthoring(
-        provider,
-        model,
-      )).forAuthoringSession(id, create: true, readinessProbe: true);
+      final settings = await desktop.settingsForAuthoring(provider, model);
       var guidance = SessionGuidance.none;
       try {
         final internal = await readInternalGuidance();
@@ -98,25 +91,6 @@ class StoryboardAuthoring {
         // An explicit selection in the intake form reports the read error.
       }
       check();
-      final response = await _draftCliCall(
-        () => (service as StructuredAiCliService).generateObject(
-          settings,
-          _sessions,
-          'Initialize this isolated QA authoring session. No project data is supplied. Respond only with {"ready":true}.',
-          const {
-            'type': 'object',
-            'properties': {
-              'ready': {'type': 'boolean'},
-            },
-            'required': ['ready'],
-            'additionalProperties': false,
-          },
-        ),
-      );
-      check();
-      if (response['ready'] != true) {
-        throw StateError('선택한 에이전트가 준비를 확인하지 못했습니다.');
-      }
       final ready = QaAuthoringSession(
         id: id,
         number: project.sessions.length + 1,
@@ -140,6 +114,160 @@ class StoryboardAuthoring {
   }
 
   Future<(String, String)?> pickExternalGuidance() => _guides.pickExternal();
+
+  Future<String> prepareTerminalSources(List<StorySource> sources) async {
+    if (_project == null || sources.isEmpty || sources.length > 48) {
+      throw const FormatException('현재 프로젝트에서 사용할 자료를 선택하세요.');
+    }
+    return desktop.workspace.repository.writeAuthoringContext(projectId, {
+      'projectId': projectId,
+      'sessionId': sessionId,
+      'sources': sources.map((s) => s.toJson()).toList(),
+      if (board != null) 'currentStoryboard': board!.toJson(),
+      'output': 'drafts/storyboard.json',
+      'outputFormat': 'Write states and optional projectPlan. Use quotations from sources. Checker validates the references and the user reviews the result.',
+    });
+  }
+
+  Future<
+    ({Storyboard board, int revision, String? sessionId, String projectId})
+  >
+  reviewTerminalBoard(String draftName, {List<StorySource>? sources}) async {
+    final ws = desktop.workspace, revision = ws.workspace.revision;
+    final previous = board, selected = sources ?? previous?.sources;
+    if (hasLinkedQa) throw StateError('연결된 QA가 있어 초안을 교체할 수 없습니다.');
+    if (_project == null || selected == null || selected.isEmpty) {
+      throw StateError('이 스토리보드에 사용할 원본 자료를 먼저 선택하세요.');
+    }
+    final content = await ws.repository.agentDraftSource(projectId, draftName);
+    final raw = jsonDecode(content);
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('스토리보드 JSON 객체를 선택하세요.');
+    }
+    var candidate = Storyboard.parse(
+      selected,
+      raw['states'],
+      projectPlan: raw['projectPlan'],
+    );
+    if (previous != null) {
+      candidate = _retainReview(previous, candidate, draftName);
+    }
+    final settings = await _authoringSettings();
+    if (_project == null || revision != ws.workspace.revision) {
+      throw StateError('스토리보드가 변경되었습니다. 다시 검토하세요.');
+    }
+    return (
+      board: candidate.withAuthoring(settings.profile),
+      revision: revision,
+      sessionId: sessionId,
+      projectId: projectId,
+    );
+  }
+
+  Future<void> applyTerminalBoard(
+    ({Storyboard board, int revision, String? sessionId, String projectId})
+    proposal,
+  ) async {
+    bool current() =>
+        _project != null &&
+        proposal.projectId == projectId &&
+        proposal.sessionId == sessionId &&
+        proposal.revision == desktop.workspace.workspace.revision;
+    if (!current()) throw StateError('검토 이후 스토리보드가 변경되었습니다. 다시 검토하세요.');
+    await _save(proposal.board, proposal.revision, current);
+  }
+
+  Future<String> importTerminalQa(
+    String draftName, {
+    StoryState? row,
+    String? journeyName,
+    String? kind,
+    String? expectedTarget,
+    String? expectedPlatform,
+    String? expectedSource,
+  }) async {
+    final ws = desktop.workspace, revision = ws.workspace.revision;
+    final activeSession = sessionId;
+    bool current() =>
+        _project != null &&
+        revision == ws.workspace.revision &&
+        sessionId == activeSession;
+    final source = await ws.repository.agentDraftSource(projectId, draftName);
+    if (expectedSource != null && source != expectedSource) {
+      throw StateError('검토 후 후보 파일이 변경되었습니다.');
+    }
+    final checked = await desktop.ai.engine.validate(
+      desktop.work.settings.execution,
+      source,
+    );
+    if (!current()) throw StateError('검토 중 프로젝트가 변경되었습니다.');
+    if (row == null && journeyName == null) {
+      final name = draftName
+          .split('/')
+          .last
+          .replaceFirst(RegExp(r'\.(xml|json)$', caseSensitive: false), '');
+      if (!await desktop.createQaFromSource(
+        name,
+        source,
+        sessionId: sessionId,
+      )) {
+        throw StateError(ws.error ?? 'QA를 저장하지 못했습니다.');
+      }
+      return ws.qa!.id;
+    }
+    final b = checked.plan['blueprint'] as Map;
+    final platform = b['target']['platform'] as String;
+    if (expectedPlatform != null && expectedPlatform != platform) {
+      throw StateError('검토한 실행 플랫폼과 다릅니다.');
+    }
+    final targets = b['target']['launchTargets'] as Map;
+    final addresses = {
+      for (final n in b['flow']['nodes'])
+        if (n['action'] == 'launch') targets[n['params']['target']],
+    }.whereType<String>().toSet();
+    final target =
+        expectedTarget ?? (addresses.length == 1 ? addresses.single : null);
+    if (target == null || !addresses.contains(target)) {
+      throw StateError('QA의 실행 대상을 확인하세요.');
+    }
+    late String id;
+    if (journeyName != null) {
+      final journey = board?.plan?.journeys
+          .where((j) => j.name == journeyName)
+          .firstOrNull;
+      if (journey == null) throw StateError('선택한 여정을 확인하세요.');
+      id = await generateJourney(
+        journey,
+        platform,
+        target,
+        current,
+        reviewedSource: source,
+      );
+    } else {
+      final state = board?.states.where((s) => s.key == row!.key).firstOrNull;
+      if (state == null) throw StateError('선택한 스토리보드 행을 확인하세요.');
+      final type = kind ?? 'functional';
+      if (!{'design', 'functional'}.contains(type)) {
+        throw const FormatException('지원하지 않는 QA 유형입니다.');
+      }
+      id = documentId(state, platform, type, target);
+      await generate(
+        StoryScope.state,
+        state,
+        platform,
+        type,
+        target,
+        current,
+        reviewedSource: source,
+      );
+    }
+    final linked = documents.where((q) => q.id == id).firstOrNull;
+    if (linked?.source != source) {
+      throw StateError('기존 연결 QA 또는 검토되지 않은 행입니다. 대상 QA에서 변경을 검토하세요.');
+    }
+    return id;
+  }
+
   Future<(String, String)?> readInternalGuidance() => _guides.readInternal(
     projectPath: desktop.workspace.repository.projectPath(projectId),
     instructions: _project?.instructions ?? '',
@@ -668,6 +796,35 @@ class StoryboardAuthoring {
 
   bool get hasLinkedQa => documents.any((d) => d.storyboardStateKey != null);
 
+  Storyboard _retainReview(Storyboard original, Storyboard next, String edit) {
+    if (original.plan != null && next.plan == null) {
+      throw const FormatException('기존 프로젝트 계획과 여정을 유지하세요.');
+    }
+    final revisedCases = {
+      for (final j in next.plan?.journeys ?? const <QaJourney>[])
+        if (j.sourceCase case final tc?) storyDigest(tc.toJson()),
+    };
+    for (final j in original.plan?.journeys ?? const <QaJourney>[]) {
+      final tc = j.sourceCase;
+      if (tc != null && !revisedCases.contains(storyDigest(tc.toJson()))) {
+        throw FormatException('기존 TC [${tc.id}] 원문 연결을 유지하세요.');
+      }
+    }
+    final byKey = {for (final s in original.states) s.key: s};
+    for (final s in next.states) {
+      final prior = byKey[s.key];
+      if (prior?.choice != null &&
+          storyDigest(prior!.select(null).toJson()) ==
+              storyDigest(s.toJson())) {
+        next = next.review(s.key, prior.choice);
+      }
+    }
+    return next.withRecords([
+      ...original.records,
+      StoryRecord.create(StoryRecordKind.revision, edit),
+    ]);
+  }
+
   Future<void> reviseProject(
     String instructions,
     bool Function() active,
@@ -741,7 +898,7 @@ class StoryboardAuthoring {
       check,
       progress,
       (raw) {
-        var next = _parseProject(
+        final next = _parseProject(
           original.sources,
           raw,
           plan.goal,
@@ -750,31 +907,7 @@ class StoryboardAuthoring {
           plan.categories,
           plan.referenceLinks.map((l) => l.toJson()).toList(),
         );
-        final revisedCases = next.plan!.journeys
-            .map((j) => j.sourceCase)
-            .whereType<SourceTestCase>()
-            .map((tc) => storyDigest(tc.toJson()))
-            .toSet();
-        for (final tc
-            in plan.journeys
-                .map((j) => j.sourceCase)
-                .whereType<SourceTestCase>()) {
-          if (!revisedCases.contains(storyDigest(tc.toJson()))) {
-            throw FormatException('기존 TC [${tc.id}] 원문 연결을 유지하세요.');
-          }
-        }
-        for (final s in next.states) {
-          final prior = byKey[s.key];
-          if (prior?.choice != null &&
-              storyDigest(prior!.select(null).toJson()) ==
-                  storyDigest(s.toJson())) {
-            next = next.review(s.key, prior.choice);
-          }
-        }
-        return next.withRecords([
-          ...original.records,
-          StoryRecord.create(StoryRecordKind.revision, edit),
-        ]);
+        return _retainReview(original, next, edit);
       },
     );
     await _save(value.withAuthoring(settings.profile), revision, current);
@@ -1118,8 +1251,9 @@ class StoryboardAuthoring {
     QaJourney journey,
     String platform,
     String target,
-    bool Function() active,
-  ) async {
+    bool Function() active, {
+    String? reviewedSource,
+  }) async {
     final ws = desktop.workspace,
         value = board!,
         revision = ws.workspace.revision,
@@ -1160,14 +1294,16 @@ class StoryboardAuthoring {
     });
     final settings = await _authoringSettings();
     if (!current()) throw StateError('작성 대상이 변경되었습니다.');
-    final answer = await _draftCliCall(
-      () => desktop.ai.repository.generate(
-        settings,
-        _sessions,
-        _withGuidance(prompt),
-        (_) {},
-      ),
-    );
+    final answer = reviewedSource != null
+        ? AiAnswer('', reviewedSource, '')
+        : await _draftCliCall(
+            () => desktop.ai.repository.generate(
+              settings,
+              _sessions,
+              _withGuidance(prompt),
+              (_) {},
+            ),
+          );
     if (!current()) throw StateError('작성 대상이 변경되었습니다.');
     if (answer.xml.trim().isEmpty) {
       throw StateError('실행 가능한 QA 근거가 부족합니다. ${answer.summary}');
@@ -1332,6 +1468,7 @@ class StoryboardAuthoring {
     String target,
     bool Function() active, {
     String request = '',
+    String? reviewedSource,
   }) async {
     final ws = desktop.workspace,
         board = this.board!,
@@ -1404,25 +1541,27 @@ class StoryboardAuthoring {
         'target': address,
         if (qaRequest.isNotEmpty) 'qaRequest': qaRequest,
       });
-      final answer = await desktop.ai.repository.generate(
-        settings,
-        _sessions,
-        _withGuidance(
-          storyQaPrompt(
-            board.plan == null
-                ? board.sources
-                : board.sources
-                      .where((s) => relatedRefs.contains(s.reference))
-                      .toList(),
-            evidence,
-            exampleXml,
-            sessionId == null ? ws.instructions : '',
-            contract['schema'],
-            linkedSteps: linkedSteps,
-          ),
-        ),
-        (_) {},
-      );
+      final answer = reviewedSource != null
+          ? AiAnswer('', reviewedSource, '')
+          : await desktop.ai.repository.generate(
+              settings,
+              _sessions,
+              _withGuidance(
+                storyQaPrompt(
+                  board.plan == null
+                      ? board.sources
+                      : board.sources
+                            .where((s) => relatedRefs.contains(s.reference))
+                            .toList(),
+                  evidence,
+                  exampleXml,
+                  sessionId == null ? ws.instructions : '',
+                  contract['schema'],
+                  linkedSteps: linkedSteps,
+                ),
+              ),
+              (_) {},
+            );
       if (!valid()) throw StateError('작성 대상이 변경되었습니다.');
       if (answer.xml.trim().isEmpty) {
         throw StateError('실행 가능한 QA 근거가 부족합니다. ${answer.summary}');

@@ -10,9 +10,11 @@ class StoryboardSessionSetup extends StatefulWidget {
     this.authoring, {
     required this.onCreated,
     required this.onBusy,
+    this.prepareProject,
     super.key,
   });
   final StoryboardAuthoring authoring;
+  final Future<bool> Function()? prepareProject;
   final VoidCallback onCreated;
   final ValueChanged<bool> onBusy;
 
@@ -57,6 +59,11 @@ class _StoryboardSessionSetupState extends State<StoryboardSessionSetup> {
     });
     widget.onBusy(true);
     try {
+      if (await widget.prepareProject?.call() == false ||
+          !mounted ||
+          cancelling) {
+        return;
+      }
       await widget.authoring.createSession(provider, model.text.trim());
       if (mounted) widget.onCreated();
     } catch (e) {
@@ -109,7 +116,7 @@ class _StoryboardSessionSetupState extends State<StoryboardSessionSetup> {
               ),
               const SizedBox(height: 8),
               Text(
-                '세션을 만들면 선택한 모델에 짧은 연결 요청을 보냅니다. 자료와 지침서는 다음 단계에서 추가합니다.',
+                '프로젝트에 세션을 저장하고 에이전트 터미널을 엽니다. 터미널에서 직접 요청을 입력하고 Enter로 전송하세요.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -153,7 +160,7 @@ class _StoryboardSessionSetupState extends State<StoryboardSessionSetup> {
                         : const Icon(Icons.arrow_forward, size: 17),
                     label: Text(
                       connecting
-                          ? (cancelling ? '취소 중…' : '에이전트 연결 중…')
+                          ? (cancelling ? '취소 중…' : '세션 저장 중…')
                           : '세션 만들기',
                     ),
                   ),

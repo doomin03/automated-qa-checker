@@ -82,7 +82,9 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
       _runMapOwner = null;
       _runMapHash = null;
       enabled =
-          next != null && desktop.workspace.qa?.storyboardStateKey == null;
+          next != null &&
+          desktop.workspace.qa?.storyboardStateKey == null &&
+          (desktop.workspace.qa?.source.trim().isEmpty ?? true);
       busy = false;
       error = null;
       _loadFailed = false;
@@ -231,7 +233,11 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
       assets.addAll(loaded);
       _restore(data);
       saveRevision = data['saveRevision'];
-      enabled = data['mode'] != 'direct';
+      enabled =
+          data['mode'] != 'direct' &&
+          (instances.isNotEmpty ||
+              assets.isNotEmpty ||
+              (desktop.workspace.qa?.source.trim().isEmpty ?? true));
       compiledXml = data['compiledXml'] as String?;
       compiledHash = data['compiledHash'] as String?;
       sourceMap = {
@@ -258,6 +264,7 @@ class XmlBlockWorkbenchViewModel extends ChangeNotifier {
     } finally {
       if (ticket == _generation) {
         busy = false;
+        desktop.setRunBlock('xml-block', enabled && !current);
         _notify();
       }
     }

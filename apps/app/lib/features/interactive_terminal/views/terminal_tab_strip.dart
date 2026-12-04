@@ -138,15 +138,7 @@ class _TerminalTabStripState<T extends Object>
           children: [
             Expanded(
               child: widget.tabs.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        '열린 세션 없음',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: foreground),
-                      ),
-                    )
+                  ? const SizedBox.shrink()
                   : SingleChildScrollView(
                       controller: scroll,
                       scrollDirection: Axis.horizontal,

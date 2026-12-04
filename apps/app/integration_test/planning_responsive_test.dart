@@ -472,8 +472,8 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
       await resize(const Size(800, 600));
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('XML 원문'));
-      await tester.tap(find.text('XML 원문'));
+      await tester.ensureVisible(find.byKey(const Key('qa-source-mode')));
+      await tester.tap(find.byKey(const Key('qa-source-mode')));
       await tester.pumpAndSettle();
       await shot('08-editor-800-text150');
       final source = tester.widget<TextField>(

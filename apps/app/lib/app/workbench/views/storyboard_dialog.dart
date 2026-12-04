@@ -1,3 +1,5 @@
+import 'storyboard_agent_panel.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/field_caption.dart';
@@ -330,24 +332,33 @@ class _StoryboardDialogState extends State<StoryboardDialog> {
               valueListenable: target,
               builder: (context, value, _) => FilledButton.icon(
                 icon: const Icon(Icons.code),
-                label: const Text('QA XML 생성'),
+                label: const Text('터미널에서 QA XML 작성'),
                 onPressed:
                     busy ||
                         current == null ||
                         !rows.any((s) => exclusion(s) == null)
                     ? null
                     : () => perform(board!, () async {
-                        final count = await vm.generate(
-                          scope,
-                          current,
-                          platform,
-                          kind,
-                          value.text.trim(),
-                          () => mounted,
-                          request: request.text,
+                        final originalIds = vm.documents
+                            .map((q) => q.id)
+                            .toSet();
+                        await showStoryboardAgent(
+                          context,
+                          vm,
+                          state: current,
+                          kind: kind,
+                          platform: platform,
+                          target: value.text.trim(),
+                          request:
+                              '범위 ${scope.name}, 종류 $kind, 플랫폼 $platform, 실행 대상 ${value.text.trim()}. ${request.text.trim()}\n검증 범위에 맞는 QA XML 후보를 drafts/에 작성하세요.',
                         );
+                        final count = vm.documents
+                            .where((q) => !originalIds.contains(q.id))
+                            .length;
                         if (mounted && singleRow && count > 0) saved = true;
-                        return '검증을 통과한 QA $count개를 프로젝트에 저장했습니다.';
+                        return count == 0
+                            ? '터미널을 닫았습니다.'
+                            : 'QA $count개를 가져왔습니다.';
                       }),
               ),
             ),

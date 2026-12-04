@@ -217,7 +217,8 @@ void main() {
       await tester.pumpAndSettle();
       await capture('project-terminal-qa-compact');
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('project-agent-request')), findsOneWidget);
+      expect(find.byKey(const Key('project-agent-request')), findsNothing);
+      expect(find.byKey(const Key('project-agent-pty')), findsOneWidget);
       vm.work.editor.edit('unsaved source');
       await tester.pump();
       expect(

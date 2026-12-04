@@ -56,6 +56,13 @@ class IntakeAuthor extends Fake implements StoryboardAuthoring {
   Future<void> updateSessionInputs(Map<String, dynamic> draft) async =>
       session = session!.copyWith(inputs: draft);
 
+  Future<void> openTerminal(ProjectStorySources folder, String request) async {
+    terminalIntake = folder;
+    requests.add(request);
+    generatedModels.add('$provider/$model');
+  }
+
+  ProjectStorySources? terminalIntake;
   final requests = <String>[];
   final generatedModels = <String>[];
   String? lastTc;
@@ -94,7 +101,7 @@ class IntakeAuthor extends Fake implements StoryboardAuthoring {
       throw const FormatException('자료 폴더를 찾을 수 없습니다.');
     }
     lastTc = tcText ?? tcFile;
-    final source = StorySource('document', 'tc/input', 'TC-01 결제 성공');
+    final source = StorySource('document', 'tc/input', tcText ?? 'TC-01 결제 성공');
     return ProjectStorySources(
       'checkout',
       lastTc == null &&
@@ -219,7 +226,11 @@ void main() {
           home: Scaffold(
             body: StatefulBuilder(
               builder: (_, setState) => created
-                  ? StoryboardSources(vm, sessionMode: true)
+                  ? StoryboardSources(
+                      vm,
+                      sessionMode: true,
+                      onGenerateProject: vm.openTerminal,
+                    )
                   : StoryboardSessionSetup(
                       vm,
                       onCreated: () => setState(() => created = true),
@@ -344,7 +355,11 @@ void main() {
     (tester) async {
       final vm = IntakeAuthor()..simulateFolderLimit = true;
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: StoryboardSources(vm))),
+        MaterialApp(
+          home: Scaffold(
+            body: StoryboardSources(vm, onGenerateProject: vm.openTerminal),
+          ),
+        ),
       );
       Future<void> press(Finder target) async {
         await tester.ensureVisible(target);
@@ -427,11 +442,15 @@ void main() {
   );
 
   testWidgets(
-    'cancel invalidates late drafts and keeps selected TC for retry',
+    'selected TC persists across explicit terminal handoffs without a background request',
     (tester) async {
       final vm = DelayedIntakeAuthor();
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: StoryboardSources(vm))),
+        MaterialApp(
+          home: Scaffold(
+            body: StoryboardSources(vm, onGenerateProject: vm.openTerminal),
+          ),
+        ),
       );
       Future<void> press(String text) async {
         final f = find.text(text);
@@ -444,20 +463,17 @@ void main() {
       expect(find.text('생성 중단'), findsNothing);
       vm.file.complete('local/TC.csv');
       await tester.pumpAndSettle();
-      await press('스토리보드 생성');
-      await press('생성 중단');
-      expect(vm.cancels, 1);
-      vm.response.complete();
-      await tester.pumpAndSettle();
       expect(vm.requests, isEmpty);
-      expect(find.text('늦게 도착한 이전 응답'), findsNothing);
-      expect(find.text('선택한 자료 1개'), findsOneWidget);
+      await press('스토리보드 생성');
+      await tester.pumpAndSettle();
+      expect(vm.requests, hasLength(1));
       expect(find.byTooltip('local/TC.csv'), findsOneWidget);
       expect(find.text('TC.csv'), findsOneWidget);
       await press('스토리보드 생성');
       await tester.pumpAndSettle();
-      expect(vm.requests, hasLength(1));
-      expect(vm.calls, 2);
+      expect(vm.requests, hasLength(2));
+      expect(vm.calls, 0);
+      expect(vm.cancels, 0);
     },
   );
 
@@ -470,7 +486,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: StoryboardSources(vm))),
+        MaterialApp(
+          home: Scaffold(
+            body: StoryboardSources(vm, onGenerateProject: vm.openTerminal),
+          ),
+        ),
       );
       Future<void> press(Finder finder) async {
         await tester.ensureVisible(finder);
@@ -515,8 +535,7 @@ void main() {
         'TC-02 로그인 실패',
       );
       await tester.pumpAndSettle();
-      await press(find.text('자료 확인'));
-      expect(vm.lastTc, 'TC-02 로그인 실패');
+      expect(vm.requests, isEmpty);
       await tester.enterText(
         find.byKey(const ValueKey('tc-instructions')),
         '오류 복구 검증',
@@ -524,6 +543,8 @@ void main() {
       await press(find.text('스토리보드 생성'));
       expect(vm.provider, 'codex');
       expect(vm.requests, ['오류 복구 검증']);
+      expect(vm.lastTc, 'TC-02 로그인 실패');
+      expect(vm.terminalIntake!.documents['tc/input']!.content, 'TC-02 로그인 실패');
       expect(tester.takeException(), isNull);
     },
   );

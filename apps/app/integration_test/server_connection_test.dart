@@ -90,7 +90,9 @@ void main() {
         final row = find.byKey(Key('home-qa-$qaId'));
         await tester.tap(find.descendant(of: row, matching: find.text('열기')));
         await tester.pumpAndSettle();
-        final advanced = find.widgetWithText(TextButton, '고급 기능');
+        await tester.tap(find.byTooltip('보기'));
+        await tester.pumpAndSettle();
+        final advanced = find.text('고급 기능');
         await tester.ensureVisible(advanced);
         await tester.tap(advanced);
         await tester.pumpAndSettle();

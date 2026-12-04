@@ -6,6 +6,7 @@ import 'package:automated_qa_desktop/features/project_workspace/repositories/wor
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
 import 'package:automated_qa_desktop/features/project_workspace/view_models/workspace_view_model.dart';
 import 'package:automated_qa_desktop/features/run_review/services/android_inspector_service.dart';
+import 'package:automated_qa_desktop/features/run_review/services/local_appium_server.dart';
 import 'package:automated_qa_desktop/features/run_review/view_models/android_inspector_view_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -205,6 +206,26 @@ void main() {
     'a locked handset reports the recovery action before reading any screen',
     () async {
       final device = _Device()..locked = true;
+      if (Platform.isWindows) {
+        final server = LocalAppiumServer(inspector: device);
+        addTearDown(server.dispose);
+        await expectLater(
+          server.ensureFor({
+            'endpoint': 'http://127.0.0.1:4723',
+            'capabilities': {
+              'appium:udid': 'serial1',
+              'appium:uiautomator2ServerInstallTimeout': 120000,
+            },
+          }, Directory.systemTemp.path),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'unlock instruction',
+              contains('잠금'),
+            ),
+          ),
+        );
+      }
       await expectLater(
         device.inspect('serial1', device.package),
         throwsA(
@@ -330,6 +351,11 @@ void main() {
     final config = jsonDecode(await File(ws.qa!.appiumConfig!).readAsString());
     expect(config['capabilities']['appium:udid'], 'serial1');
     expect(config['capabilities']['appium:noReset'], isTrue);
+    expect(
+      config['capabilities']['appium:uiautomator2ServerInstallTimeout'],
+      120000,
+    );
+    expect(config['requestTimeoutMs'], 120000);
     expect(
       device.calls
           .where((args) => args.first != 'devices')

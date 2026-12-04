@@ -213,7 +213,7 @@ class AppProviders extends StatelessWidget {
             WorkspaceViewModel(context.read<WorkspaceRepository>()),
       ),
       Provider<AiCliService>(
-        create: (_) => aiService ?? LocalAiCliService(),
+        create: (_) => aiService ?? DesktopCliDiagnostics(),
         dispose: (_, value) {
           if (aiService == null) value.dispose();
         },

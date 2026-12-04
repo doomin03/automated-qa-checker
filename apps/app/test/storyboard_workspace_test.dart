@@ -140,6 +140,9 @@ void main() {
         expect(await ws.createProject('Checkout', parent: root.path), isTrue);
       });
       await tester.pumpAndSettle();
+      expect(find.text('빈 QA 직접 작성'), findsNothing);
+      await tester.tap(find.byTooltip('프로젝트 작업'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('빈 QA 직접 작성'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -176,7 +179,10 @@ void main() {
       expect(tester.getTopLeft(mock).dy, tester.getTopLeft(plan).dy);
       await tester.enterText(mock, 'design/login.html');
       await mode('기획 + Figma');
-      expect(find.textContaining('Figma에서 내보낸 텍스트를 아래에 붙여넣으세요'), findsOneWidget);
+      expect(
+        find.textContaining('Figma에서 내보낸 텍스트를 아래에 붙여넣으세요'),
+        findsOneWidget,
+      );
       await mode('기획 + 디자인 목업');
       expect(
         tester.widget<TextField>(mock).controller!.text,
@@ -273,6 +279,8 @@ void main() {
         );
       });
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('프로젝트 작업'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('스토리보드'));
       await tester.pumpAndSettle();
       expect(find.byType(StoryboardDiagram), findsOneWidget);
@@ -319,16 +327,23 @@ void main() {
       expect(find.text('생성 범위'), findsNothing);
       final dialog = find.byType(AlertDialog);
       expect(
-        find.descendant(of: dialog, matching: find.byType(DropdownButton<String>)),
+        find.descendant(
+          of: dialog,
+          matching: find.byType(DropdownButton<String>),
+        ),
         findsNothing,
       );
       final platform = find.byKey(const ValueKey('session-target-platform'));
       Future<void> choosePlatform(String label) async {
-        final choice = find.descendant(of: platform, matching: find.text(label));
+        final choice = find.descendant(
+          of: platform,
+          matching: find.text(label),
+        );
         await tester.ensureVisible(choice);
         await tester.tap(choice);
         await tester.pumpAndSettle();
       }
+
       await choosePlatform('Android');
       expect(find.text('앱 식별자'), findsOneWidget);
       await choosePlatform('웹');

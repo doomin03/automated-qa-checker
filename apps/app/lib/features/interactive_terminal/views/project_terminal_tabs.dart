@@ -13,6 +13,8 @@ Future<void> showProjectTerminalTabs(
   required String title,
   required Widget Function(ProjectAgentTerminalModel) actions,
   String? initialProvider,
+  String? initialModel,
+  VoiceTerminalTask? voiceTask,
   Future<bool> Function(String)? chooseProvider,
 }) => showDialog<void>(
   context: context,
@@ -25,7 +27,9 @@ Future<void> showProjectTerminalTabs(
       title,
       actions,
       initialProvider,
+      initialModel,
       chooseProvider,
+      voiceTask,
     ),
   ),
 );
@@ -38,12 +42,15 @@ class _ProjectTerminalTabs extends StatefulWidget {
     this.title,
     this.actions,
     this.initialProvider,
+    this.initialModel,
     this.chooseProvider,
+    this.voiceTask,
   );
   final ProjectAgentSessions pool;
+  final VoiceTerminalTask? voiceTask;
   final String id, root, title;
   final Widget Function(ProjectAgentTerminalModel) actions;
-  final String? initialProvider;
+  final String? initialProvider, initialModel;
   final Future<bool> Function(String)? chooseProvider;
   @override
   State<_ProjectTerminalTabs> createState() => _ProjectTerminalTabsState();
@@ -165,12 +172,20 @@ class _ProjectTerminalTabsState extends State<_ProjectTerminalTabs> {
                       child: _AgentPanel(
                         m,
                         widget.title,
-                        null,
+                        m == widget.voiceTask?.primary
+                            ? widget.voiceTask?.apply
+                            : null,
                         autoStart.contains(m) ? widget.initialProvider : null,
                         widget.chooseProvider,
-                        null,
+                        m == widget.voiceTask?.primary
+                            ? widget.voiceTask?.voice
+                            : null,
                         widget.actions(m),
                         projectTab: true,
+                        voiceDraft: m == widget.voiceTask?.primary
+                            ? widget.voiceTask?.draft
+                            : null,
+                        initialModel: widget.initialModel,
                       ),
                     ),
                   ),

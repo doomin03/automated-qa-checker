@@ -160,6 +160,8 @@ void main() {
             !blocks.busy &&
             !desktop.workspace.busy,
       );
+      await tester.tap(find.text('XML 블록').first);
+      await tester.pumpAndSettle();
       for (final file in files) {
         picker.next = file.path;
         await tester.tap(find.text('XML 가져오기').first);
@@ -300,12 +302,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(blocks.enabled, true);
       expect(find.byKey(const Key('workspace-source')), findsNothing);
-      await tester.tap(find.text('직접 문서 / Flow').first);
+      await tester.tap(find.text('Flow').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('직접 문서 편집'));
       await tester.pumpAndSettle();
       expect(blocks.enabled, false);
-      await tester.tap(find.text('XML 원문').first);
+      await tester.tap(find.byKey(const Key('qa-source-mode')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('workspace-validate')));
       await wait(() => !desktop.work.run.busy);

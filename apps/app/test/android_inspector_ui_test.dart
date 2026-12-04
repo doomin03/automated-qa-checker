@@ -44,7 +44,7 @@ class _Device extends AndroidInspectorService {
   }
 
   @override
-  Future<List<AndroidDevice>> devices() async => [
+  Future<List<AndroidDevice>> devices({AndroidDeviceScan? scan}) async => [
     (serial: 'fixture-1', state: 'device', model: 'Pixel'),
     (serial: 'fixture-2', state: 'unauthorized', model: 'Other'),
   ];
@@ -241,7 +241,7 @@ void main() {
         await tester.pump();
       }
 
-      await tapVisible(find.text('Android 앱 검사'));
+      await tapVisible(find.byKey(const ValueKey('home-action-Android 앱 검사')));
       await tester.pumpAndSettle();
       final dialog = find.byType(AndroidInspectorDialog);
       final inspector = tester

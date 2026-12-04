@@ -26,6 +26,32 @@ abstract interface class StructuredAiCliService {
   );
 }
 
+/// Desktop screens can inspect installation and login. Authoring uses the
+/// project's interactive PTY, including its existing provider conversation.
+class DesktopCliDiagnostics implements AiCliService {
+  final _diagnostics = LocalAiCliService();
+
+  @override
+  Future<String> diagnose(AiSettings settings) =>
+      _diagnostics.diagnose(settings);
+
+  @override
+  Future<AiAnswer> generate(
+    AiSettings settings,
+    Directory sessionRoot,
+    String prompt,
+    void Function(String) onProgress,
+  ) async {
+    throw StateError('프로젝트 에이전트 터미널에서 요청을 입력하세요.');
+  }
+
+  @override
+  Future<void> cancel() => _diagnostics.cancel();
+
+  @override
+  void dispose() => _diagnostics.dispose();
+}
+
 /// Runs only a fixed definition-authoring adapter. No user shell command text.
 class LocalAiCliService implements AiCliService, StructuredAiCliService {
   LocalAiCliService({

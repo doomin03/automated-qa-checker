@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,21 +12,14 @@ import 'package:automated_qa_desktop/app/workbench/views/storyboard_workspace.da
 import 'package:automated_qa_desktop/features/ai_authoring/models/ai_request.dart';
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
 
+import 'package:automated_qa_desktop/features/project_workspace/models/storyboard.dart';
+
+import 'fixtures/project_terminal_view_fixture.dart';
 import 'desktop_workspace_test.dart' show FakeDefaults, WorkspaceEngine;
 import 'storyboard_authoring_test.dart' show StoryAi;
 
 class _FlowAi extends StoryAi {
-  final draftStarted = Completer<void>();
-  final firstResponse = Completer<void>();
-  final secondResponse = Completer<void>();
-  final cleanup = Completer<void>();
-  final prompts = <String>[];
-
-  @override
-  Future<void> cancel() async {
-    secondResponse.completeError(const AiFailure('AI 생성을 취소했습니다.'));
-    await cleanup.future;
-  }
+  var objectRequests = 0;
 
   @override
   Future<Map<String, dynamic>> generateObject(
@@ -36,50 +28,18 @@ class _FlowAi extends StoryAi {
     String prompt,
     Map<String, dynamic> schema,
   ) async {
-    if ((schema['properties'] as Map).containsKey('ready')) {
-      return {'ready': true};
-    }
-    prompts.add(prompt);
-    if (prompts.length == 1) {
-      draftStarted.complete();
-      await firstResponse.future;
-    } else if (prompts.length == 2) {
-      await secondResponse.future;
-    }
-    final request = jsonDecode(prompt) as Map;
-    final ref = (request['sources'] as List).single['reference'];
-    return {
-      'states': [
-        {
-          'screen': 'Login',
-          'state': 'Ready',
-          'transition': 'Open Login',
-          'mapping': {
-            'reference': ref,
-            'feature': 'LOGIN-1',
-            'quote': 'LOGIN-1',
-            'uncertain': false,
-          },
-          'options': [
-            {
-              'reference': ref,
-              'quote': 'Login ready',
-              'expected': 'Login ready',
-            },
-          ],
-        },
-      ],
-      'journeys': [
-        {
-          'name': 'Sign in',
-          'steps': [
-            {'screen': 'Login', 'state': 'Ready'},
-          ],
-        },
-      ],
-      'questions': [],
-    };
+    objectRequests++;
+    throw StateError('A widget must not submit a separate AI request.');
   }
+}
+
+class _PickedTcAuthoring extends StoryboardAuthoring {
+  _PickedTcAuthoring(super.desktop, this.tcFile);
+  final File tcFile;
+
+  // Substitute only the native file chooser; the product reads the selected file.
+  @override
+  Future<String?> chooseTcFile() async => tcFile.path;
 }
 
 void main() {
@@ -143,7 +103,7 @@ void main() {
   );
 
   testWidgets(
-    'intake saves only the board and a reviewed row generates XML on explicit request',
+    'a local TC and reviewed terminal files create row-linked QA only after acceptance',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 850);
@@ -212,19 +172,24 @@ void main() {
         ),
       );
       await tester.runAsync(() async {
+        await isolateTerminalPrograms(
+          desktop.workspace.repository.directory,
+          dir.path,
+        );
         await desktop.workspace.initialize();
-        expect(await desktop.workspace.createProject('Fixture'), true);
+        expect(
+          await desktop.workspace.createProject(
+            'Fixture',
+            agentProvider: 'codex',
+          ),
+          true,
+        );
         desktop.contract = {'schema': {}, 'example': {}};
       });
-      opened.value = StoryboardAuthoring(desktop);
+      const tc = 'LOGIN-1 Login ready';
+      final tcFile = File('${dir.path}/login-tc.md')..writeAsStringSync(tc);
+      opened.value = _PickedTcAuthoring(desktop, tcFile);
       await tester.pumpAndSettle();
-      Future<void> press(Finder f) async {
-        await tester.ensureVisible(f);
-        await tester.pumpAndSettle();
-        await tester.tap(f);
-        await tester.pump();
-      }
-
       Future<void> until(Finder f) async {
         for (var i = 0; i < 250 && f.evaluate().isEmpty; i++) {
           await tester.pump(const Duration(milliseconds: 20));
@@ -242,107 +207,185 @@ void main() {
         );
       }
 
-      await press(find.text('세션 만들기'));
-      await until(find.text('링크 추가'));
-      await press(find.text('링크 추가'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('story-link-url')),
-        'https://brief.test/login',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('story-link-excerpt')),
-        'LOGIN-1 Login ready',
-      );
-      await press(find.text('적용'));
+      Future<void> press(Finder f) async {
+        await until(f);
+        await tester.ensureVisible(f);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(f);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      final author = opened.value!;
+      final root = desktop.workspace.repository.projectPath(author.projectId)!;
+      final drafts = Directory('$root/drafts');
+      final terminalClose = find.byTooltip('닫기');
+
+      await press(find.byKey(const ValueKey('create-agent-session')));
+      await until(terminalClose);
+      await press(terminalClose);
+      await press(find.text('TC 파일 선택'));
       await until(find.text('AI에 제공할 자료 확인'));
       await press(find.text('테스트 실행 대상'));
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('session-execution-target')),
         'https://qa.test',
       );
       await press(find.text('저장'));
       await press(find.text('스토리보드 생성'));
-      await until(find.textContaining('매핑과 QA 흐름을 작성하는 중'));
-      expect(ai.draftStarted.isCompleted, true);
-      expect(find.textContaining('경과 시간'), findsOneWidget);
-      ai.firstResponse.completeError(const AiFailure('테스트용 생성 시간 초과'));
-      await until(find.text('같은 자료로 다시 시도'));
-      expect(find.text('테스트용 생성 시간 초과'), findsOneWidget);
-      expect(find.textContaining('마지막 단계'), findsOneWidget);
-      expect(opened.value!.session!.board, isNull);
-      expect(opened.value!.session!.inputs['tc']['links'], hasLength(1));
-      await press(find.text('같은 자료로 다시 시도'));
-      await until(find.textContaining('매핑과 QA 흐름을 작성하는 중'));
-      expect(ai.prompts, hasLength(2));
-      await tester.tap(find.text('생성 중단'));
-      await tester.pump();
-      expect(find.text('같은 자료로 다시 시도'), findsNothing);
-      ai.cleanup.complete();
-      await until(find.text('같은 자료로 다시 시도'));
-      await press(find.text('자료 수정'));
-      expect(find.text('AI에 제공할 자료 확인'), findsOneWidget);
-      await press(find.text('스토리보드 생성'));
+      await until(find.text('스토리보드 파일 검토'));
+      final session = author.session!;
+      expect(session.inputs['tc']['tcFile'], tcFile.path);
+      expect(session.board, isNull);
+      expect(author.documents, isEmpty);
+
+      // This file represents what a CLI writes after a user submits a request in the PTY.
+      // Its reference is taken from the exact source snapshot provided to that CLI.
+      await tester.runAsync(() async {
+        final contexts = await Directory('$root/runtime')
+            .list()
+            .where((e) => e is File)
+            .cast<File>()
+            .where(
+              (f) => f.uri.pathSegments.last.startsWith('authoring-context-'),
+            )
+            .toList();
+        final context = jsonDecode(await contexts.single.readAsString()) as Map;
+        expect(context['sessionId'], session.id);
+        final source = (context['sources'] as List).single as Map;
+        expect(source['content'], contains(tc));
+        final reference = source['reference'] as String;
+        await File('${drafts.path}/storyboard.json').writeAsString(
+          jsonEncode({
+            'states': [
+              {
+                'screen': 'Login',
+                'state': 'Ready',
+                'transition': 'Open Login',
+                'mapping': {
+                  'reference': reference,
+                  'feature': 'LOGIN-1',
+                  'quote': 'LOGIN-1',
+                  'uncertain': false,
+                },
+                'options': [
+                  {
+                    'role': 'document',
+                    'reference': reference,
+                    'quote': 'Login ready',
+                    'expected': 'Login ready',
+                  },
+                ],
+              },
+            ],
+            'projectPlan': {
+              'goal': 'Verify login',
+              'available': 1,
+              'tcReferences': [reference],
+              'categories': {reference: 'tc'},
+              'questions': [],
+              'journeys': [
+                {
+                  'name': 'Sign in',
+                  'steps': [
+                    storyDigest(['Login', 'Ready']),
+                  ],
+                },
+              ],
+            },
+          }),
+        );
+      });
+      await press(find.text('스토리보드 파일 검토'));
+      await until(find.text('스토리보드 초안 선택'));
+      await press(find.widgetWithText(ListTile, 'storyboard.json'));
+      await until(find.text('스토리보드에 적용'));
+      expect(author.board, isNull);
+      await press(find.text('스토리보드에 적용'));
+      await until(find.text('스토리보드를 저장했습니다.'));
+      await press(terminalClose);
       await until(find.text('전체 스토리보드'));
-      expect(ai.prompts, hasLength(3));
-      expect(ai.prompts.toSet(), hasLength(1));
-      final session = opened.value!.session!;
-      final draft = await tester.runAsync(
-        () async => (await files.read()).projects.single,
-      );
-      final board = draft!.session(session.id)!.board!;
+      final board = author.board!;
       expect(board.plan!.journeys.single.name, 'Sign in');
-      expect(draft.documents, isEmpty);
-      expect(ai.requests, 0);
+      expect(author.documents, isEmpty);
       final chooseJourney = find.widgetWithText(OutlinedButton, '여정 선택');
-      Finder journeyOption(String label) => find.descendant(
-        of: find.byType(Dialog),
+      Finder option(String label) => find.descendant(
+        of: find.byType(Dialog).last,
         matching: find.widgetWithText(ListTile, label),
       );
       await press(chooseJourney);
-      await tester.pumpAndSettle();
-      await press(journeyOption('Sign in'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('1 / 1단계'), findsOneWidget);
+      await press(option('Sign in'));
+      await until(find.textContaining('1 / 1단계'));
       await press(chooseJourney);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<ListTile>(journeyOption('Sign in')).selected,
-        isTrue,
-      );
-      await press(journeyOption('전체 스토리보드'));
-      await tester.pumpAndSettle();
+      expect(tester.widget<ListTile>(option('Sign in')).selected, isTrue);
+      await press(option('전체 스토리보드'));
       await press(
         find.byKey(ValueKey('graph-state-${board.states.single.key}')),
       );
       await press(find.text('기대 결과와 근거'));
-      await tester.pumpAndSettle();
       await press(find.text('이 근거 채택'));
       await until(find.textContaining('채택됨 · Login ready'));
+
+      Future<void> importCandidate(
+        String name,
+        String action,
+        int previousCount,
+      ) async {
+        final source = jsonEncode({
+          ...engine.blueprint,
+          'flow': {
+            ...(engine.blueprint['flow'] as Map<String, dynamic>),
+            'nodes': [
+              for (final node in engine.blueprint['flow']['nodes'])
+                if (node['id'] == 'step1')
+                  {...node as Map, 'action': action}
+                else
+                  node,
+            ],
+          },
+        });
+        await tester.runAsync(
+          () => File('${drafts.path}/$name').writeAsString(source),
+        );
+        await press(find.text('터미널에서 QA XML 작성'));
+        await until(terminalClose);
+        // A terminal can briefly enable project actions before the isolated
+        // executable lookup begins. Wait for its final status before tapping.
+        await until(find.textContaining('실행 파일을 설정하세요.'));
+        final importButton = find
+            .widgetWithText(TextButton, '작성한 QA 가져오기')
+            .last;
+        final candidate = find.widgetWithText(ListTile, name);
+        await tester.ensureVisible(importButton);
+        for (var i = 0; i < 250 && candidate.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 30));
+          if (candidate.evaluate().isNotEmpty) break;
+          if (importButton.hitTestable().evaluate().isNotEmpty &&
+              tester.widget<TextButton>(importButton).onPressed != null) {
+            await tester.tap(importButton);
+            await tester.pump();
+          }
+        }
+        await until(candidate);
+        await press(candidate);
+        await until(find.text('검증하고 가져오기'));
+        expect(author.documents, hasLength(previousCount));
+        await press(find.text('검증하고 가져오기'));
+        await until(find.text('검증한 QA를 이 프로젝트에 저장했습니다.'));
+        await press(terminalClose);
+        await until(find.text('QA를 저장했습니다'));
+        expect(author.documents.where((d) => d.source == source), hasLength(1));
+      }
+
       await press(find.text('기능 QA 추가'));
       await until(find.text('이 행의 QA XML 생성'));
-      expect(ai.requests, 0);
-      await press(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('QA XML 생성'),
-        ),
-      );
-      await until(find.text('검증을 통과한 QA 1개를 프로젝트에 저장했습니다.'));
-      final project = (await tester.runAsync(
-        () async => (await files.read()).projects.single,
-      ))!;
-      expect(project.documents.single.sessionId, session.id);
-      expect(
-        project.documents.single.hasStoryboardState(board.states.single.key),
-        true,
-      );
-      expect(ai.requests, 1);
-      assertion['action'] = 'assertLayout';
-      final dialog = find.byType(AlertDialog);
+      await importCandidate('functional.json', 'assertText', 0);
       tester.view.physicalSize = const Size(360, 800);
       await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
       final addDesign = find.descendant(
         of: dialog,
         matching: find.text('디자인 QA 추가'),
@@ -351,11 +394,16 @@ void main() {
         of: dialog,
         matching: find.text('기능 QA 추가'),
       );
-      final bounds = tester.getRect(dialog);
-      expect(bounds.contains(tester.getCenter(addFunctional)), isTrue);
-      expect(bounds.contains(tester.getCenter(addDesign)), isTrue);
       expect(
-        tester.getRect(addFunctional).overlaps(tester.getRect(addDesign)),
+        tester.getRect(dialog).contains(tester.getCenter(addDesign)),
+        isTrue,
+      );
+      expect(
+        tester.getRect(dialog).contains(tester.getCenter(addFunctional)),
+        isTrue,
+      );
+      expect(
+        tester.getRect(addDesign).overlaps(tester.getRect(addFunctional)),
         isFalse,
       );
       await press(addDesign);
@@ -374,32 +422,25 @@ void main() {
             .text,
         'https://qa.test',
       );
-      await tester.enterText(
-        find.byKey(const ValueKey('story-qa-request')),
-        '인증 취소 후의 버튼 크기 확인',
-      );
-      await press(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('QA XML 생성'),
-        ),
-      );
-      await until(find.text('QA를 저장했습니다'));
-      await press(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('보드로 돌아가기'),
-        ),
-      );
-      await until(find.text('전체 스토리보드'));
-      expect(opened.value!.documents, hasLength(2));
+      tester.view.physicalSize = const Size(1200, 850);
+      await tester.pumpAndSettle();
+      await importCandidate('design.json', 'assertLayout', 1);
+      final project = (await tester.runAsync(
+        () async => (await files.read()).projects.single,
+      ))!;
+      expect(project.session(session.id)!.inputs['tc']['tcFile'], tcFile.path);
+      expect(project.documents, hasLength(2));
+      for (final doc in project.documents) {
+        expect(doc.sessionId, session.id);
+        expect(doc.hasStoryboardState(board.states.single.key), isTrue);
+      }
       expect(
-        opened.value!.documents.map(
-          (doc) => jsonDecode(doc.storyEvidence!)['kind'],
-        ),
+        project.documents.map((d) => jsonDecode(d.storyEvidence!)['kind']),
         unorderedEquals(['functional', 'design']),
       );
-      expect(ai.requests, 2);
+      expect(tcFile.readAsStringSync(), tc);
+      expect(ai.objectRequests, 0);
+      expect(ai.requests, 0);
       expect(engine.runs, 0);
       expect(tester.takeException(), isNull);
     },

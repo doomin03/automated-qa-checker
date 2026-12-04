@@ -1,3 +1,5 @@
+import 'storyboard_agent_panel.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/field_caption.dart';
@@ -49,9 +51,6 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
   final links = <StoryLinkInput>[];
   String? tcFile;
   bool pasting = false, busy = false, discoverTcProject = false;
-  bool generating = false;
-  int generation = 0;
-  Future<void>? cancelRequest;
   String progress = '', error = '', notice = '';
   ProjectStorySources? sources;
 
@@ -318,48 +317,13 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
           return;
         }
         if (originalOnly) return;
-        final ticket = ++generation;
-        bool active() => mounted && generation == ticket;
-        cancelRequest = null;
-        setState(() => generating = true);
-        try {
-          await vm.draftProject(
-            snapshot,
-            goal.isEmpty ? defaultGoal : goal,
-            active,
-            (message) {
-              if (active()) setState(() => progress = message);
-            },
-          );
-        } catch (_) {
-          if (active()) rethrow;
-        } finally {
-          // Wait for the owned process cleanup before another CLI request can begin.
-          await cancelRequest;
-          if (mounted) setState(() => generating = false);
-        }
+        await showStoryboardAgent(
+          context,
+          vm,
+          request: goal.isEmpty ? defaultGoal : goal,
+          sources: terminalSources(snapshot),
+        );
       });
-
-  void stop() {
-    if (!generating || cancelRequest != null) return;
-    generation++;
-    setState(() {
-      generating = false;
-      progress = 'AI 생성을 중단하는 중…';
-    });
-    cancelRequest = _cancelDraft();
-  }
-
-  Future<void> _cancelDraft() async {
-    try {
-      await widget.authoring.cancelDraft();
-      if (mounted) {
-        setState(() => notice = '생성을 중단했습니다. 확인한 자료로 다시 시작할 수 있습니다.');
-      }
-    } catch (e) {
-      if (mounted) setState(() => error = 'AI 생성 중단 확인 실패 · $e');
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -616,15 +580,7 @@ class _TcStoryboardSourcesState extends State<TcStoryboardSources> {
               spacing: 12,
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(progress),
-                if (generating)
-                  TextButton.icon(
-                    onPressed: stop,
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    label: const Text('생성 중단'),
-                  ),
-              ],
+              children: [Text(progress)],
             ),
           ] else if (notice.isNotEmpty)
             Text(notice),

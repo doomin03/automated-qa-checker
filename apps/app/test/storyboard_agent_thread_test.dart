@@ -1,3 +1,5 @@
+import 'fixtures/project_terminal_view_fixture.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +9,7 @@ import 'package:automated_qa_desktop/app/workbench/view_models/storyboard_agent_
 import 'package:automated_qa_desktop/app/workbench/view_models/storyboard_authoring.dart';
 import 'package:automated_qa_desktop/app/workbench/views/storyboard_agent_panel.dart';
 import 'package:automated_qa_desktop/features/ai_authoring/models/ai_request.dart';
+import 'package:automated_qa_desktop/features/interactive_terminal/view_models/project_agent_sessions.dart';
 import 'package:automated_qa_desktop/features/project_workspace/models/storyboard.dart';
 import 'package:automated_qa_desktop/features/project_workspace/models/workspace.dart';
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
@@ -126,7 +129,8 @@ void main() {
       await tester.runAsync(() async {
         final ws = desktop.workspace;
         await ws.initialize();
-        await ws.createProject('프로젝트');
+        await ws.createProject('프로젝트', parent: dir.path);
+        await isolateTerminalPrograms(ws.repository.directory, dir.path);
         desktop.contract = {'schema': {}, 'example': engine.blueprint};
         desktop.ai.configure(
           const AiSettings(
@@ -239,46 +243,25 @@ void main() {
         await StoryboardAgentThread(author).ask('다른 행의 선택', () => true);
       });
       await tester.tap(find.text('열기'));
-      for (var i = 0; i < 50 && find.text('다시 설명').evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(find.text('Claude Code · QA 에이전트'), findsOneWidget);
-      expect(find.text('다시 설명'), findsOneWidget);
-      expect(find.text('현재 XML 수정안 검토'), findsWidgets);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('story-agent-input'))).dx,
-        greaterThan(600),
-      );
+      final pty = find.byKey(const Key('project-agent-pty'));
+      await waitForTerminalWidget(tester, pty);
+      expect(find.text('작업 문맥'), findsOneWidget);
+      expect(find.byKey(const Key('story-agent-input')), findsNothing);
+      final pool = tester.element(pty).read<ProjectAgentSessions>();
       tester.view.physicalSize = const Size(380, 650);
-      await tester.pumpAndSettle();
-      final action = find.text('새 QA 작성에 사용').last;
-      await tester.ensureVisible(action);
-      await tester.tap(action);
-      await tester.pumpAndSettle();
-      expect(find.text('이 행의 QA XML 생성'), findsOneWidget);
-      expect(find.widgetWithText(TextField, '종료 후 말풍선 숨김 검증'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('전체'));
-      for (var i = 0; i < 50 && find.text('다른 행의 선택').evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      await tester.ensureVisible(find.text('새 QA 작성에 사용'));
-      await tester.tap(find.text('새 QA 작성에 사용'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Settings · open'));
-      await tester.pumpAndSettle();
-      expect(find.text('이 행의 QA XML 생성'), findsOneWidget);
-      expect(find.text('Settings · open'), findsOneWidget);
-      expect(find.widgetWithText(TextField, '종료 후 말풍선 숨김 검증'), findsOneWidget);
+      await tester.pump();
+      final close = find.byTooltip('닫기').hitTestable();
+      await waitForTerminalWidget(tester, close);
+      await tester.tap(close);
+      await waitForTerminalWidget(tester, pty, present: false);
+      final reopen = find.text('전체').hitTestable();
+      await waitForTerminalWidget(tester, reopen);
+      await tester.tap(reopen);
+      await waitForTerminalWidget(tester, pty);
+      await waitForTerminalWidget(tester, close);
+      await tester.tap(close);
+      await waitForTerminalWidget(tester, pty, present: false);
+      await finishTerminalOperation(tester, 'project terminal', pool.closeAll);
       expect(tester.takeException(), isNull);
     },
   );

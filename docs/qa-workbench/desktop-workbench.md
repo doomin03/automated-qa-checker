@@ -2,11 +2,13 @@
 
 2026-12-01 개발 전 제안. 첫 출시에서 QA 담당자가 Windows 앱 하나로 Android 시나리오를 작성하고 실패를 재현해 Jira에 전달하는 여정을 다룬다. W1은 엔진과 실기기 실행 계약을, W2는 Flutter 작업실을, W3는 서버·사용자 웹·관리 업무와 Jira 발행을 담당한다.
 
+현재 배포 작업본의 프로젝트 탭, QA 편집기 도구, 실행 결과와 영상·사진 경로는 [프로젝트와 받은 QA 시작 화면](../project-home.md#현재-화면)에서 확인한다.
+
 ## 현재 출발점
 
 현재 앱에는 프로젝트 홈, 게시 QA/Suite 수신, XML·블록 편집, AI 변경 후보 검토, 명시적 실행, 단계 결과·PNG, QA별 터미널이 있다. 새 작업실은 이 화면을 연결한다. 기존 문서와 편집기, 터미널은 숙련자가 같은 QA에서 열 수 있게 한다. 수신한 QA의 원본 버전과 로컬 사본은 별도로 보존한다. [프로젝트 홈](../../docs/project-home.md) · [XML 작업실](../../docs/xml-block-studio.md) · [현재 구현과 인수 기록](../../docs/handoff/context-20261113.md)
 
-Desktop과 서버 소비 핀은 alpha.10이다. 작업실은 현재 Appium 로컬 설정 JSON 입력과 엔진의 정적 지원 액션 조회를 제공한다. 연결된 기기 목록, 실제 요소 확인, 실행 결과는 서로 다른 관측이다. 실기기 Inspector, Jira 발행, 실제 단말 수용 결과는 개발·인수 대상으로 잡는다. [Desktop 핀](../../apps/app/engine-runtime-pin.json) · [서버 핀](../../packages/contract/runtime/engine-runtime.json) · [현재 기기 상태 표시](../../apps/app/lib/features/run_review/views/capability_panel.dart)
+Desktop과 서버는 alpha.10 엔진을 사용한다. Android 편집기의 **실행 기기**에서 USB 단말이나 이미 실행 중인 에뮬레이터를 선택한다. 엔진은 선택한 기기 ID로 Appium 세션을 요청한다. 연결과 앱 설치 상태는 Android 앱 검사에서, 단계별 판정과 증거는 실행 결과에서 확인한다. [기기 선택과 실행](android-app-qa.md) · [Desktop 핀](../../apps/app/engine-runtime-pin.json) · [서버 핀](../../packages/contract/runtime/engine-runtime.json)
 
 Orca는 저장소 작업마다 별도 작업 공간과 에이전트 터미널을 열고 기준 버전과 변경 사항을 비교한다. QA 작업실에는 이 중 작업별 실행 상태, 세션 격리, 기준 버전 대비 검토를 적용한다. QA 담당자는 프로젝트·QA 이름으로 작업을 열고, 앱이 기준 시나리오 버전과 사본을 관리한다. 제품 코드를 개발하는 팀은 루트의 W1~W3 Git 작업 공간을 사용한다. [Orca 공식 저장소](https://github.com/stablyai/orca) · [Orca 작업 공간 모델](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/worktrees.mdx)
 

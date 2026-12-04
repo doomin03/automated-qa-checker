@@ -1,3 +1,5 @@
+import 'project_folder_dialog.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,7 +9,6 @@ import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/project_workspace/models/storyboard.dart';
 import '../../../features/project_workspace/models/workspace.dart';
 import '../view_models/storyboard_authoring.dart';
-import '../view_models/storyboard_agent_thread.dart';
 import 'project_journeys.dart';
 import 'storyboard_diagram.dart';
 import 'storyboard_dialog.dart';
@@ -307,17 +308,23 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
   String get executionPlatform => vm.session?.executionPlatform ?? 'web';
   String get executionTarget => vm.session?.executionTarget ?? '';
 
-  Future<void> writeStoryboard(ProjectStorySources sources, String goal) =>
-      runAuthoring('스토리보드를 작성하는 중…', (active, progress) async {
-        await vm.draftProject(sources, goal, active, progress);
-        return '';
-      }, draft: true);
-
+  Future<void> writeStoryboard(
+    ProjectStorySources sources,
+    String goal,
+  ) => showStoryboardAgent(
+    context,
+    vm,
+    request:
+        '$goal\n선택한 근거에 기반해 화면별 states와 여정 projectPlan을 담은 스토리보드 JSON을 drafts/에 작성하세요.',
+    sources: terminalSources(sources),
+  );
   Future<void> writePairedStoryboard(List<StorySource> sources) =>
-      runAuthoring('기획과 화면 자료에서 스토리보드를 작성하는 중…', (active, _) async {
-        await vm.draft(sources, active);
-        return '';
-      }, draft: true);
+      showStoryboardAgent(
+        context,
+        vm,
+        request: '선택한 기획·화면 자료의 근거로 states를 담은 스토리보드 JSON을 drafts/에 작성하세요.',
+        sources: sources,
+      );
 
   Future<void> runAuthoring(
     String initialProgress,
@@ -414,15 +421,12 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
       builder: (_) => JourneyTargetDialog(executionPlatform, executionTarget),
     );
     if (result == null || !mounted) return;
-    await runAuthoring('여정별 테스트를 준비하는 중…', (active, progress) async {
-      final outcome = await vm.generateReadyJourneys(
-        result.$1,
-        result.$2,
-        active,
-        progress,
-      );
-      return '${outcome.canceled ? '중단됨 · ' : ''}테스트 ${outcome.generated}개 생성 · 기존 ${outcome.existing}개 · 대기 ${outcome.pending.length}개';
-    });
+    await showStoryboardAgent(
+      context,
+      vm,
+      request:
+          '준비된 여정마다 ${result.$1} QA 초안을 drafts/에 한 파일씩 작성하세요. 실행 대상: ${result.$2}',
+    );
   }
 
   Future<void> showJourneyStatus(ProjectFlowPlan plan) async {
@@ -545,7 +549,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
               Text(
                 draftingStoryboard
                     ? '스토리보드에서 화면별 동작과 기대 결과를 검토한 뒤 실행용 QA XML을 생성할 수 있습니다.'
-                    : 'AI가 여정별 QA XML을 작성합니다. 기기 테스트는 저장한 QA를 실행하면 시작됩니다.',
+                    : '여정별 QA는 터미널에서 작성하고, 후보 XML을 검토해 프로젝트에 저장한 뒤 실행하세요.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -662,19 +666,29 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                 ? child
                 : StoryboardAgentWorkspace(
                     key: ValueKey(vm.sessionId),
-                    thread: StoryboardAgentThread(vm, state: row),
+                    author: vm,
+                    row: row,
                     blocked: saving || inputBusy || batchRunning,
-                    onBusy: (value) {
-                      if (mounted) setState(() => agentBusy = value);
-                    },
                     child: child,
                   );
             if (batchRunning && board != null) return authoringStatus(context);
             if (widget.newSession && vm.session == null) {
               return StoryboardSessionSetup(
                 vm,
+                prepareProject: () async =>
+                    vm.desktop.workspace.repository.projectPath(vm.projectId) !=
+                        null ||
+                    await connectProjectFolder(
+                      context,
+                      vm.desktop.workspace,
+                      destination: vm.projectId,
+                    ),
                 onCreated: () {
-                  if (mounted) setState(() => setupBusy = false);
+                  if (!mounted) return;
+                  setState(() => setupBusy = false);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) showStoryboardAgent(context, vm);
+                  });
                 },
                 onBusy: (v) => setState(() => setupBusy = v),
               );
@@ -691,9 +705,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                       vm,
                       key: sourceKey,
                       sessionMode: vm.session != null,
-                      onGenerateProject: vm.session == null
-                          ? null
-                          : writeStoryboard,
+                      onGenerateProject: writeStoryboard,
                       onGenerateOriginal: vm.session == null
                           ? null
                           : (sources, goal) => runAuthoring(
@@ -709,9 +721,7 @@ class StoryboardWorkspaceState extends State<StoryboardWorkspace> {
                               },
                               draft: true,
                             ),
-                      onGeneratePair: vm.session == null
-                          ? null
-                          : writePairedStoryboard,
+                      onGeneratePair: writePairedStoryboard,
                       onBusy: (v) => setState(() => setupBusy = v),
                     ),
                   ),

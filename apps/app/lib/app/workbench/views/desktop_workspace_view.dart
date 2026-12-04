@@ -19,9 +19,10 @@ import 'xml_block_studio.dart';
 import '../view_models/xml_block_workbench_view_model.dart';
 import '../../../core/widgets/model_text_field.dart';
 import '../../../features/ai_authoring/models/ai_request.dart';
-import '../../../features/ai_authoring/views/qa_agent_panel.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
 import '../../../features/run_review/views/run_results.dart';
+import '../../../features/run_review/views/android_run_device_button.dart';
+import '../../../features/run_review/views/connected_android_devices.dart';
 import '../../../features/run_review/views/journey_media_dialog.dart';
 import '../../../features/run_review/views/jira_draft_dialog.dart';
 import '../../../features/run_review/views/engine_settings_fields.dart';
@@ -41,8 +42,7 @@ class DesktopWorkspaceView extends StatefulWidget {
 }
 
 class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
-  bool _flow = true, _navigation = false, _assistant = true, _results = false;
-  bool _compactAgent = false;
+  bool _flow = false, _navigation = false, _results = false;
   ({
     String projectId,
     String documentId,
@@ -570,63 +570,6 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     );
   }
 
-  Widget _ai(DesktopWorkspaceViewModel vm, XmlBlockWorkbenchViewModel blocks) {
-    final ws = vm.workspace;
-    final project = ws.project!, qa = ws.qa!;
-    final session = qa.sessionId == null
-        ? null
-        : project.session(qa.sessionId!);
-    final provider =
-        session?.profile.provider ??
-        project.agentProvider ??
-        vm.ai.settings.provider;
-    final composing = blocks.enabled && blocks.instances.isNotEmpty;
-    return Column(
-      children: [
-        if (composing)
-          ListTile(
-            dense: true,
-            title: const Text('블록 조합 편집 중'),
-            subtitle: const Text('조합을 검증한 뒤 실행 XML의 수정을 요청할 수 있습니다.'),
-            trailing: TextButton(
-              onPressed: !vm.busy && !blocks.busy && blocks.current
-                  ? () => _directDocument(showSource: true)
-                  : null,
-              child: const Text('XML 편집'),
-            ),
-          ),
-        Expanded(
-          child: QaAgentPanel(
-            key: ValueKey('agent/${ws.projectId}/${ws.qaId}'),
-            model: vm.ai,
-            projectId: ws.projectId!,
-            qaId: ws.qaId!,
-            projectName: ws.project!.name,
-            qaName: ws.qa!.name,
-            provider: provider,
-            modelId: session?.profile.model ?? vm.authoringModelFor(provider),
-            resolveSettings: vm.settingsForAuthoring,
-            sessions: vm.agentSessions,
-            selectedNode: vm.selectedNode,
-            onSend: vm.generate,
-            onApply: () {
-              if (composing || blocks.busy || !vm.applyProposal()) return false;
-              if (blocks.enabled) blocks.setEnabled(false);
-              setState(() {
-                _flow = false;
-                _compiledPreview = false;
-              });
-              return true;
-            },
-            onUndo: vm.canUndoAi ? vm.undoAi : null,
-            enabled:
-                !vm.busy && !blocks.busy && !composing && vm.contract != null,
-          ),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<DesktopWorkspaceViewModel>();
@@ -637,6 +580,9 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     final compact =
         MediaQuery.sizeOf(context).width < 1100 ||
         MediaQuery.textScalerOf(context).scale(13) > 16;
+    final narrow =
+        MediaQuery.sizeOf(context).width <
+        470 * MediaQuery.textScalerOf(context).scale(13) / 13;
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -644,7 +590,7 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             children: [
               Container(
                 height: workbenchLineHeight(context, 52),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 16),
                 color: Theme.of(context).colorScheme.surface,
                 child: Row(
                   children: [
@@ -739,39 +685,42 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                         child: Text('파일'),
                       ),
                     ),
-                    PopupMenuButton<String>(
-                      tooltip: '편집',
-                      onSelected: (value) {
-                        final blocks = context
-                            .read<XmlBlockWorkbenchViewModel>();
-                        if (value == 'undo') blocks.undo();
-                        if (value == 'redo') blocks.redo();
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'undo',
-                          child: Text('실행 취소'),
+                    if (ws.qa != null)
+                      PopupMenuButton<String>(
+                        tooltip: '편집',
+                        onSelected: (value) {
+                          final blocks = context
+                              .read<XmlBlockWorkbenchViewModel>();
+                          if (value == 'undo') blocks.undo();
+                          if (value == 'redo') blocks.redo();
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'undo',
+                            child: Text('실행 취소'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'redo',
+                            child: Text('다시 실행'),
+                          ),
+                        ],
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: Text('편집'),
                         ),
-                        const PopupMenuItem(
-                          value: 'redo',
-                          child: Text('다시 실행'),
-                        ),
-                      ],
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('편집'),
                       ),
-                    ),
                     PopupMenuButton<String>(
                       tooltip: '보기',
                       onSelected: (value) {
+                        if (value == 'advanced') _advanced(vm);
+                        if (value == 'theme') widget.onToggleTheme?.call();
                         if (value == 'navigation') {
                           _openNavigation(compact);
                         }
                         if (value == 'results') {
                           _showResults();
                         }
-                        if (value == 'assistant') _openAssistant(compact);
+                        if (value == 'assistant') _openAssistant();
                         if (value == 'project-terminal') {
                           openProjectAgentTerminal(context, ws);
                         }
@@ -788,19 +737,33 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                         if (value == 'settings') _settings();
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'navigation',
-                          child: Text('프로젝트 탐색'),
-                        ),
-                        const PopupMenuItem(
-                          value: 'results',
-                          child: Text('출력 / 결과'),
-                        ),
-                        PopupMenuItem(
-                          value: 'assistant',
-                          enabled: ws.qa != null,
-                          child: const Text('QA 에이전트 열기 / 닫기'),
-                        ),
+                        if (ws.qa != null)
+                          const PopupMenuItem(
+                            value: 'navigation',
+                            child: Text('프로젝트 탐색'),
+                          ),
+                        if (ws.qa != null)
+                          const PopupMenuItem(
+                            value: 'results',
+                            child: Text('출력 / 결과'),
+                          ),
+                        if (ws.qa != null)
+                          PopupMenuItem(
+                            value: 'assistant',
+                            enabled: ws.qa != null,
+                            child: const Text('QA 에이전트 터미널'),
+                          ),
+                        if (ws.qa != null)
+                          PopupMenuItem(
+                            value: 'advanced',
+                            enabled: !vm.busy,
+                            child: const Text('고급 기능'),
+                          ),
+                        if (widget.onToggleTheme != null)
+                          const PopupMenuItem(
+                            value: 'theme',
+                            child: Text('테마 전환'),
+                          ),
                         if (ws.projectId != null) ...[
                           const PopupMenuItem(
                             value: 'project-terminal',
@@ -827,12 +790,13 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    QaTab(
-                      label: '홈',
-                      icon: Icons.format_list_bulleted,
-                      selected: ws.qa == null,
-                      onPressed: home.busy ? null : () => _select(null, null),
-                    ),
+                    if (!narrow)
+                      QaTab(
+                        label: '홈',
+                        icon: Icons.format_list_bulleted,
+                        selected: ws.qa == null,
+                        onPressed: home.busy ? null : () => _select(null, null),
+                      ),
                     if (ws.project != null && !compact)
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 260),
@@ -855,42 +819,37 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                       )
                     else
                       const Spacer(),
-                    if (!compact)
-                      TextButton(
-                        onPressed: _settings,
-                        child: const Text('실행 환경 / 연결'),
-                      ),
-                    if (widget.onToggleTheme != null)
-                      IconButton(
-                        tooltip: '테마 전환',
-                        onPressed: widget.onToggleTheme,
-                        icon: Icon(
-                          Theme.of(context).brightness == Brightness.dark
-                              ? Icons.light_mode_outlined
-                              : Icons.dark_mode_outlined,
-                          size: 18,
+                    if (ws.qa != null)
+                      if (narrow)
+                        IconButton(
+                          tooltip: '탐색',
+                          icon: const Icon(
+                            Icons.account_tree_outlined,
+                            size: 18,
+                          ),
+                          onPressed: () => _openNavigation(compact),
+                        )
+                      else
+                        TextButton(
+                          onPressed: () => _openNavigation(compact),
+                          child: const Text('탐색'),
                         ),
-                      ),
-                    TextButton(
-                      onPressed: () => _openNavigation(compact),
-                      child: const Text('탐색'),
-                    ),
                     if (ws.qa != null)
                       Padding(
                         padding: const EdgeInsets.only(left: 4),
-                        child: OutlinedButton.icon(
-                          key: const Key('toggle-qa-agent'),
-                          onPressed: () => _openAssistant(compact),
-                          icon: Icon(
-                            compact && _compactAgent
-                                ? Icons.edit_note
-                                : Icons.forum_outlined,
-                            size: 17,
-                          ),
-                          label: Text(
-                            compact && _compactAgent ? 'QA 편집기' : 'QA 에이전트',
-                          ),
-                        ),
+                        child: narrow
+                            ? IconButton(
+                                key: const Key('toggle-qa-agent'),
+                                tooltip: 'QA 에이전트',
+                                icon: const Icon(Icons.terminal, size: 19),
+                                onPressed: _openAssistant,
+                              )
+                            : OutlinedButton.icon(
+                                key: const Key('toggle-qa-agent'),
+                                onPressed: () => _openAssistant(),
+                                icon: const Icon(Icons.terminal, size: 17),
+                                label: const Text('QA 에이전트'),
+                              ),
                       ),
                   ],
                 ),
@@ -910,14 +869,9 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                   ],
                 ),
               if (!vm.initialized)
-                const Column(
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Text('실행 환경 확인 중 · 첫 파일 검증에는 시간이 걸릴 수 있습니다.'),
-                    ),
-                    LinearProgressIndicator(),
-                  ],
+                const LinearProgressIndicator(
+                  minHeight: 2,
+                  semanticsLabel: '실행 환경 확인 중',
                 ),
               Expanded(
                 child: ws.qa == null
@@ -945,73 +899,9 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                               child: _qaNavigation(vm, dialog: false),
                             ),
                           Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, area) {
-                                final showAgent = compact
-                                    ? _compactAgent
-                                    : _assistant;
-                                final paneWidth = compact
-                                    ? area.maxWidth
-                                    : (bounds.maxWidth * .30)
-                                          .clamp(338.0, 440.0)
-                                          .toDouble();
-                                return Stack(
-                                  children: [
-                                    Positioned(
-                                      left: 0,
-                                      top: 0,
-                                      bottom: 0,
-                                      right: !compact && showAgent
-                                          ? paneWidth + 1
-                                          : 0,
-                                      child: Offstage(
-                                        offstage: compact && showAgent,
-                                        child: ExcludeFocus(
-                                          excluding: compact && showAgent,
-                                          child: KeyedSubtree(
-                                            key: const ValueKey(
-                                              'workbench-editor',
-                                            ),
-                                            child: TickerMode(
-                                              enabled: !compact || !showAgent,
-                                              child: _editor(vm),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      width: paneWidth,
-                                      right: 0,
-                                      top: 0,
-                                      bottom: 0,
-                                      child: Offstage(
-                                        offstage: !showAgent,
-                                        child: ExcludeFocus(
-                                          excluding: !showAgent,
-                                          child: Material(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .surface,
-                                            shape: compact
-                                                ? null
-                                                : Border(
-                                                    left: BorderSide(
-                                                      color: Theme.of(context)
-                                                          .dividerColor,
-                                                    ),
-                                                  ),
-                                            child: TickerMode(
-                                              enabled: showAgent,
-                                              child: _ai(vm, blocks),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
+                            child: KeyedSubtree(
+                              key: const ValueKey('workbench-editor'),
+                              child: _editor(vm),
                             ),
                           ),
                         ],
@@ -1035,38 +925,49 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                             .clamp(100, 260),
                   ),
                 ),
-              Container(
-                height: workbenchLineHeight(context, 26),
-                color: Theme.of(context).colorScheme.surface,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    if (ws.project != null) ...[
-                      Icon(
-                        vm.dirty || blocks.dirty
-                            ? Icons.edit_outlined
-                            : Icons.check_circle_outline,
-                        size: 14,
-                        color: vm.dirty || blocks.dirty
-                            ? Theme.of(context).colorScheme.tertiary
-                            : Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(vm.dirty || blocks.dirty ? '저장하지 않은 변경' : '저장됨'),
+              if (ws.qa != null &&
+                  (vm.dirty ||
+                      blocks.dirty ||
+                      !{
+                        'idle',
+                        'not_started',
+                        'unrun',
+                      }.contains(vm.work.run.status)))
+                Container(
+                  key: const Key('workbench-status'),
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 3,
+                  ),
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  child: Row(
+                    children: [
+                      if (vm.dirty || blocks.dirty) ...[
+                        const Icon(Icons.edit_outlined, size: 13),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '저장하지 않은 변경',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      if (!{
+                        'idle',
+                        'not_started',
+                        'unrun',
+                      }.contains(vm.work.run.status))
+                        Flexible(
+                          child: WorkbenchRunStatus(
+                            vm.work.run.status,
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
                     ],
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        ws.qa?.name ?? ws.project?.name ?? '프로젝트 선택',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Flexible(child: WorkbenchRunStatus(vm.work.run.status)),
-                  ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -1148,13 +1049,20 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     );
   }
 
-  void _openAssistant(bool compact) => setState(() {
-    if (compact) {
-      _compactAgent = !_compactAgent;
-    } else {
-      _assistant = !_assistant;
-    }
-  });
+  Future<void> _openAssistant() async {
+    final vm = context.read<DesktopWorkspaceViewModel>();
+    final qa = vm.workspace.qa;
+    if (qa == null) return;
+    await openProjectAgentTerminal(
+      context,
+      vm.workspace,
+      primary: true,
+      scopeLabel: qa.name,
+      author: StoryboardAuthoring(vm, sessionId: qa.sessionId),
+      document: qa,
+      nodeId: vm.selectedNode,
+    );
+  }
 
   Future<void> _importBlock({bool usePath = false}) async {
     final vm = context.read<DesktopWorkspaceViewModel>();
@@ -1266,117 +1174,161 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
     blocks.setEnabled(false);
     setState(() {
       _flow = !showSource;
-      if (showSource) _compactAgent = false;
       _compiledPreview = false;
     });
   }
 
+  Future<void> _advanced(DesktopWorkspaceViewModel vm) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('실행·디자인·공유 고급 기능'),
+      content: WorkbenchDialogBody(
+        width: 850,
+        height: 650,
+        child: RunPanel(
+          openReceivedHome: () async {
+            final home = context.read<ProjectHomeViewModel>();
+            Navigator.pop(context);
+            await _select(null, null);
+            if (mounted && vm.workspace.qa == null) {
+              home.navigate('available');
+            }
+          },
+          execute: vm.execute,
+          validate: vm.validate,
+          blocked: vm.ai.busy,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('닫기'),
+        ),
+      ],
+    ),
+  );
+
   Widget _editor(DesktopWorkspaceViewModel vm) {
     final blocks = context.watch<XmlBlockWorkbenchViewModel>();
+    final controls = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton.icon(
+            key: const Key('workspace-save'),
+            onPressed: vm.busy || blocks.busy ? null : _saveDocument,
+            icon: const Icon(Icons.save_outlined, size: 16),
+            label: const Text('저장'),
+          ),
+          const SizedBox(width: 4),
+          OutlinedButton.icon(
+            key: const Key('workspace-validate'),
+            onPressed: vm.busy || blocks.busy ? null : _validateDocument,
+            icon: const Icon(Icons.rule, size: 16),
+            label: const Text('검증'),
+          ),
+          const SizedBox(width: 6),
+          FilledButton.icon(
+            key: const Key('workspace-run'),
+            onPressed: blocks.canExecuteDocument
+                ? () async {
+                    _showResults(toggle: false);
+                    await blocks.executeDocument();
+                  }
+                : null,
+            icon: const Icon(Icons.play_arrow_rounded, size: 17),
+            label: const Text('실행'),
+          ),
+          if (vm.work.run.running)
+            TextButton(onPressed: vm.work.cancel, child: const Text('취소')),
+          if (!blocks.enabled)
+            DesignReferenceButton(
+              compact: true,
+              blocked: vm.busy || blocks.busy,
+            ),
+          if (vm.workspace.qa?.storyboardStateKey != null)
+            TextButton.icon(
+              onPressed: vm.busy ? null : _openStoryboard,
+              icon: const Icon(Icons.account_tree_outlined, size: 16),
+              label: const Text('스토리보드'),
+            ),
+          if (blocks.busy)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+        ],
+      ),
+    );
+    final modes = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () {
+              blocks.setEnabled(true);
+              setState(() => _compiledPreview = false);
+            },
+            style: TextButton.styleFrom(
+              backgroundColor: _composition && !_compiledPreview
+                  ? Theme.of(context).colorScheme.surfaceContainer
+                  : null,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 240),
+              child: Text(
+                'XML 블록${blocks.dirty ? ' *' : ''}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: vm.busy || blocks.busy ? null : _directDocument,
+            style: TextButton.styleFrom(
+              backgroundColor: !_composition && _flow
+                  ? Theme.of(context).colorScheme.surfaceContainer
+                  : null,
+            ),
+            child: const Text('Flow'),
+          ),
+          TextButton(
+            key: const Key('qa-source-mode'),
+            onPressed: () {
+              if (_composition) {
+                setState(() => _compiledPreview = true);
+              } else {
+                if (vm.work.flow.isDirty) vm.applyFlow();
+                setState(() => _flow = false);
+              }
+            },
+            style: TextButton.styleFrom(
+              backgroundColor:
+                  (_composition && _compiledPreview) ||
+                      (!_composition && !_flow)
+                  ? Theme.of(context).colorScheme.surfaceContainer
+                  : null,
+            ),
+            child: Text(
+              _composition
+                  ? '생성 XML'
+                  : vm.work.source.trimLeft().startsWith('{')
+                  ? 'JSON 원문'
+                  : 'XML 원문',
+            ),
+          ),
+        ],
+      ),
+    );
     return LayoutBuilder(
       builder: (context, bounds) => Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            color: Theme.of(context).colorScheme.surface,
-            height: workbenchLineHeight(context, 46),
-            child: Row(
-              children: [
-                if (bounds.maxWidth >= 680) ...[
-                  const Icon(Icons.description_outlined, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          vm.workspace.qa!.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        if (MediaQuery.textScalerOf(context).scale(14) <= 17)
-                          Text(
-                            vm.dirty || blocks.dirty ? '저장할 변경 있음' : '저장됨',
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-                Flexible(
-                  flex: bounds.maxWidth >= 680 ? 3 : 1,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        TextButton.icon(
-                          key: const Key('workspace-save'),
-                          onPressed: vm.busy || blocks.busy
-                              ? null
-                              : _saveDocument,
-                          icon: const Icon(Icons.save_outlined, size: 16),
-                          label: const Text('저장'),
-                        ),
-                        const SizedBox(width: 4),
-                        OutlinedButton.icon(
-                          key: const Key('workspace-validate'),
-                          onPressed: vm.busy || blocks.busy
-                              ? null
-                              : _validateDocument,
-                          icon: const Icon(Icons.rule, size: 16),
-                          label: const Text('검증'),
-                        ),
-                        const SizedBox(width: 6),
-                        FilledButton.icon(
-                          key: const Key('workspace-run'),
-                          onPressed: blocks.canExecuteDocument
-                              ? () async {
-                                  _showResults(toggle: false);
-                                  await blocks.executeDocument();
-                                }
-                              : null,
-                          icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                          label: const Text('실행'),
-                        ),
-                        if (vm.work.run.running)
-                          TextButton(
-                            onPressed: vm.work.cancel,
-                            child: const Text('취소'),
-                          ),
-                        if (!blocks.enabled)
-                          DesignReferenceButton(
-                            compact: true,
-                            blocked: vm.busy || blocks.busy,
-                          ),
-                        if (vm.workspace.qa?.storyboardStateKey != null)
-                          TextButton.icon(
-                            onPressed: vm.busy ? null : _openStoryboard,
-                            icon: const Icon(
-                              Icons.account_tree_outlined,
-                              size: 16,
-                            ),
-                            label: const Text('스토리보드'),
-                          ),
-                        if (blocks.busy)
-                          const Padding(
-                            padding: EdgeInsets.all(8),
-                            child: SizedBox.square(
-                              dimension: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: double.infinity,
-            height: workbenchLineHeight(context),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               border: Border(
@@ -1385,68 +1337,58 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                 ),
               ),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      blocks.setEnabled(true);
-                      setState(() => _compiledPreview = false);
-                    },
-                    style: TextButton.styleFrom(
-                      backgroundColor: _composition && !_compiledPreview
-                          ? Theme.of(context).colorScheme.surfaceContainer
-                          : null,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child:
+                bounds.maxWidth >=
+                    850 * MediaQuery.textScalerOf(context).scale(13) / 13
+                ? SizedBox(
+                    height: workbenchLineHeight(context, 44),
+                    child: Row(
+                      children: [
+                        modes,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: controls,
+                          ),
+                        ),
+                      ],
                     ),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 240),
-                      child: Text(
-                        'XML 블록${blocks.dirty ? ' *' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: workbenchLineHeight(context, 40),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: controls,
+                        ),
                       ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: vm.busy || blocks.busy ? null : _directDocument,
-                    style: TextButton.styleFrom(
-                      backgroundColor: !_composition && _flow
-                          ? Theme.of(context).colorScheme.surfaceContainer
-                          : null,
-                    ),
-                    child: const Text('Flow'),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      if (_composition) {
-                        setState(() => _compiledPreview = true);
-                      } else {
-                        if (vm.work.flow.isDirty) vm.applyFlow();
-                        setState(() => _flow = false);
-                      }
-                    },
-                    style: TextButton.styleFrom(
-                      backgroundColor:
-                          (_composition && _compiledPreview) ||
-                              (!_composition && !_flow)
-                          ? Theme.of(context).colorScheme.surfaceContainer
-                          : null,
-                    ),
-                    child: Text(_composition ? '생성 XML' : 'XML 원문'),
-                  ),
-                  if (_composition)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Text(
-                        blocks.current ? '조합됨' : '조합 전',
-                        style: Theme.of(context).textTheme.labelSmall,
+                      SizedBox(
+                        height: workbenchLineHeight(context, 34),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: modes,
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ),
+                    ],
+                  ),
           ),
+          if (vm.documentPlatform == 'android')
+            ConnectedAndroidDevices(
+              key: ValueKey(vm.workspace.qaId),
+              heading: AndroidRunDeviceButton(
+                desktop: vm,
+                blocked: blocks.busy,
+              ),
+              appiumConfig: vm.work.settings.execution.appiumConfig,
+              onDevice: vm.busy || blocks.busy || vm.journeys?.occupied == true
+                  ? null
+                  : (device) =>
+                        vm.selectAndroidRunDevice(device.serial, vm.stamp),
+            ),
           Expanded(
             child: AbsorbPointer(
               absorbing: vm.work.run.running || vm.ai.busy,
@@ -1490,10 +1432,21 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                TextButton(
+                TextButton.icon(
+                  icon: const Icon(Icons.list_alt_outlined, size: 16),
                   onPressed: _showResults,
-                  child: Text(_inlineResults ? '결과 접기' : '실행 로그 / 결과'),
+                  label: Text(_inlineResults ? '결과 접기' : '실행 로그 / 결과'),
                 ),
+                if (vm.journeys != null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.perm_media_outlined, size: 16),
+                    label: const Text('영상·사진'),
+                    onPressed: () => showJourneyMedia(
+                      context,
+                      projectId: vm.workspace.projectId!,
+                      qa: vm.workspace.qa,
+                    ),
+                  ),
                 if (vm.selectedNode != null)
                   TextButton(
                     onPressed: vm.busy
@@ -1517,41 +1470,6 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
                           },
                     child: Text('속성: ${vm.selectedNode}'),
                   ),
-                TextButton(
-                  onPressed: vm.busy
-                      ? null
-                      : () => showDialog<void>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('실행·디자인·공유 고급 기능'),
-                            content: WorkbenchDialogBody(
-                              width: 850,
-                              height: 650,
-                              child: RunPanel(
-                                openReceivedHome: () async {
-                                  final home = context
-                                      .read<ProjectHomeViewModel>();
-                                  Navigator.pop(context);
-                                  await _select(null, null);
-                                  if (mounted && vm.workspace.qa == null) {
-                                    home.navigate('available');
-                                  }
-                                },
-                                execute: vm.execute,
-                                validate: vm.validate,
-                                blocked: vm.ai.busy,
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('닫기'),
-                              ),
-                            ],
-                          ),
-                        ),
-                  child: const Text('고급 기능'),
-                ),
               ],
             ),
           ),
@@ -1863,9 +1781,11 @@ class _XmlSourceState extends State<_XmlSource> {
     maxLines: null,
     minLines: null,
     style: const TextStyle(fontFamily: 'Consolas', fontSize: 13),
+    textAlignVertical: TextAlignVertical.top,
     decoration: const InputDecoration(
-      border: OutlineInputBorder(),
-      labelText: '전체 QA 원문 · XML / JSON',
+      border: InputBorder.none,
+      contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      hintText: 'QA 원문',
     ),
   );
 }

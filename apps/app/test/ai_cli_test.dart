@@ -26,6 +26,22 @@ class _HeldOutputProcess extends Fake implements Process {
 }
 
 void main() {
+  test('desktop provider cannot submit a headless authoring turn', () async {
+    final AiCliService desktop = DesktopCliDiagnostics();
+    addTearDown(desktop.dispose);
+    expect(desktop, isNot(isA<StructuredAiCliService>()));
+    await expectLater(
+      desktop.generate(
+        const AiSettings(),
+        Directory.systemTemp,
+        'review',
+        (_) {},
+      ),
+      throwsA(
+        isA<StateError>().having((e) => e.message, 'action', contains('터미널')),
+      ),
+    );
+  });
   final dart = testDartExecutable();
   late Directory dir;
   setUp(() async {
@@ -36,11 +52,36 @@ void main() {
   });
   test('diagnosis checks supported CLI, missing provider/path and auth failure without exposing credentials', () async {
     for (final authenticated in [true, false]) {
-      final service = LocalAiCliService(startProcess: (exe, args, cwd) => Process.start(dart, ['test/fixtures/ai_cli_fixture.dart', args.singleOrNull == '--version' ? 'diagnose' : authenticated ? 'auth-ok' : 'auth-fail', cwd.path]));
-      if (authenticated) { expect(await service.diagnose(AiSettings(executable: dart)), contains('기존 CLI 로그인 확인')); }
-      else { await expectLater(service.diagnose(AiSettings(executable: dart)), throwsA(isA<AiFailure>())); }
-      await expectLater(service.diagnose(AiSettings(provider: 'claude', executable: dart)), throwsA(isA<AiFailure>()));
-      await expectLater(service.diagnose(const AiSettings(executable: 'missing.exe')), throwsA(isA<AiFailure>()));
+      final service = LocalAiCliService(
+        startProcess: (exe, args, cwd) => Process.start(dart, [
+          'test/fixtures/ai_cli_fixture.dart',
+          args.singleOrNull == '--version'
+              ? 'diagnose'
+              : authenticated
+              ? 'auth-ok'
+              : 'auth-fail',
+          cwd.path,
+        ]),
+      );
+      if (authenticated) {
+        expect(
+          await service.diagnose(AiSettings(executable: dart)),
+          contains('기존 CLI 로그인 확인'),
+        );
+      } else {
+        await expectLater(
+          service.diagnose(AiSettings(executable: dart)),
+          throwsA(isA<AiFailure>()),
+        );
+      }
+      await expectLater(
+        service.diagnose(AiSettings(provider: 'claude', executable: dart)),
+        throwsA(isA<AiFailure>()),
+      );
+      await expectLater(
+        service.diagnose(const AiSettings(executable: 'missing.exe')),
+        throwsA(isA<AiFailure>()),
+      );
       service.dispose();
     }
   });

@@ -15,6 +15,44 @@ import 'journey_media_dialog.dart';
 String _selectorLabel(AndroidSelector selector) =>
     '${selector.strategy == AndroidSelectorStrategy.id ? '리소스 ID' : '접근성 ID'} · ${selector.value}';
 
+Future<String?> chooseAndroidRunDevice(
+  BuildContext context,
+  AndroidInspectorViewModel inspector,
+) => showDialog<String>(
+  context: context,
+  builder: (dialogContext) => ListenableBuilder(
+    listenable: inspector,
+    builder: (context, _) => AlertDialog(
+      title: const Text('QA 실행 기기'),
+      scrollable: true,
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Devices(inspector),
+            if (inspector.busy) const LinearProgressIndicator(),
+            if (inspector.error != null) Text(inspector.error!),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: inspector.busy || inspector.serial == null
+              ? null
+              : () => Navigator.pop(dialogContext, inspector.serial),
+          child: const Text('이 기기 사용'),
+        ),
+      ],
+    ),
+  ),
+);
+
 class AndroidInspectorDialog extends StatelessWidget {
   const AndroidInspectorDialog({super.key, required this.create});
   final Future<bool> Function(String name, String source, String config) create;
@@ -251,7 +289,14 @@ class _Devices extends StatelessWidget {
                     : Icons.smartphone,
               ),
               title: Text(
-                d.model.isEmpty ? d.serial : '${d.model} · ${d.serial}',
+                d.model.isEmpty
+                    ? d.serial
+                    : vm.devices
+                              .where((other) => other.model == d.model)
+                              .length >
+                          1
+                    ? '${d.model} · ${d.serial}'
+                    : d.model.replaceAll('_', ' '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),

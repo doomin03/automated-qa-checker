@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/widgets/item_picker.dart';
 import '../../interactive_terminal/views/voice_plan_terminal.dart';
 import '../models/voice_qa_plan.dart';
+import '../../project_workspace/view_models/workspace_view_model.dart';
 import '../services/android_inspector_service.dart';
 import '../services/voice_playback_service.dart';
 import '../services/voice_qa_store.dart';
@@ -23,6 +24,16 @@ Future<void> showVoiceQaDialog(
     );
     return;
   }
+  final workspace = context.read<WorkspaceViewModel>();
+  final project = workspace.workspace.projects
+      .where((p) => p.id == inspector.projectId)
+      .firstOrNull;
+  final sessionId = workspace.projectId == project?.id
+      ? workspace.qa?.sessionId
+      : null;
+  final profile = sessionId == null
+      ? null
+      : project?.session(sessionId)?.profile;
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -34,6 +45,11 @@ Future<void> showVoiceQaDialog(
         serial: inspector.serial,
       ),
       child: VoiceQaDialog(
+        projectId: inspector.projectId,
+        agentProvider: profile?.provider ?? project?.agentProvider,
+        agentModel: profile?.model,
+        chooseProvider: (provider) =>
+            workspace.chooseProjectAgent(inspector.projectId, provider),
         package: inspector.package,
         name: name,
         tc: tc,
@@ -49,13 +65,19 @@ class VoiceQaDialog extends StatefulWidget {
   const VoiceQaDialog({
     super.key,
     required this.package,
+    required this.projectId,
+    this.agentProvider,
+    this.agentModel,
+    this.chooseProvider,
     this.tc = '',
     this.name = '',
     this.expected = '',
     this.selector,
     this.field = AndroidTextField.visibleText,
   });
-  final String package, tc, name, expected;
+  final String projectId, package, tc, name, expected;
+  final String? agentProvider, agentModel;
+  final Future<bool> Function(String)? chooseProvider;
   final AndroidTextField field;
   final AndroidSelector? selector;
   @override
@@ -191,6 +213,10 @@ class _VoiceQaDialogState extends State<VoiceQaDialog> {
     }
     await showVoicePlanTerminal(
       context,
+      projectId: widget.projectId,
+      initialProvider: widget.agentProvider,
+      initialModel: widget.agentModel,
+      chooseProvider: widget.chooseProvider,
       plan: before.toJson(),
       voice: vm,
       apply: (updated) async {

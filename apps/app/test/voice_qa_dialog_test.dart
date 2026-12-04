@@ -44,6 +44,7 @@ void main() {
             body: ChangeNotifierProvider.value(
               value: vm,
               child: const VoiceQaDialog(
+                projectId: 'test-project',
                 name: '발화 후 문구',
                 package: 'org.example.app',
                 tc: 'TC 4',

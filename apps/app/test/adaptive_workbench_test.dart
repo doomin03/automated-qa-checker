@@ -1,3 +1,5 @@
+import 'fixtures/project_terminal_view_fixture.dart';
+
 import 'dart:io';
 import 'dart:convert';
 
@@ -16,6 +18,8 @@ import 'package:automated_qa_desktop/app/workbench/views/adaptive_workbench.dart
 import 'package:automated_qa_desktop/app/workbench/view_models/project_home_view_model.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/terminal_workbench_view_model.dart';
 import 'package:automated_qa_desktop/features/interactive_terminal/models/terminal_profile.dart';
+
+import 'package:automated_qa_desktop/features/interactive_terminal/view_models/project_agent_sessions.dart';
 
 import 'terminal_workspace_test.dart' show IdleTerminal;
 
@@ -79,6 +83,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.runAsync(() => isolateTerminalPrograms(dir.path, dir.path));
+    late ProjectAgentSessions projectTerminals;
     late DesktopWorkspaceViewModel vm;
     late XmlBlockWorkbenchViewModel blocks;
     late ProjectHomeViewModel home;
@@ -97,6 +103,7 @@ void main() {
         child: Builder(
           builder: (context) {
             vm = context.read<DesktopWorkspaceViewModel>();
+            projectTerminals = context.read<ProjectAgentSessions>();
             blocks = context.read<XmlBlockWorkbenchViewModel>();
             home = context.read<ProjectHomeViewModel>();
             terminals = context.read<TerminalWorkbenchViewModel>();
@@ -115,7 +122,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.runAsync(
-      () => vm.createProject('긴 한국어 프로젝트 이름으로 화면 배치와 탐색 상태를 확인합니다'),
+      () => vm.createProject(
+        '긴 한국어 프로젝트 이름으로 화면 배치와 탐색 상태를 확인합니다',
+        parent: dir.path,
+      ),
     );
     await tester.runAsync(() => vm.createQa('작은 창에서 작성하고 실행할 수 있는 긴 이름의 QA'));
     for (var i = 0; i < 100 && blocks.busy; i++) {
@@ -134,20 +144,24 @@ void main() {
       tester.getRect(validate).right,
       lessThanOrEqualTo(tester.getRect(runButton).left),
     );
-    expect(find.text('QA 에이전트'), findsOneWidget);
+    expect(
+      find.byKey(const Key('toggle-qa-agent')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('고급 기능'), findsNothing);
+    expect(find.text('실행 환경 / 연결'), findsNothing);
+    expect(find.byKey(const Key('studio-library')), findsNothing);
+    expect(find.byKey(const Key('studio-inspector')), findsNothing);
+    expect(find.widgetWithText(TextButton, '영상·사진'), findsOneWidget);
     await tester.tap(find.byKey(const Key('toggle-qa-agent')));
-    await tester.pumpAndSettle();
-    final composer = find.byKey(const Key('ai-request'));
-    expect(composer.hitTestable(), findsOneWidget);
-    await tester.enterText(composer, '안 보낸 QA 질문');
-    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
+    await waitForTerminalWidget(
+      tester,
+      find.byKey(const Key('project-agent-pty')),
+    );
+    expect(find.byKey(const Key('ai-request')), findsNothing);
+    await tester.tap(find.byTooltip('닫기'));
     await tester.pumpAndSettle();
     expect(validate.hitTestable(), findsOneWidget);
-    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
-    await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(composer).controller!.text, '안 보낸 QA 질문');
-    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
-    await tester.pumpAndSettle();
     expect(find.text('문서 이름'), findsNothing);
     await tester.tap(find.byTooltip('파일'));
     await tester.pumpAndSettle();
@@ -186,11 +200,17 @@ void main() {
     tester.view.physicalSize = const Size(1440, 900);
     tester.platformDispatcher.textScaleFactorTestValue = 1;
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('studio-library')), findsNothing);
+    expect(find.byKey(const Key('studio-inspector')), findsNothing);
+    await tester.tap(find.text('라이브러리'));
+    await tester.pump();
+    expect(find.byKey(const Key('studio-library')), findsOneWidget);
+    await tester.tap(find.text('라이브러리'));
+    await tester.pump();
+    expect(find.byKey(const Key('studio-library')), findsNothing);
     await tester.tap(find.text('탐색').first);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ai-request')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('toggle-qa-agent')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ai-request')), findsNothing);
     final canvasController = tester
         .widget<InteractiveViewer>(find.byKey(const Key('xml-block-viewport')))
         .transformationController!;
@@ -293,8 +313,8 @@ void main() {
     }
     blocks.setEnabled(false);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('XML 원문'));
-    await tester.tap(find.text('XML 원문'));
+    await tester.ensureVisible(find.byKey(const Key('qa-source-mode')));
+    await tester.tap(find.byKey(const Key('qa-source-mode')));
     await tester.pumpAndSettle();
     final rawField = find.byKey(const Key('workspace-source'));
     await tester.tap(rawField);
@@ -391,6 +411,7 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'home $size / $scale');
+        expect(find.byType(DropdownButton<String>), findsNothing);
         final detail = find.byKey(const Key('compact-detail'));
         if (detail.evaluate().isNotEmpty) {
           await tester.tap(detail);
@@ -410,6 +431,18 @@ void main() {
         await tester.pumpAndSettle();
       }
     }
+    await finishTerminalOperation(
+      tester,
+      'bottom terminal watcher',
+      terminals.closeAll,
+    );
+    expect(terminals.active, isFalse);
+    await finishTerminalOperation(
+      tester,
+      'project terminal',
+      projectTerminals.closeAll,
+    );
+    expect(projectTerminals.active, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

@@ -147,38 +147,45 @@ class WorkspaceViewModel extends ChangeNotifier {
           canCommit: () => !_disposed && projectId == destination,
         );
       });
-  Future<bool> createQa(String name, String source, {String? appiumConfig}) =>
-      _operation(() async {
-        final p = project;
-        if (p == null || name.trim().isEmpty) {
-          throw const FormatException('프로젝트와 QA 이름이 필요합니다.');
-        }
-        final q = QaDocument(
-          id: _id(),
-          name: name.trim(),
-          source: source,
-          appiumConfig: appiumConfig,
-        );
-        final value = await repository.save(
-          _workspace.copyWith(
-            projects: _workspace.projects
-                .map(
-                  (v) => v.id == p.id
-                      ? v.copyWith(documents: [...v.documents, q])
-                      : v,
-                )
-                .toList(),
-          ),
-          projectId: p.id,
-          qaId: q.id,
-        );
-        if (_disposed) return;
-        _workspace = value;
-        qaId = q.id;
-        prompt = '';
-        selectionRevision++;
-        promptRevision++;
-      });
+  Future<bool> createQa(
+    String name,
+    String source, {
+    String? appiumConfig,
+    String? sessionId,
+  }) => _operation(() async {
+    final p = project;
+    if (p == null || name.trim().isEmpty) {
+      throw const FormatException('프로젝트와 QA 이름이 필요합니다.');
+    }
+    if (sessionId != null && p.session(sessionId) == null) {
+      throw StateError('선택한 작성 세션을 찾을 수 없습니다.');
+    }
+    final q = QaDocument(
+      id: _id(),
+      name: name.trim(),
+      source: source,
+      sessionId: sessionId,
+      appiumConfig: appiumConfig,
+    );
+    final value = await repository.save(
+      _workspace.copyWith(
+        projects: _workspace.projects
+            .map(
+              (v) =>
+                  v.id == p.id ? v.copyWith(documents: [...v.documents, q]) : v,
+            )
+            .toList(),
+      ),
+      projectId: p.id,
+      qaId: q.id,
+    );
+    if (_disposed) return;
+    _workspace = value;
+    qaId = q.id;
+    prompt = '';
+    selectionRevision++;
+    promptRevision++;
+  });
   String newReceiptId() => _id();
 
   Future<bool> saveAuthoringSession(

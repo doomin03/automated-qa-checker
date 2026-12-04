@@ -1,3 +1,5 @@
+import 'package:xterm2/xterm.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -142,10 +144,11 @@ void main() {
         );
         await tap(find.widgetWithText(ChoiceChip, 'Codex'));
         await tap(find.widgetWithText(FilledButton, '확인'));
-        final request = find.byKey(const Key('project-agent-request'));
+        final pty = find.byKey(const Key('project-agent-pty'));
         await until(
           'real project terminal running',
-          () => request.evaluate().isNotEmpty,
+          () =>
+              pty.evaluate().isNotEmpty && desktop.workspace.projectId != null,
         );
         final ws = desktop.workspace, id = desktop.workspace.projectId!;
         final projectRoot = ws.repository.projectPath(id)!;
@@ -157,6 +160,15 @@ void main() {
           'pid': agent.service.pid,
           'directory': agent.directory,
         };
+        await until(
+          'running terminal accepts input',
+          () =>
+              agent.running &&
+              RegExp(
+                r'^\s*›(?!\s*\d+[.)]\s)',
+                multiLine: true,
+              ).hasMatch(agent.terminal.buffer.getText()),
+        );
         expect(agent.running, true);
         expect(agent.providerId, 'codex');
         expect(agent.directory, projectRoot);
@@ -178,8 +190,13 @@ void main() {
             xml = File('$projectRoot/drafts/inventory-fail.xml');
         expect(await json.exists(), false);
         expect(await xml.exists(), false);
-        await tester.enterText(request, prompt);
-        await tap(find.byTooltip('요청 보내기'));
+        await tap(pty);
+        tester.widget<TerminalView>(pty).terminal.paste(prompt);
+        await until(
+          'native input painted',
+          () => agent.terminal.buffer.getText().contains('inventory-pass.json'),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await until(
           'agent authored both draft formats',
           () =>

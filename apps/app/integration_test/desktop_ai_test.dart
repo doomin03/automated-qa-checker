@@ -14,11 +14,12 @@ import 'package:automated_qa_desktop/app/workbench/view_models/xml_block_workben
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
 import 'package:automated_qa_desktop/features/run_review/services/engine_cli_service.dart';
 import 'package:automated_qa_desktop/features/run_review/models/engine_execution.dart';
+import 'package:automated_qa_desktop/features/interactive_terminal/view_models/project_agent_sessions.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'Windows project QA real Codex proposal explicit apply and actual Engine results',
+    'Windows editor validates a reviewed terminal file and persists actual Engine results',
     (tester) async {
       const root = String.fromEnvironment('QA_REPO');
       if (root.isEmpty) throw StateError('QA_REPO is required');
@@ -60,6 +61,7 @@ void main() {
       );
       final xml = await service.exportXml(settings, jsonEncode(blueprint));
       late DesktopWorkspaceViewModel vm;
+      ProjectAgentSessions? terminals;
       late XmlBlockWorkbenchViewModel blocks;
       late String projectId, qaId;
 
@@ -67,7 +69,7 @@ void main() {
         'engineVersion': manifest['engineVersion'],
         'archiveSha256': manifest['sha256'],
         'target': 'synthetic-loopback-web',
-        'uiPath': 'editor message -> proposal review -> explicit apply -> validate -> run -> verified PNG',
+        'uiPath': 'terminal file -> reviewed apply -> validate -> run -> verified PNG',
       };
       final boundaryKey = GlobalKey();
       Future<void> pumpUntil(bool Function() ready, {int seconds = 180}) async {
@@ -157,6 +159,7 @@ void main() {
             child: Builder(
               builder: (context) {
                 vm = context.read<DesktopWorkspaceViewModel>();
+                terminals = context.read<ProjectAgentSessions>();
                 blocks = context.read<XmlBlockWorkbenchViewModel>();
                 return RepaintBoundary(key: boundaryKey, child: const QaApp());
               },
@@ -171,7 +174,11 @@ void main() {
         await capture('01-projects');
         final ws = vm.workspace;
         expect(
-          await ws.createProject('합성 웹 프로젝트', agentProvider: 'codex'),
+          await ws.createProject(
+            '합성 웹 프로젝트',
+            parent: workspaceRoot.path,
+            agentProvider: 'codex',
+          ),
           isTrue,
           reason: ws.error,
         );
@@ -185,49 +192,48 @@ void main() {
         ws.editPrompt('로컬 데모의 인사 문구와 캡처를 확인합니다.');
         expect(await vm.save(), isTrue);
         await tester.pumpAndSettle();
-        final message = find.byKey(const Key('ai-request'));
-        if (message.evaluate().isEmpty) {
-          await tap(find.byKey(const Key('toggle-qa-agent')));
+        await pumpUntil(() => !vm.busy && !blocks.busy);
+        await tap(find.text('Flow').first);
+        if (find.text('직접 문서 편집').evaluate().isNotEmpty) {
+          await tap(find.text('직접 문서 편집'));
         }
-        await pumpUntil(
-          () =>
-              message.evaluate().isNotEmpty &&
-              !vm.ai.loadingConversation &&
-              vm.ai.conversation?.qaId == qaId,
+        await pumpUntil(() => !blocks.enabled && !vm.busy && !blocks.busy);
+        await tap(find.byKey(const Key('workspace-save')));
+        await pumpUntil(() => !blocks.dirty && !vm.busy && !blocks.busy);
+        // The independently exercised native CLI writes proposed files to drafts/.
+        final projectRoot = ws.repository.projectPath(projectId)!;
+        final revised =
+            jsonDecode(jsonEncode(blueprint)) as Map<String, dynamic>;
+        final flow = revised['flow'] as Map;
+        final beforeEnd = (flow['edges'] as List).singleWhere(
+          (e) => e['to'] == 'end',
         );
-        await tester.enterText(
-          message,
-          '기존 모든 노드와 target, selectors, variables를 그대로 보존하세요. end로 들어가는 유일 edge에 action screenshot 노드 id=ai_evidence를 하나 삽입하세요. params는 {"required":true}입니다. 나머지 변경 없이 전체 XML을 반환하세요.',
+        beforeEnd['to'] = 'ai_evidence';
+        (flow['edges'] as List).add({'from': 'ai_evidence', 'to': 'end'});
+        (flow['nodes'] as List).add({
+          'id': 'ai_evidence',
+          'type': 'action',
+          'action': 'screenshot',
+          'params': {},
+        });
+        final draft = File('$projectRoot/drafts/review.xml');
+        await draft.parent.create(recursive: true);
+        await draft.writeAsString(
+          await service.exportXml(settings, jsonEncode(revised)),
         );
-        await capture('02-request');
-        await tap(find.byKey(const Key('ai-generate')));
-        await pumpUntil(
-          () => vm.ai.turns.isNotEmpty && !vm.ai.busy && !vm.ai.sendingMessage,
-        );
-        expect(
-          vm.work.source,
-          xml,
-          reason: 'A proposal must leave the editor unchanged.',
-        );
-        expect(vm.ai.status, 'review', reason: vm.ai.error);
-        expect(
-          vm.work.run.events,
-          isEmpty,
-          reason: 'AI creation must not execute QA',
-        );
-        final review = vm.ai.reviewTurn;
-        expect(review?.status, 'proposal', reason: vm.ai.conversationError);
-        evidence['changes'] = vm.ai.proposal!.changes;
-        await tap(find.byKey(ValueKey('review-${review!.id}')));
-        await pumpUntil(() => find.text('QA 변경 검토').evaluate().isNotEmpty);
+        final proposal = await vm.reviewTerminalDraft('review.xml');
         expect(vm.work.source, xml);
+        expect(vm.work.run.events, isEmpty);
+        evidence['changes'] = proposal.changes;
+        expect(proposal.changes.join(' '), contains('ai_evidence'));
+        await tap(find.byKey(const Key('toggle-qa-agent')));
+        await tap(find.text('QA 수정 파일 검토'));
+        await tap(find.text('review.xml'));
+        await pumpUntil(() => find.text('편집기에 적용').evaluate().isNotEmpty);
         await capture('03-proposal');
-        await tap(find.byKey(const Key('qa-agent-apply')));
-        await pumpUntil(
-          () => vm.ai.turns.any(
-            (turn) => turn.id == review.id && turn.status == 'applied',
-          ),
-        );
+        await tap(find.text('편집기에 적용'));
+        await pumpUntil(() => vm.work.source.contains('ai_evidence'));
+        await tap(find.byTooltip('닫기'));
         expect(vm.work.source, contains('ai_evidence'));
         expect(vm.work.run.events, isEmpty);
         await editor();
@@ -273,7 +279,7 @@ void main() {
         );
         await capture('06-flow-passed');
         evidence['flowSelectionAndPassedBadge'] = true;
-        await tap(find.text('XML 원문').first);
+        await tap(find.byKey(const Key('qa-source-mode')));
         await tester.pumpAndSettle();
         final failed = jsonDecode(
           jsonEncode(vm.work.run.plan!['blueprint']),
@@ -324,6 +330,7 @@ void main() {
             saved.projects.single.documents.single.lastRun?.runId;
         final savedSource = saved.projects.single.documents.single.source;
         final previousScope = vm;
+        await terminals?.closeAll();
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
         await tester.pumpWidget(
@@ -335,6 +342,7 @@ void main() {
             child: Builder(
               builder: (context) {
                 vm = context.read<DesktopWorkspaceViewModel>();
+                terminals = context.read<ProjectAgentSessions>();
                 blocks = context.read<XmlBlockWorkbenchViewModel>();
                 return RepaintBoundary(key: boundaryKey, child: const QaApp());
               },
@@ -361,16 +369,7 @@ void main() {
         );
         expect(vm.workspace.qa!.lastRun!.outcome, 'cancelled');
         expect(vm.ai.request, isEmpty);
-        if (message.evaluate().isEmpty) {
-          await tap(find.byKey(const Key('toggle-qa-agent')));
-        }
-        await pumpUntil(
-          () =>
-              !vm.ai.loadingConversation &&
-              vm.ai.turns.any(
-                (turn) => turn.id == review.id && turn.status == 'applied',
-              ),
-        );
+        expect(ws.repository.projectPath(projectId), isNotEmpty);
         await capture('07-restored');
         evidence['newProviderScopeRestore'] = true;
         evidence['status'] = 'passed';
@@ -387,6 +386,7 @@ void main() {
             'status': evidence['status'] ?? 'failed',
           }),
         );
+        await terminals?.closeAll();
         await tester.pumpWidget(const SizedBox());
         service.dispose();
         await server.close(force: true);

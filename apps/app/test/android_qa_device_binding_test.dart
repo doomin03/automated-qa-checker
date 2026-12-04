@@ -2,16 +2,142 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:automated_qa_desktop/app/providers/app_providers.dart';
 import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
 import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
-import 'package:flutter/widgets.dart';
+import 'package:automated_qa_desktop/features/project_workspace/repositories/workspace_repository.dart';
+import 'package:automated_qa_desktop/features/run_review/services/android_inspector_service.dart';
+import 'package:automated_qa_desktop/features/run_review/view_models/android_inspector_view_model.dart';
+import 'package:automated_qa_desktop/features/run_review/views/android_inspector_dialog.dart';
+import 'package:automated_qa_desktop/features/run_review/views/connected_android_devices.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'desktop_workspace_test.dart' show WorkspaceEngine, FakeDefaults;
 
+class _DeviceList extends AndroidInspectorService {
+  bool physicalConnected = true;
+  @override
+  Future<List<AndroidDevice>> devices({AndroidDeviceScan? scan}) async => [
+    if (physicalConnected)
+      (serial: 'simulated-phone', model: 'Test_Phone', state: 'device'),
+    (serial: 'emulator-5562', model: 'Test_AVD', state: 'device'),
+    (serial: 'offline-device', model: 'Offline', state: 'offline'),
+  ];
+}
+
 void main() {
+  test('upgrade only the checker-generated legacy device config', () async {
+    final dir = await Directory.systemTemp.createTemp('qa-device-upgrade-');
+    addTearDown(() => dir.delete(recursive: true));
+    final repo = WorkspaceRepository(WorkspaceFileService(directory: dir));
+    final current = await repo.androidConfig('phone');
+    final body = jsonDecode(await File(current).readAsString()) as Map;
+    body.remove('requestTimeoutMs');
+    final caps = body['capabilities'] as Map;
+    caps.remove('appium:uiautomator2ServerInstallTimeout');
+    caps.remove('appium:adbExecTimeout');
+    final legacy = jsonEncode(body);
+    final folder = File(current).parent;
+    final old = File(
+      '${folder.path}/${sha256.convert(utf8.encode(legacy))}.json',
+    );
+    await old.writeAsString(legacy);
+    expect(await repo.refreshAndroidConfig(old.path), current);
+    expect(await old.readAsString(), legacy);
+    final custom = File('${folder.path}/custom.json');
+    await custom.writeAsString(legacy);
+    expect(await repo.refreshAndroidConfig(custom.path), custom.path);
+  });
+
+  testWidgets(
+    'the visible device row reflects physical and emulator connection changes',
+    (tester) async {
+      final inventory = _DeviceList();
+      String? serial;
+      await tester.pumpWidget(
+        Provider<AndroidInspectorService>.value(
+          value: inventory,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ConnectedAndroidDevices(
+                onDevice: (device) => serial = device.serial,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('실기기 · Test Phone · 연결됨'), findsOneWidget);
+      expect(find.text('에뮬레이터 · Test AVD · 연결됨'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, '실기기 · Offline · 오프라인'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('에뮬레이터 · Test AVD · 연결됨'));
+      expect(serial, 'emulator-5562');
+      inventory.physicalConnected = false;
+      await tester.tap(find.byTooltip('연결 기기 다시 검색'));
+      await tester.pump();
+      expect(find.text('실기기 · Test Phone · 연결됨'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('the engine device picker selects one connected target', (
+    tester,
+  ) async {
+    final vm = AndroidInspectorViewModel(
+      _DeviceList(),
+      WorkspaceRepository(
+        WorkspaceFileService(directory: Directory.systemTemp),
+      ),
+      'project',
+    );
+    addTearDown(vm.dispose);
+    await vm.refresh();
+    String? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await chooseAndroidRunDevice(context, vm);
+              },
+              child: const Text('선택'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final entry in [
+      ('Test AVD', 'emulator-5562'),
+      ('Test Phone', 'simulated-phone'),
+    ]) {
+      await tester.tap(find.text('선택'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ListTile>(find.widgetWithText(ListTile, 'Offline'))
+            .enabled,
+        false,
+      );
+      await tester.tap(find.text(entry.$1));
+      await tester.pump();
+      await tester.tap(find.text('이 기기 사용'));
+      await tester.pumpAndSettle();
+      expect(result, entry.$2);
+    }
+  });
+
   testWidgets(
     'each Android QA restores its own Appium device across selection, explicit save and a fresh provider scope',
     (tester) async {
@@ -113,11 +239,24 @@ void main() {
       }
 
       check(first, original, 'serial-a');
+      final previousSelection = desktop.stamp;
       check(second, other, 'serial-b');
+      expect(
+        await tester.runAsync(
+          () => desktop.selectAndroidRunDevice('serial-c', previousSelection),
+        ),
+        false,
+      );
       check(first, original, 'serial-a');
+      expect(
+        await tester.runAsync(
+          () => desktop.selectAndroidRunDevice('serial-c', desktop.stamp),
+        ),
+        true,
+      );
+      expect(desktop.work.settings.execution.appiumConfig, replacement);
       desktop.work.settings.update(
         desktop.work.settings.value.copyWith(
-          appiumConfig: replacement,
           referenceRoot: mobileRefs,
           nodePath: r'C:\qa\node',
           cliPath: r'C:\qa\engine',

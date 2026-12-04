@@ -1,3 +1,5 @@
+import 'storyboard_agent_panel.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/field_caption.dart';
@@ -85,15 +87,18 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
       revisionStatus = '';
     });
     try {
-      await widget.authoring.reviseProject(request, () => mounted, (text) {
-        if (mounted) setState(() => revisionStatus = text);
-      });
-      if (mounted) {
+      final original = widget.authoring.board;
+      await showStoryboardAgent(
+        context,
+        widget.authoring,
+        request: '스토리보드 초안 변경 요청: $request',
+      );
+      if (mounted && original != widget.authoring.board) {
         setState(() {
           revision.clear();
           selected = 0;
           unlinked = sourceGaps;
-          revisionStatus = '수정한 초안을 저장했습니다.';
+          revisionStatus = '검토한 스토리보드 초안을 적용했습니다.';
         });
       }
     } catch (e) {
@@ -114,20 +119,15 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
       error = '';
     });
     try {
-      final id = await widget.authoring.generateJourney(
-        j,
-        platform,
-        target.text,
-        () => mounted,
+      await showStoryboardAgent(
+        context,
+        widget.authoring,
+        request:
+            '여정 ${j.name}의 $platform QA XML 후보를 drafts/에 작성하세요. 시작 대상: ${target.text}',
+        journeyName: j.name,
+        platform: platform,
+        target: target.text,
       );
-      if (mounted) {
-        Navigator.pop<JourneySelection>(context, (
-          document: id,
-          state: j.steps.first,
-          journey: j.name,
-          step: 0,
-        ));
-      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -450,7 +450,7 @@ class _ProjectJourneysState extends State<ProjectJourneys> {
               onPressed: busy || pending > 0 || value.text.trim().isEmpty
                   ? null
                   : () => generate(journey),
-              child: const Text('이 여정의 QA XML 생성'),
+              child: const Text('터미널에서 여정 QA 작성'),
             ),
           ),
         ],

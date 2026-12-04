@@ -75,6 +75,11 @@ Desktop SHALL show the ADB connection state and let the tester inspect a selecte
 - **WHEN** a tester inspects an installed app, selects a resource ID or accessibility ID found exactly once, supplies an independent expected text, and requests a new QA
 - **THEN** the project stores an editable Android scenario, binds a local Appium configuration for that device and leaves execution to the tester
 
+#### Scenario: Run an existing Android QA on a different connected target
+- **WHEN** the tester selects an online phone or emulator from the Android editor
+- **THEN** validation and execution use that target's explicit Appium device identifier, and saving the QA preserves its local selection
+- **AND** other QA documents keep their device settings, and offline or unauthorized targets cannot be selected
+
 #### Scenario: Only an accessibility ID is available
 - **WHEN** no resource ID is available but a non-password element in the target package has a unique content description
 - **THEN** the inspector offers that exact accessibility ID and stores the engine's accessibilityId strategy with the tester's independently entered expected text
@@ -82,6 +87,21 @@ Desktop SHALL show the ADB connection state and let the tester inspect a selecte
 #### Scenario: Unavailable or changing device
 - **WHEN** a device is disconnected, unauthorized, offline or shows a different foreground package during inspection
 - **THEN** Desktop reports the reason and discards the inspection; it cannot use stale evidence to create a QA
+
+### Requirement: Visible Android device inventory
+Desktop SHALL display its current Android targets on the local project home and in the Android editor.
+
+#### Scenario: Discover connected Android targets before opening a test
+- **WHEN** the tester opens the project home or an Android QA editor
+- **THEN** the visible device row shows the model and connection state of physical devices and running emulators, updates after connection changes or manual refresh, and offers selection only for authorized online targets
+
+#### Scenario: Run an Android QA from the ordinary Windows Checker
+- **WHEN** the user runs a local Android QA and the default local Appium endpoint is offline
+- **THEN** Checker starts the bundled service, allows time for UiAutomator2 installation and ends its own service when Checker closes
+
+#### Scenario: Open a populated QA without a block composition
+- **WHEN** the user opens a populated QA with no saved block assets or instances
+- **THEN** the editor shows its existing source and validates and executes that document directly
 
 ### Requirement: Project-owned web targets
 Desktop SHALL use the URL, locator and input provided by the tester for a new web scenario.

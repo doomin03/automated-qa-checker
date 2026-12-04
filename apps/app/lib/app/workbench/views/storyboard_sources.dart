@@ -1,3 +1,5 @@
+import 'storyboard_agent_panel.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -171,17 +173,15 @@ class StoryboardSourcesState extends State<StoryboardSources> {
     bool active() => mounted && !stopping;
     try {
       await flush();
-      if (!active()) return;
+      if (!mounted || stopping) return;
       if (visual == 'folder' && widget.onGenerateProject != null) {
         await widget.onGenerateProject!(projectSources!, goal.text);
       } else if (visual == 'folder') {
-        await widget.authoring.draftProject(
-          projectSources!,
-          goal.text,
-          active,
-          (v) {
-            if (active()) setState(() => progress = v);
-          },
+        await showStoryboardAgent(
+          context,
+          widget.authoring,
+          request: goal.text,
+          sources: terminalSources(projectSources!),
         );
       } else {
         final sources = [
@@ -191,7 +191,12 @@ class StoryboardSourcesState extends State<StoryboardSources> {
         if (widget.onGeneratePair case final generatePair?) {
           await generatePair(sources);
         } else {
-          await widget.authoring.draft(sources, active);
+          await showStoryboardAgent(
+            context,
+            widget.authoring,
+            sources: sources,
+            request: '기획과 화면 자료를 기반으로 스토리보드 JSON을 drafts/에 작성하세요.',
+          );
         }
       }
     } catch (e) {

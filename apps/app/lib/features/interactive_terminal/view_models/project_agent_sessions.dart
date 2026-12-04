@@ -2,15 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../repositories/project_conversation_repository.dart';
 import '../repositories/terminal_preferences_repository.dart';
 import '../services/terminal_profile_service.dart';
 import 'project_agent_terminal_model.dart';
 
 class _ProjectTabs {
-  _ProjectTabs(this.root);
+  _ProjectTabs(this.id, this.root);
+  final String id;
   final String root;
   final tabs = <ProjectAgentTerminalModel>[];
   ProjectAgentTerminalModel? selected;
+  ProjectAgentTerminalModel? primary;
 }
 
 /// Each project tab owns a PTY, screen buffer and request draft until closed.
@@ -28,8 +31,10 @@ class ProjectAgentSessions extends ChangeNotifier {
 
   _ProjectTabs _project(String id, String root) {
     final existing = _projects[id];
-    if (existing != null && existing.root == root) return existing;
-    final next = _projects[id] = _ProjectTabs(root);
+    if (existing != null && sameTerminalProjectRoot(existing.root, root)) {
+      return existing;
+    }
+    final next = _projects[id] = _ProjectTabs(id, root);
     if (existing != null) {
       for (final old in existing.tabs) {
         unawaited(_release(old).catchError((Object _) {}));
@@ -38,15 +43,21 @@ class ProjectAgentSessions extends ChangeNotifier {
     return next;
   }
 
-  ProjectAgentTerminalModel _new(_ProjectTabs group) {
+  ProjectAgentTerminalModel _new(_ProjectTabs group, {bool primary = false}) {
     if (_disposed || _ending != null) throw StateError('프로젝트 터미널을 종료하는 중입니다.');
     final model = ProjectAgentTerminalModel(
       null,
       profiles,
       preferences,
       projectRoot: group.root,
+      projectId: group.id,
+      tabId: primary
+          ? primaryTerminalId(group.id, group.root)
+          : newTerminalUuid(),
+      conversations: ProjectConversationRepository(preferences.directory),
     );
     group.tabs.add(model);
+    if (primary) group.primary = model;
     group.selected = model;
     _owned.add(model);
     return model;
@@ -54,7 +65,25 @@ class ProjectAgentSessions extends ChangeNotifier {
 
   ProjectAgentTerminalModel forProject(String id, String root) {
     final group = _project(id, root);
-    return group.selected ?? _new(group);
+    return group.selected ?? primaryForProject(id, root);
+  }
+
+  ProjectAgentTerminalModel primaryForProject(String id, String root) {
+    final group = _project(id, root);
+    return group.primary ?? _new(group, primary: true);
+  }
+
+  ProjectAgentTerminalModel? selectedForProject(String id, String root) {
+    final group = _projects[id];
+    return group != null && sameTerminalProjectRoot(group.root, root)
+        ? group.selected
+        : null;
+  }
+
+  ProjectAgentTerminalModel openPrimary(String id, String root) {
+    final primary = primaryForProject(id, root);
+    selectTab(id, root, primary);
+    return primary;
   }
 
   List<ProjectAgentTerminalModel> tabsForProject(String id, String root) {
@@ -62,13 +91,18 @@ class ProjectAgentSessions extends ChangeNotifier {
     return List.unmodifiable(_projects[id]!.tabs);
   }
 
-  bool canAddTab(String id, String root) =>
-      !_disposed &&
-      _ending == null &&
-      (_projects[id]?.root != root || _projects[id]!.tabs.length < 8);
+  bool canAddTab(String id, String root) {
+    final group = _projects[id];
+    return !_disposed &&
+        _ending == null &&
+        (group == null ||
+            !sameTerminalProjectRoot(group.root, root) ||
+            group.tabs.length < (group.primary == null ? 7 : 8));
+  }
 
   ProjectAgentTerminalModel addTab(String id, String root) {
     if (!canAddTab(id, root)) throw StateError('기존 터미널 탭을 닫은 뒤 추가하세요.');
+    if (_projects[id] == null) primaryForProject(id, root);
     final tab = _new(_project(id, root));
     notifyListeners();
     return tab;
@@ -77,7 +111,7 @@ class ProjectAgentSessions extends ChangeNotifier {
   void selectTab(String id, String root, ProjectAgentTerminalModel tab) {
     final group = _projects[id];
     if (group == null ||
-        group.root != root ||
+        !sameTerminalProjectRoot(group.root, root) ||
         !group.tabs.contains(tab) ||
         group.selected == tab) {
       return;
@@ -100,13 +134,16 @@ class ProjectAgentSessions extends ChangeNotifier {
     ProjectAgentTerminalModel tab,
   ) async {
     final group = _projects[id];
-    if (group == null || group.root != root || !group.tabs.contains(tab)) {
+    if (group == null ||
+        !sameTerminalProjectRoot(group.root, root) ||
+        !group.tabs.contains(tab)) {
       return;
     }
     await _release(tab);
     final index = group.tabs.indexOf(tab);
     if (index < 0) return;
     group.tabs.removeAt(index);
+    if (group.primary == tab) group.primary = null;
     if (group.selected == tab) {
       group.selected = group.tabs.isEmpty
           ? null

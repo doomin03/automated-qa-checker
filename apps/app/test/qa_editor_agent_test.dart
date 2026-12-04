@@ -6,7 +6,17 @@ import 'package:automated_qa_desktop/features/ai_authoring/models/ai_request.dar
 import 'package:automated_qa_desktop/features/ai_authoring/repositories/ai_repository.dart';
 import 'package:automated_qa_desktop/features/ai_authoring/services/qa_editor_conversation.dart';
 import 'package:automated_qa_desktop/features/ai_authoring/view_models/ai_authoring_view_model.dart';
-import 'package:automated_qa_desktop/features/ai_authoring/views/qa_agent_panel.dart';
+import 'package:automated_qa_desktop/app/providers/app_providers.dart';
+import 'package:automated_qa_desktop/app/qa_app.dart';
+import 'package:automated_qa_desktop/app/workbench/view_models/desktop_workspace_view_model.dart';
+import 'package:automated_qa_desktop/features/interactive_terminal/view_models/project_agent_sessions.dart';
+import 'package:automated_qa_desktop/features/project_workspace/services/workspace_file_service.dart';
+import 'package:provider/provider.dart';
+import 'package:xterm2/xterm.dart';
+
+import 'desktop_workspace_test.dart' show WorkspaceEngine, FakeDefaults;
+import 'fixtures/project_terminal_view_fixture.dart';
+
 import 'package:automated_qa_desktop/features/run_review/models/engine_execution.dart';
 import 'package:automated_qa_desktop/features/run_review/repositories/engine_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,18 +76,6 @@ class _Engine extends Fake implements EngineRepository {
   Future<String> exportXml(EngineSettings s, String source) async => source;
 }
 
-class _MemoryThread extends QaEditorConversation {
-  _MemoryThread(Directory root)
-    : super(root, 'proj', 'qa1', '프로젝트', '로그인 QA', 'claude', 'model-a');
-  final items = <String, QaEditorTurn>{};
-  @override
-  Future<List<QaEditorTurn>> read() async => items.values.toList();
-  @override
-  Future<void> write(QaEditorTurn turn, {String? candidate}) async {
-    items[turn.id] = turn;
-  }
-}
-
 void main() {
   late Directory tmp;
   late _Author author;
@@ -133,79 +131,76 @@ void main() {
   });
 
   testWidgets(
-    'a natural-language message opens a validated review and only explicit apply updates the editor',
+    'QA editor opens the scoped project PTY and preserves saved history',
     (tester) async {
-      final ui = AiAuthoringViewModel(author, engine);
-      final memory = _MemoryThread(tmp);
-      await ui.openConversation(memory);
-      Future<void> submit() => ui.generate(
-        stamp: const AiStamp('proj', 'qa1', 0, 0, 0, 0, 0),
-        isCurrent: (_) => true,
-        engineSettings: const EngineSettings(),
-        sessions: tmp,
-        source: source,
-        instructions: '',
-        qaPrompt: '',
-        selectedNode: null,
-        contract: {'schema': {}},
+      final saved = thread();
+      await tester.runAsync(() async {
+        await saved.write(saved.start('기존 질문').finish('기존 응답', 'answered'));
+      });
+      final storage = WorkspaceFileService(
+        directory: Directory('${tmp.path}/workspace'),
       );
-      author.answer = const AiAnswer('확인 단계를 추가했습니다.', '<reviewed/>', '');
+      final editorEngine = WorkspaceEngine();
+      late DesktopWorkspaceViewModel desktop;
+      late ProjectAgentSessions pool;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: QaAgentPanel(
-              model: ui,
-              projectId: 'proj',
-              qaId: 'qa1',
-              projectName: '프로젝트',
-              qaName: '로그인 QA',
-              sessions: tmp,
-              provider: 'claude',
-              modelId: 'model-a',
-              resolveSettings: (p, m) async =>
-                  AiSettings(provider: p, model: m, executable: 'fixture'),
-              selectedNode: null,
-              onSend: submit,
-              onApply: () {
-                source = ui.proposal!.answer.xml;
-                ui.dismiss();
-                return true;
-              },
-            ),
+        AppProviders(
+          engineService: editorEngine,
+          desktopDefaultsService: FakeDefaults(),
+          workspaceFileService: storage,
+          child: Builder(
+            builder: (context) {
+              desktop = context.read<DesktopWorkspaceViewModel>();
+              pool = context.read<ProjectAgentSessions>();
+              return const QaApp();
+            },
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('ai-request')), '확인 단계를 넣어줘');
-      await tester.pump();
-      final sendButton = find.byKey(const Key('ai-generate'));
-      expect(tester.widget<IconButton>(sendButton).onPressed, isNotNull);
-      await tester.tap(sendButton);
-      await tester.pumpAndSettle();
-      expect(author.calls, 1);
-      expect(ui.turns.single.status, 'proposal', reason: ui.conversationError);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('ai-request')))
-            .controller!
-            .text,
-        isEmpty,
+      for (var i = 0; i < 200 && !desktop.initialized; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(desktop.initialized, isTrue);
+      await tester.runAsync(() async {
+        editorEngine.blueprint = Map<String, dynamic>.from(
+          desktop.contract!['example'],
+        );
+        await desktop.createProject('편집기 검증', parent: tmp.path);
+        await isolateTerminalPrograms(
+          desktop.workspace.repository.directory,
+          tmp.path,
+        );
+        await desktop.createQa('QA 초안');
+      });
+      final open = find.byKey(const Key('toggle-qa-agent')).hitTestable();
+      await waitForTerminalWidget(tester, open);
+      final ws = desktop.workspace, id = ws.projectId!;
+      final original = desktop.work.source;
+      final primary = pool.primaryForProject(
+        id,
+        ws.repository.projectPath(id)!,
       );
-      expect(find.text('확인 단계를 넣어줘'), findsOneWidget);
-      expect(source, '<source/>');
-      await tester.tap(find.text('변경 검토'));
-      await tester.pumpAndSettle();
-      expect(find.text('현재 원문'), findsOneWidget);
-      expect(find.text('제안 XML'), findsOneWidget);
-      await tester.tap(find.text('제안 XML'));
-      await tester.pumpAndSettle();
-      expect(find.text('<reviewed/>'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('qa-agent-apply')));
-      await tester.pumpAndSettle();
-      expect(source, '<reviewed/>');
-      expect(memory.items.values.single.status, 'applied');
-      await tester.pumpWidget(const SizedBox());
-      ui.dispose();
+      await tester.tap(open);
+      final pty = find.byKey(const Key('project-agent-pty'));
+      await waitForTerminalWidget(tester, pty);
+      expect(tester.widget<TerminalView>(pty).terminal, same(primary.terminal));
+      expect(find.byKey(const Key('ai-generate')), findsNothing);
+      expect(desktop.work.source, original);
+      await tester.runAsync(() async {
+        final history = await saved.read();
+        expect(history.single.request, '기존 질문');
+        expect(history.single.reply, '기존 응답');
+        expect(history.single.status, 'answered');
+      });
+      final close = find.byTooltip('닫기').hitTestable();
+      await waitForTerminalWidget(tester, close);
+      await tester.tap(close);
+      await waitForTerminalWidget(tester, pty, present: false);
+      await finishTerminalOperation(tester, 'project terminal', pool.closeAll);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 

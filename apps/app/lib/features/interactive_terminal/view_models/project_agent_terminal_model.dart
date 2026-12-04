@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../models/workbench_terminal.dart';
+import '../repositories/project_conversation_repository.dart';
 import '../repositories/terminal_preferences_repository.dart';
+import '../services/codex_terminal_identity.dart';
 import '../services/terminal_profile_service.dart';
 import '../services/terminal_service.dart';
+import 'voice_plan_draft.dart';
 
 /// A real agent PTY for a project directory or an isolated voice-plan draft.
 class ProjectAgentTerminalModel extends ChangeNotifier {
@@ -16,16 +19,35 @@ class ProjectAgentTerminalModel extends ChangeNotifier {
     this.profiles,
     this.preferences, {
     this.projectRoot,
+    this.projectId,
+    this.tabId,
+    this.conversations,
     TerminalService? service,
   }) : service = service ?? TerminalService() {
-    this.service.onOutput = terminal.write;
-    this.service.onState = (_) => _notify();
+    this.service.onOutput = _output;
+    this.service.onState = (value) {
+      if (value == 'closed' && !this.service.cleanupUnknown) {
+        unawaited(_releaseConversation());
+      }
+      _notify();
+    };
     terminal.onOutput = input;
     terminal.onResize = (w, h, _, _) => this.service.resize(w, h);
   }
 
   final Map<String, dynamic>? plan;
   final String? projectRoot;
+  final String? projectId, tabId;
+  final ProjectConversationRepository? conversations;
+  ProjectConversationLease? _lease;
+  CodexTerminalIdentity? _codexIdentity;
+  Future<void>? _released;
+  String? _conversationId;
+  String? _manualLead;
+  bool _submitted = false;
+  bool _insertingRequest = false;
+  String? get conversationId => _conversationId;
+  String? activeModel;
   String? providerId;
   final TerminalProfileService profiles;
   final TerminalPreferencesRepository preferences;
@@ -34,7 +56,7 @@ class ProjectAgentTerminalModel extends ChangeNotifier {
   String? issue;
   String requestDraft = '';
   Directory? _workspace;
-  String? _root;
+  VoicePlanDraft? _voiceDraft;
   String? get directory => _workspace?.path;
   String get state => service.state;
   bool get running => state == 'running';
@@ -43,24 +65,13 @@ class ProjectAgentTerminalModel extends ChangeNotifier {
   bool _closing = false, _disposed = false;
   Future<void>? _opening, _ending;
   Map<String, dynamic>? candidate;
-  Map<String, dynamic>? _appliedPlan;
-  static const guide = '''# 체커 음성 QA 작업
-voice-plan.json은 체커에서 연 프로젝트의 음성 QA 계획 사본입니다.
-담당자의 요청에 따라 현재 계획의 절차를 설명하거나 이 파일을 수정하고, 변경 내용을 같은 터미널에 간단히 답하세요.
-id, schemaVersion, 실제 등록된 WAV의 fixture 해시를 보존하세요. steps에는 speech, silence, observe를 사용합니다.
-silence의 durationMs는 밀리초입니다. observe의 selector/strategy, field, expected는 기획과 관측된 요소에 맞춰 설정하세요.
-체커의 ‘변경 확인’과 ‘프로젝트에 적용’으로 계획을 저장하고, 음성 QA 화면의 실행으로 기기 응답을 대조합니다.
-담당자가 체커에서 기기 실행을 연결하면 run-session.json에 해당 세션의 실행 요청 형식과 결과를 읽는 방법이 있습니다.
-실기기 확인은 이 실행 요청을 통해 체커가 처리합니다. 직접 ADB를 호출하거나 기기 제어 스크립트를 만들지 마세요.
-PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각 구분하세요.
-계정이나 비밀번호, 개인 화면·녹음 원본을 터미널 출력 또는 계획에 넣지 마세요.
-''';
+  static const guide = VoicePlanDraft.guide;
 
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> start(String provider) async {
+  Future<void> start(String provider, {String? model}) async {
     if (_closing ||
         busy ||
         service.active ||
@@ -71,13 +82,14 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     busy = true;
     issue = null;
     _notify();
-    final opening = _start(provider);
+    final opening = _start(provider, model?.trim());
     _opening = opening;
     try {
       await opening;
     } catch (e) {
       issue = e.toString();
       if (service.pid == null && !service.cleanupUnknown) {
+        await _releaseConversation();
         await _removeWorkspace();
       }
     } finally {
@@ -87,7 +99,11 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     }
   }
 
-  Future<void> _start(String provider) async {
+  Future<void> _start(String provider, String? model) async {
+    if (model != null &&
+        (model.startsWith('-') || RegExp(r'[\x00-\x1f\x7f]').hasMatch(model))) {
+      throw const FormatException('에이전트 모델 이름을 확인하세요.');
+    }
     final paths = await preferences.read();
     final profile = await profiles.inspect(
       provider,
@@ -96,6 +112,13 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     if (!profile.available) throw StateError('$provider · ${profile.detail}');
     if (_closing) return;
     providerId = provider;
+    activeModel = model == null || model.isEmpty ? null : model;
+    final modelArgs = <String>[
+      if (activeModel != null) ...[
+        provider == 'claude' ? '--model' : '-m',
+        activeModel!,
+      ],
+    ];
     if (projectRoot case final path?) {
       final folder = Directory(path);
       if (!folder.isAbsolute ||
@@ -104,34 +127,60 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
         throw StateError('연결된 QA 프로젝트 폴더를 다시 확인하세요.');
       }
       _workspace = folder;
-      await service.start(
-        profile.executable,
-        profile.arguments(folder.path),
-        folder.path,
-      );
+      await _released;
+      final lease = projectId != null && tabId != null
+          ? await conversations?.open(projectId!, path, tabId!, provider)
+          : null;
+      _lease = lease;
+      _manualLead = null;
+      _submitted = false;
+      _conversationId = provider == 'codex' ? null : lease?.id;
+      _codexIdentity = lease != null && provider == 'codex'
+          ? CodexTerminalIdentity()
+          : null;
+      if (_codexIdentity != null) {
+        // This is a new child. Keep scrollback but do not recognize the old
+        // child's visible footer as proof of the new child's identity.
+        terminal.write('\x1b[2J\x1b[H');
+      }
+      if (_closing) {
+        await _releaseConversation();
+        return;
+      }
+      final prior = lease?.id;
+      final desired = lease != null && provider == 'claude' && prior == null
+          ? newTerminalUuid()
+          : null;
+      await service.start(profile.executable, [
+        ...profile.arguments(folder.path),
+        ...modelArgs,
+        if (lease != null && provider == 'codex') ...[
+          '-c',
+          'tui.status_line=["thread-id"]',
+          if (prior != null) ...['resume', prior],
+        ],
+        if (provider == 'claude' && prior != null) ...['--resume', prior],
+        if (desired != null) ...['--session-id', desired],
+      ], folder.path);
+      if (desired != null && identical(_lease, lease) && running) {
+        _conversationId = desired;
+      }
       return;
     }
     if (_workspace case final existing?) {
-      await service.start(
-        profile.executable,
-        profile.arguments(existing.path),
-        existing.path,
-      );
+      await service.start(profile.executable, [
+        ...profile.arguments(existing.path),
+        ...modelArgs,
+      ], existing.path);
       return;
     }
-    final folder = await Directory.systemTemp.createTemp('checker-voice-qa-');
-    _workspace = folder;
-    _root = await folder.resolveSymbolicLinks();
-    await File('${folder.path}/voice-plan.json').writeAsString(
-      const JsonEncoder.withIndent('  ').convert(plan),
-      flush: true,
-    );
-    for (final entry in ['AGENTS.md', 'CLAUDE.md']) {
-      await File('${folder.path}/$entry').writeAsString(guide, flush: true);
-    }
+    final draft = await VoicePlanDraft.create(plan!);
+    _voiceDraft = draft;
+    final folder = _workspace = draft.directory;
     if (!_closing) {
       await service.start(profile.executable, [
         ...profile.arguments(folder.path),
+        ...modelArgs,
         // Only the fresh scratch directory initialized above belongs to Checker.
         // Reopened scratch folders and user projects use the provider defaults.
         if (provider == 'codex') ...[
@@ -142,9 +191,82 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     }
   }
 
+  void _output(String text) {
+    terminal.write(text);
+    final lease = _lease;
+    final parser = _codexIdentity;
+    if (lease == null ||
+        parser == null ||
+        _manualLead != null ||
+        _insertingRequest) {
+      return;
+    }
+    final id = parser.footer(terminal) ?? parser.read(text);
+    if (id == null) return;
+    if (lease.id != null && lease.id != id) {
+      issue = '터미널이 다른 대화 ID를 보고했습니다. 저장한 프로젝트 대화를 확인하세요.';
+    } else {
+      _codexIdentity = null;
+      issue = null;
+      _conversationId = id;
+      if (_submitted) unawaited(_rememberSubmitted());
+    }
+    _notify();
+  }
+
+  Future<void> _rememberSubmitted() async {
+    final lease = _lease;
+    final id = _conversationId;
+    if (lease == null || id == null) return;
+    try {
+      await lease.remember(id);
+    } catch (error) {
+      if (identical(_lease, lease)) issue = '프로젝트 대화 복원 정보를 확인하세요. $error';
+    }
+    _notify();
+  }
+
+  Future<void> _submittedTurn() {
+    _submitted = true;
+    _codexIdentity?.accepting = false;
+    return _rememberSubmitted();
+  }
+
+  Future<void> _releaseConversation() {
+    final lease = _lease;
+    if (lease == null) return _released ?? Future.value();
+    _lease = null;
+    return _released = lease.close().catchError((Object error) {
+      issue = '프로젝트 대화 ID 저장을 마치지 못했습니다. $error';
+      _notify();
+    });
+  }
+
   void input(String value) {
     try {
       service.write(value);
+      if (_lease == null) return;
+      final paste =
+          value.startsWith('\x1b[200~') && value.endsWith('\x1b[201~');
+      if (value.startsWith('\x1b') && !paste) return;
+      final plain = (paste ? value.substring(6, value.length - 6) : value)
+          .trim();
+      if (plain.isNotEmpty) {
+        _manualLead ??= plain[0];
+        if (paste || _hasCodexInputPrompt()) _codexIdentity?.accepting = false;
+      }
+      if (!paste && (value.contains('\r') || value.contains('\n'))) {
+        final sent =
+            _manualLead != null &&
+            _manualLead != '/' &&
+            (providerId != 'codex' ||
+                _conversationId != null ||
+                _hasCodexInputPrompt());
+        _manualLead = null;
+        if (sent) {
+          unawaited(_submittedTurn());
+        }
+      }
     } catch (e) {
       issue = '$e';
       _notify();
@@ -179,9 +301,9 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
   }
 
   Future<bool> sendRequest(String text) async {
-    final message = text.trim();
+    final message = text.replaceAll('\r\n', '\n');
     final pid = service.pid;
-    if (!running || busy || _closing || pid == null || message.isEmpty) {
+    if (!running || busy || _closing || pid == null || message.trim().isEmpty) {
       return false;
     }
     if (utf8.encode(message).length > 16000 ||
@@ -199,6 +321,8 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
         issue = '요청을 보내지 못했습니다. 터미널의 로그인·폴더 신뢰 및 대화 입력 화면을 확인한 뒤 다시 보내세요.';
         return false;
       }
+      _codexIdentity?.accepting = false;
+      _insertingRequest = true;
       service.write('\x1b[200~${message.replaceAll('\r\n', '\n')}\x1b[201~');
       // Interactive TUIs process a bracketed paste and submit as separate events.
       await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -207,45 +331,21 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
         return false;
       }
       service.write('\r');
+      if (!message.trimLeft().startsWith('/')) await _submittedTurn();
       if (requestDraft == text) requestDraft = '';
       return true;
     } catch (e) {
       issue = '$e';
       return false;
     } finally {
+      _insertingRequest = false;
       busy = false;
       _notify();
     }
   }
 
-  Future<Map<String, dynamic>> readDraft() async {
-    final folder = _workspace;
-    if (folder == null || _root != await folder.resolveSymbolicLinks()) {
-      throw StateError('작업 사본 폴더를 확인하세요.');
-    }
-    final file = File('${folder.path}/voice-plan.json');
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
-            FileSystemEntityType.file ||
-        File(await file.resolveSymbolicLinks()).parent.path != _root) {
-      throw const FormatException('세션에 있는 voice-plan.json 원본 파일을 다시 확인하세요.');
-    }
-    final handle = await file.open();
-    try {
-      final bytes = await handle.read(256 * 1024 + 1);
-      if (bytes.length > 256 * 1024) {
-        throw const FormatException('음성 계획은 256 KiB까지 읽을 수 있습니다.');
-      }
-      final value = jsonDecode(utf8.decode(bytes));
-      if (value is! Map<String, dynamic> ||
-          value['id'] != plan?['id'] ||
-          value['schemaVersion'] != plan?['schemaVersion']) {
-        throw const FormatException('현재 음성 계획의 ID와 형식을 유지하세요.');
-      }
-      return value;
-    } finally {
-      await handle.close();
-    }
-  }
+  Future<Map<String, dynamic>> readDraft() =>
+      _voiceDraft?.read() ?? Future.error(StateError('음성 계획 작업 사본을 먼저 여세요.'));
 
   Future<void> preview() async {
     if (busy || _closing) return;
@@ -254,12 +354,9 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     issue = null;
     _notify();
     try {
-      final value = await readDraft();
-      if (jsonEncode(value) == jsonEncode(_appliedPlan ?? plan)) {
-        issue = '에이전트가 저장한 변경이 아직 없습니다.';
-      } else {
-        candidate = value;
-      }
+      final draft = _voiceDraft;
+      if (draft == null) throw StateError('음성 계획 작업 사본을 먼저 여세요.');
+      candidate = await draft.preview();
     } catch (e) {
       issue = '$e';
     } finally {
@@ -275,12 +372,10 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
     issue = null;
     _notify();
     try {
-      if (jsonEncode(reviewed) != jsonEncode(await readDraft())) {
-        candidate = null;
-        throw StateError('검토 중 작업 사본이 바뀌었습니다. 변경을 다시 확인하세요.');
-      }
-      await save(reviewed);
-      _appliedPlan = reviewed;
+      final draft = _voiceDraft;
+      if (draft == null) throw StateError('음성 계획 작업 사본을 먼저 여세요.');
+      candidate = null;
+      await draft.apply(reviewed, save);
       return true;
     } catch (e) {
       issue = '$e';
@@ -306,19 +401,14 @@ PC 재생 완료와 대상 앱의 녹음·인식·화면 검증 결과를 각각
       _notify();
       return;
     }
+    await _releaseConversation();
     await _removeWorkspace();
   }
 
   Future<void> _removeWorkspace() async {
     if (projectRoot != null) return;
-    final dir = _workspace;
-    if (dir != null &&
-        await FileSystemEntity.type(dir.path, followLinks: false) ==
-            FileSystemEntityType.directory &&
-        await dir.resolveSymbolicLinks() == _root &&
-        dir.parent.absolute.path == Directory.systemTemp.absolute.path) {
-      await dir.delete(recursive: true);
-    }
+    await _voiceDraft?.close();
+    _voiceDraft = null;
     _workspace = null;
   }
 

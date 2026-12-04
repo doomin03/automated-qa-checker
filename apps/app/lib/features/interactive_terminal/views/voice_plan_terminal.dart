@@ -12,44 +12,73 @@ import '../../run_review/models/voice_qa_plan.dart';
 import '../../run_review/view_models/voice_agent_run_bridge.dart';
 import '../../run_review/view_models/voice_qa_view_model.dart';
 
-import '../repositories/terminal_preferences_repository.dart';
-import '../services/terminal_profile_service.dart';
+import '../view_models/voice_plan_draft.dart';
 import '../view_models/project_agent_terminal_model.dart';
 import '../view_models/project_agent_sessions.dart';
 import 'terminal_tab_strip.dart';
 
 part 'project_terminal_tabs.dart';
 
+class VoiceTerminalTask {
+  VoiceTerminalTask(this.primary, this.draft, this.voice, this.apply);
+  final ProjectAgentTerminalModel primary;
+  final VoicePlanDraft draft;
+  final VoiceAgentRunBridge voice;
+  final Future<void> Function(Map<String, dynamic>) apply;
+}
+
 Future<void> showVoicePlanTerminal(
   BuildContext context, {
+  required String projectId,
   required Map<String, dynamic> plan,
   required Future<void> Function(Map<String, dynamic>) apply,
-  VoiceQaViewModel? voice,
+  required VoiceQaViewModel voice,
+  String? initialProvider,
+  String? initialModel,
+  Future<bool> Function(String)? chooseProvider,
 }) async {
-  final model = ProjectAgentTerminalModel(
-    plan,
-    context.read<TerminalProfileService>(),
-    context.read<TerminalPreferencesRepository>(),
-  );
-  final bridge = voice == null ? null : VoiceAgentRunBridge(voice);
+  final projectRoot = voice.store.projectRoot;
+  final sessions = context.read<ProjectAgentSessions>();
+  final draft = await VoicePlanDraft.create(plan, projectRoot: projectRoot);
+  final bridge = VoiceAgentRunBridge(voice);
+  ProjectAgentTerminalModel? owner;
+  void checkGrant() {
+    if (bridge.enabled &&
+        (owner?.running != true ||
+            sessions.selectedForProject(projectId, projectRoot) != owner)) {
+      unawaited(bridge.disable().catchError((Object _) {}));
+    }
+  }
+
   try {
-    await showAgentTerminalPanel(
+    if (!context.mounted) return;
+    final primary = owner = sessions.openPrimary(projectId, projectRoot);
+    bridge.addListener(checkGrant);
+    primary.addListener(checkGrant);
+    sessions.addListener(checkGrant);
+    await showProjectTerminalTabs(
       context,
-      model,
+      sessions: sessions,
+      projectId: projectId,
+      projectRoot: projectRoot,
       title: '음성 QA · ${plan['name']}',
-      apply: apply,
-      voiceBridge: bridge,
+      initialProvider: initialProvider,
+      initialModel: initialModel,
+      chooseProvider: chooseProvider,
+      voiceTask: VoiceTerminalTask(primary, draft, bridge, apply),
+      actions: (terminal) => identical(terminal, primary)
+          ? SelectableText('음성 계획 작업 사본 · ${draft.relativePath}')
+          : const SizedBox.shrink(),
     );
   } finally {
+    sessions.removeListener(checkGrant);
+    owner?.removeListener(checkGrant);
+    bridge.removeListener(checkGrant);
     try {
-      await bridge?.close();
+      await bridge.close();
     } finally {
-      bridge?.dispose();
-      try {
-        await model.close();
-      } finally {
-        model.dispose();
-      }
+      bridge.dispose();
+      await draft.close();
     }
   }
 }
@@ -86,6 +115,8 @@ class _AgentPanel extends StatefulWidget {
     this.chooseProvider,
     this.voiceBridge,
     this.projectActions, {
+    this.initialModel,
+    this.voiceDraft,
     this.projectTab = false,
   });
   final ProjectAgentTerminalModel model;
@@ -96,6 +127,8 @@ class _AgentPanel extends StatefulWidget {
   final VoiceAgentRunBridge? voiceBridge;
   final Widget? projectActions;
   final bool projectTab;
+  final VoicePlanDraft? voiceDraft;
+  final String? initialModel;
   @override
   State<_AgentPanel> createState() => _AgentPanelState();
 }
@@ -111,7 +144,8 @@ class _AgentPanelState extends State<_AgentPanel> {
   final focus = FocusNode();
   final controller = TerminalController();
   VoiceQaPlan? reviewed;
-  bool changingPermission = false;
+  bool changingPermission = false, checkingDraft = false;
+  String? draftIssue;
   String? permissionProblem;
   void terminalChanged() {
     final bridge = widget.voiceBridge;
@@ -123,7 +157,7 @@ class _AgentPanelState extends State<_AgentPanel> {
   Future<void> permission(bool on) async {
     final bridge = widget.voiceBridge,
         plan = reviewed,
-        dir = widget.model.directory;
+        dir = widget.voiceDraft?.directory.path ?? widget.model.directory;
     if (bridge == null || plan == null || dir == null || changingPermission) {
       return;
     }
@@ -151,18 +185,90 @@ class _AgentPanelState extends State<_AgentPanel> {
     }
   }
 
+  Future<void> reviewDraft() async {
+    final m = widget.model;
+
+    setState(() {
+      checkingDraft = true;
+      draftIssue = null;
+    });
+    try {
+      final draft = widget.voiceDraft;
+      Map<String, dynamic>? value;
+      if (draft != null) {
+        value = await draft.preview();
+      } else {
+        await m.preview();
+        value = m.candidate;
+      }
+      if (!mounted || value == null) return;
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('음성 계획 변경 확인'),
+          scrollable: true,
+          content: SizedBox(
+            width: 580,
+            child: SelectableText(
+              const JsonEncoder.withIndent('  ').convert(value),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('돌아가기'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('프로젝트에 적용'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+      final bridge = widget.voiceBridge;
+      if (bridge != null && bridge.enabled) {
+        await permission(false);
+        if (!mounted || bridge.enabled) return;
+      }
+      if (draft != null) {
+        await draft.apply(value, widget.apply!);
+      } else if (!await m.apply(widget.apply!)) {
+        return;
+      }
+      if (!mounted) return;
+      if (bridge == null) {
+        Navigator.pop(context);
+      } else {
+        setState(() => reviewed = VoiceQaPlan.read(value));
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => draftIssue = error is FormatException
+              ? error.message
+              : error.toString(),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => checkingDraft = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     widget.model.addListener(syncSentRequest);
     if (widget.voiceBridge != null) {
-      reviewed = VoiceQaPlan.read(widget.model.plan);
+      reviewed = VoiceQaPlan.read(widget.voiceDraft?.plan ?? widget.model.plan);
       widget.model.addListener(terminalChanged);
     }
     final provider = widget.initialProvider;
     if (!widget.model.running && provider != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(widget.model.start(provider));
+        if (mounted) {
+          unawaited(widget.model.start(provider, model: widget.initialModel));
+        }
       });
     }
   }
@@ -260,7 +366,14 @@ class _AgentPanelState extends State<_AgentPanel> {
                                                   ) !=
                                                   false &&
                                               mounted) {
-                                            await m.start(item.$1);
+                                            await m.start(
+                                              item.$1,
+                                              model:
+                                                  item.$1 ==
+                                                      widget.initialProvider
+                                                  ? widget.initialModel
+                                                  : null,
+                                            );
                                           }
                                         },
                                   child: Text('${item.$2} 시작'),
@@ -381,7 +494,7 @@ class _AgentPanelState extends State<_AgentPanel> {
                     ),
                   ),
                 ),
-                if (m.running)
+                if (m.running && !widget.projectTab)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
@@ -417,7 +530,9 @@ class _AgentPanelState extends State<_AgentPanel> {
                       ],
                     ),
                   ),
-                if (widget.apply != null && m.started)
+                if (draftIssue != null) Text(draftIssue!),
+                if (widget.apply != null &&
+                    (widget.voiceDraft != null || m.started))
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
@@ -425,55 +540,10 @@ class _AgentPanelState extends State<_AgentPanel> {
                       onPressed:
                           m.busy ||
                               changingPermission ||
+                              checkingDraft ||
                               widget.voiceBridge?.running == true
                           ? null
-                          : () async {
-                              await m.preview();
-                              final value = m.candidate;
-                              if (!context.mounted || value == null) return;
-                              final yes = await showDialog<bool>(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  title: const Text('음성 계획 변경 확인'),
-                                  scrollable: true,
-                                  content: SizedBox(
-                                    width: 580,
-                                    child: SelectableText(
-                                      const JsonEncoder.withIndent('  ')
-                                          .convert(value),
-                                    ),
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(ctx, false),
-                                      child: const Text('돌아가기'),
-                                    ),
-                                    FilledButton(
-                                      onPressed: () => Navigator.pop(ctx, true),
-                                      child: const Text('프로젝트에 적용'),
-                                    ),
-                                  ],
-                                ),
-                              );
-                              if (yes != true || !context.mounted) return;
-                              final bridge = widget.voiceBridge;
-                              if (bridge != null && bridge.enabled) {
-                                await permission(false);
-                                if (!context.mounted || bridge.enabled) return;
-                              }
-                              if (!await m.apply(widget.apply!) ||
-                                  !context.mounted) {
-                                return;
-                              }
-                              if (bridge == null) {
-                                Navigator.pop(context);
-                              } else {
-                                setState(
-                                  () => reviewed = VoiceQaPlan.read(value),
-                                );
-                              }
-                            },
+                          : reviewDraft,
                       label: const Text('변경 확인'),
                     ),
                   ),

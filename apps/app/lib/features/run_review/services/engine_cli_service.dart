@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../models/engine_execution.dart';
 import 'cli_process.dart';
+import 'local_appium_server.dart';
 import 'portable_runtime_service.dart';
 
 abstract interface class EngineCliService {
@@ -57,6 +58,7 @@ class LocalEngineCliService
   }) : _loadManifest = loadManifest ?? _assetManifest,
        _portableRuntime = portableRuntime ?? PortableRuntimeService();
   final PortableRuntimeService _portableRuntime;
+  final _localAppium = LocalAppiumServer();
   final Future<Map<String, dynamic>> Function() _loadManifest;
   final CliProcessPolicy processPolicy;
   CliProcess? _active;
@@ -536,6 +538,22 @@ class LocalEngineCliService
     final environment = await _portableRuntime.environment(
       scenario.settings.cliPath,
     );
+    var coldStart = false;
+    if (platform == 'android' && Platform.isWindows) {
+      final config = jsonDecode(
+        utf8.decode(
+          await _readBounded(File(scenario.settings.appiumConfig), 65536),
+        ),
+      );
+      if (config is Map) {
+        await _localAppium.ensureFor(config, _portableRuntime.root);
+        final caps = config['capabilities'];
+        coldStart =
+            config['requestTimeoutMs'] == 120000 &&
+            caps is Map &&
+            caps['appium:uiautomator2ServerInstallTimeout'] == 120000;
+      }
+    }
     _checkBeforeStart();
     final process = await CliProcess.start(
       scenario.settings.nodePath,
@@ -551,11 +569,14 @@ class LocalEngineCliService
           scenario.settings.referenceRoot,
         ],
         if (native) ...['--appium-config', scenario.settings.appiumConfig],
+        if (coldStart) ...['--timeout', '180000'],
         if (_controlStdin) '--control-stdin',
         if (_controlStdin) ...['--diagnostics', 'stderr'],
       ],
       policy: processPolicy,
-      timeout: processPolicy.runTimeout,
+      timeout:
+          processPolicy.runTimeout +
+          (coldStart ? const Duration(minutes: 2) : Duration.zero),
       gracefulStop: _controlStdin,
       environment: environment,
     );
@@ -682,6 +703,7 @@ class LocalEngineCliService
   @override
   Future<void> cancel() async {
     if (_runPending) _cancelRequested = true;
+    _localAppium.cancelStartup();
     final process = _active;
     if (process == null) return;
     await process.cancel(controlStdin: _controlStdin);
@@ -690,6 +712,7 @@ class LocalEngineCliService
   @override
   void dispose() {
     _disposed = true;
+    _localAppium.dispose();
     for (final process in _commands) {
       unawaited(process.stop());
     }
