@@ -13,11 +13,13 @@ class ConnectedAndroidDevices extends StatefulWidget {
   const ConnectedAndroidDevices({
     super.key,
     this.heading,
+    this.action,
     this.appiumConfig = '',
     this.onDevice,
   });
 
   final Widget? heading;
+  final Widget? action;
   final String appiumConfig;
   final ValueChanged<AndroidDevice>? onDevice;
 
@@ -160,6 +162,7 @@ class _ConnectedAndroidDevicesState extends State<ConnectedAndroidDevices>
             ),
           ),
         ),
+        if (widget.action != null) widget.action!,
         IconButton(
           visualDensity: VisualDensity.compact,
           tooltip: '연결 기기 다시 검색',

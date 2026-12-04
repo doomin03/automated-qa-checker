@@ -152,6 +152,22 @@ void main() {
       if (runEngine) expect(online('연결됨'), findsOneWidget);
       await tester.tap(online('연결됨').first);
       await waitFor(() => online('선택됨').evaluate().isNotEmpty);
+      final viewport = find.byKey(const Key('android-preview-viewport'));
+      await waitFor(() => viewport.evaluate().isNotEmpty);
+      final frame = tester.getRect(viewport);
+      final canvas = tester.getRect(find.byKey(boundary));
+      await File('${folder.path}/preview-layout.json').writeAsString(
+        jsonEncode({
+          'canvas': [canvas.width, canvas.height],
+          'viewport': [
+            frame.left - canvas.left,
+            frame.top - canvas.top,
+            frame.width,
+            frame.height,
+          ],
+          'source': 'native Checker UI; live or waiting for the explicitly selected target',
+        }),
+      );
       await capture('02-android-editor');
       expect(desktop.work.settings.execution.appiumConfig, isNotEmpty);
       expect(await desktop.save(), isTrue);

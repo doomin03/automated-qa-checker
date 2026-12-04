@@ -36,29 +36,32 @@ class JourneyRecordingViewModel extends ChangeNotifier {
     if (!_closed) notifyListeners();
   }
 
-  static bool canLinkManual(String source, String package) {
+  static bool canLinkManual(String source, String package) =>
+      packageFromSource(source) == package;
+
+  static String? packageFromSource(String source) {
     try {
       final text = source.trim();
       if (text.startsWith('<')) {
         final root = XmlDocument.parse(text).rootElement;
-        if (root.name.local != 'blueprint') return false;
+        if (root.name.local != 'blueprint') return null;
         final variables = root.getElement('flow')?.getElement('variables');
+        final target = root.getElement('target');
+        if (target == null) return null;
         return _package({
-              'target': jsonDecode(root.getElement('target')!.innerText),
-              'flow': {
-                if (variables != null)
-                  'variables': jsonDecode(variables.innerText),
-              },
-            }) ==
-            package;
+          'target': jsonDecode(target.innerText),
+          'flow': {
+            if (variables != null) 'variables': jsonDecode(variables.innerText),
+          },
+        });
       }
-      return _package(jsonDecode(text)) == package;
+      return _package(jsonDecode(text));
     } on FormatException {
-      return false;
+      return null;
     } on XmlException {
-      return false;
+      return null;
     } on TypeError {
-      return false;
+      return null;
     }
   }
 

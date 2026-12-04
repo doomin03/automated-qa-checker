@@ -93,6 +93,58 @@ class _Recorder extends Fake implements AndroidJourneyRecorder {
 }
 
 void main() {
+  test('preview binds JSON and XML to one non-sensitive Android app', () {
+    const package = 'org.example.preview';
+    final target = {
+      'platform': 'android',
+      'launchTargets': {'app': package},
+    };
+    String? read(String input) =>
+        JourneyRecordingViewModel.packageFromSource(input);
+    expect(read(jsonEncode({'target': target})), package);
+    expect(
+      read('<blueprint><target>${jsonEncode(target)}</target></blueprint>'),
+      package,
+    );
+    expect(read('<blueprint/>'), isNull);
+    expect(read('{'), isNull);
+    expect(
+      read(
+        jsonEncode({
+          'target': {...target, 'platform': 'web'},
+        }),
+      ),
+      isNull,
+    );
+    expect(
+      read(
+        jsonEncode({
+          'target': {
+            ...target,
+            'profile': {'sensitive': true},
+          },
+        }),
+      ),
+      isNull,
+    );
+    expect(
+      read(
+        '<blueprint><target>${jsonEncode(target)}</target><flow><variables>{"pw":{"from":"secret"}}</variables></flow></blueprint>',
+      ),
+      isNull,
+    );
+    expect(
+      read(
+        jsonEncode({
+          'target': {
+            ...target,
+            'launchTargets': {'a': package, 'b': 'org.example.other'},
+          },
+        }),
+      ),
+      isNull,
+    );
+  });
   test('local report reopens only media of the same run and verifies content on every read', () async {
     final root = await Directory.systemTemp.createTemp('checker-media-');
     addTearDown(() => root.delete(recursive: true));

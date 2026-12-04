@@ -103,6 +103,11 @@ Desktop SHALL display its current Android targets on the local project home and 
 - **WHEN** the user opens a populated QA with no saved block assets or instances
 - **THEN** the editor shows its existing source and validates and executes that document directly
 
+#### Scenario: Observe the selected Android target while running QA
+- **WHEN** the tester selects a connected device or emulator in an Android QA with a single eligible app
+- **THEN** the editor can display non-overlapping, in-memory previews in a device pane, with a full-frame mosaic by default, without covering the pane when a run starts
+- **AND** pausing or closing the pane cancels sampling, a change of device or target discards old frames, and protected screens are cleared
+
 ### Requirement: Project-owned web targets
 Desktop SHALL use the URL, locator and input provided by the tester for a new web scenario.
 

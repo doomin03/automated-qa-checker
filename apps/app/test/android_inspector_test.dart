@@ -19,6 +19,10 @@ class _Device extends AndroidInspectorService {
   bool switchActivity = false;
   bool locked = false;
   bool changed = false;
+  String? focusPackage;
+  bool keyboardShown = false;
+  Uint8List? previewBytes;
+  void Function()? onScreencap;
   String? hierarchy, nextPackage;
   bool switchAfterDump = false;
   int interruptedDumps = 0;
@@ -36,26 +40,108 @@ class _Device extends AndroidInspectorService {
     }
     if (args.contains('policy')) data = '  mInputRestricted=$locked\n';
     if (args.contains('windows')) {
-      data = 'mCurrentFocus=Window{ab u0 $package/$activity}';
+      data = 'mCurrentFocus=Window{ab u0 ${focusPackage ?? package}/$activity}';
     }
-    if (args.contains('input_method')) data = 'mInputShown=false';
+    if (args.contains('input_method')) data = 'mInputShown=$keyboardShown';
     if (args.contains('cat')) {
       data = hierarchy ?? '<hierarchy><node package="org.example.qa" resource-id="org.example.qa:id/name" text="요구사항 제목" class="android.widget.TextView"/><node package="org.example.qa" resource-id="repeat"/><node package="other" resource-id="repeat"/><node password="true" package="org.example.qa" resource-id="password"/></hierarchy>';
       if (nextPackage != null) package = nextPackage!;
       if (switchAfterDump) activity = '.Changed';
     }
     if (args.contains('screencap')) {
+      onScreencap?.call();
       if (changed) package = 'org.other';
       if (switchActivity) activity = '.Detail';
-      return base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
-      );
+      return previewBytes ??
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+          );
     }
     return Uint8List.fromList(utf8.encode(data));
   }
 }
 
 void main() {
+  const pkg = 'org.example.qa';
+  const cleanHierarchy =
+      '<hierarchy><node package="org.example.qa"/></hierarchy>';
+  test('mosaic preview uses only the selected target and leaves Appium hierarchy alone', () async {
+    for (final serial in ['physical-usb', 'emulator-5554']) {
+      final device = _Device();
+      final bytes = await device.previewPng(
+        serial,
+        pkg,
+        scan: AndroidDeviceScan(),
+      );
+      expect(bytes.take(4), [137, 80, 78, 71]);
+      expect(device.calls.where((a) => a.contains('screencap')), hasLength(1));
+      expect(
+        device.calls.where((a) => a.contains('input_method')),
+        hasLength(2),
+      );
+      expect(device.calls.any((a) => a.contains('uiautomator')), false);
+      expect(
+        device.calls.every((a) => a.first == '-s' && a[1] == serial),
+        true,
+      );
+    }
+  });
+  test(
+    'preview drops frames when identity, lock or keyboard changes',
+    () async {
+      final before = _Device()..locked = true;
+      await expectLater(before.previewPng('usb', pkg), throwsFormatException);
+      expect(before.calls.any((a) => a.contains('screencap')), false);
+      for (final change in <void Function(_Device)>[
+        (d) => d.locked = true,
+        (d) => d.package = 'org.other',
+        (d) => d.focusPackage = 'org.other',
+        (d) => d.keyboardShown = true,
+      ]) {
+        final device = _Device();
+        device.onScreencap = () => change(device);
+        await expectLater(device.previewPng('usb', pkg), throwsFormatException);
+      }
+    },
+  );
+  test('full-resolution preview requires a clean field hierarchy on both sides of capture', () async {
+    final device = _Device()..hierarchy = cleanHierarchy;
+    await device.previewPng('usb', pkg, mosaic: false);
+    expect(device.calls.where((a) => a.contains('uiautomator')), hasLength(2));
+    const password =
+        '<hierarchy><node package="org.example.qa" password="true"/></hierarchy>';
+    device.calls.clear();
+    device.hierarchy = password;
+    await expectLater(
+      device.previewPng('usb', pkg, mosaic: false),
+      throwsFormatException,
+    );
+    expect(device.calls.any((a) => a.contains('screencap')), false);
+    device.hierarchy = cleanHierarchy;
+    device.onScreencap = () => device.hierarchy = password;
+    await expectLater(
+      device.previewPng('usb', pkg, mosaic: false),
+      throwsFormatException,
+    );
+  });
+  test('preview cancellation discards pending frames and rejects incomplete images', () async {
+    final device = _Device();
+    final before = AndroidDeviceScan()..cancel();
+    await expectLater(
+      device.previewPng('usb', pkg, scan: before),
+      throwsFormatException,
+    );
+    expect(device.calls, isEmpty);
+    final during = AndroidDeviceScan();
+    device.onScreencap = during.cancel;
+    await expectLater(
+      device.previewPng('usb', pkg, scan: during),
+      throwsFormatException,
+    );
+    device.onScreencap = null;
+    device.previewBytes = Uint8List(33);
+    await expectLater(device.previewPng('usb', pkg), throwsFormatException);
+  });
   test('interrupted UI dumps retry once with a fresh file and never replay device actions', () async {
     final d = _Device()
       ..interruptedDumps = 1

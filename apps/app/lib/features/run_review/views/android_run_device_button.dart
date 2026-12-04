@@ -15,10 +15,12 @@ class AndroidRunDeviceButton extends StatelessWidget {
     super.key,
     required this.desktop,
     this.blocked = false,
+    this.onSelected,
   });
 
   final DesktopWorkspaceViewModel desktop;
   final bool blocked;
+  final VoidCallback? onSelected;
 
   Future<void> _choose(BuildContext context) async {
     final owner = desktop.stamp;
@@ -46,7 +48,11 @@ class AndroidRunDeviceButton extends StatelessWidget {
       inspector.chooseDevice(previous);
       unawaited(inspector.refresh());
       final serial = await chooseAndroidRunDevice(context, inspector);
-      if (!context.mounted || serial == null || serial == previous) return;
+      if (!context.mounted || serial == null) return;
+      if (serial == previous) {
+        onSelected?.call();
+        return;
+      }
       final selected = inspector.devices
           .where((d) => d.serial == serial && d.state == 'device')
           .firstOrNull;
@@ -56,6 +62,7 @@ class AndroidRunDeviceButton extends StatelessWidget {
         return;
       }
       final name = selected.model.isEmpty ? serial : selected.model;
+      onSelected?.call();
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('$name 선택 · 검증 후 실행하세요.')));
     } finally {

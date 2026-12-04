@@ -22,6 +22,7 @@ import '../../../features/ai_authoring/models/ai_request.dart';
 import '../../../features/scenario_editor/views/flow_forms.dart';
 import '../../../features/run_review/views/run_results.dart';
 import '../../../features/run_review/views/android_run_device_button.dart';
+import '../../../features/run_review/views/android_device_preview.dart';
 import '../../../features/run_review/views/connected_android_devices.dart';
 import '../../../features/run_review/views/journey_media_dialog.dart';
 import '../../../features/run_review/views/jira_draft_dialog.dart';
@@ -43,6 +44,7 @@ class DesktopWorkspaceView extends StatefulWidget {
 
 class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
   bool _flow = false, _navigation = false, _results = false;
+  String? _devicePreviewQa;
   ({
     String projectId,
     String documentId,
@@ -1210,6 +1212,11 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
 
   Widget _editor(DesktopWorkspaceViewModel vm) {
     final blocks = context.watch<XmlBlockWorkbenchViewModel>();
+    final document = '${vm.workspace.projectId}/${vm.workspace.qaId}';
+    final previewOpen =
+        vm.documentPlatform == 'android' && _devicePreviewQa == document;
+    void showPreview() => setState(() => _devicePreviewQa = document);
+    void closePreview() => setState(() => _devicePreviewQa = null);
     final controls = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -1233,12 +1240,12 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
             key: const Key('workspace-run'),
             onPressed: blocks.canExecuteDocument
                 ? () async {
-                    _showResults(toggle: false);
+                    if (!previewOpen) _showResults(toggle: false);
                     await blocks.executeDocument();
                   }
                 : null,
             icon: const Icon(Icons.play_arrow_rounded, size: 17),
-            label: const Text('실행'),
+            label: Text(vm.work.run.running ? '실행 중' : '실행'),
           ),
           if (vm.work.run.running)
             TextButton(onPressed: vm.work.cancel, child: const Text('취소')),
@@ -1382,50 +1389,95 @@ class _DesktopWorkspaceViewState extends State<DesktopWorkspaceView> {
               heading: AndroidRunDeviceButton(
                 desktop: vm,
                 blocked: blocks.busy,
+                onSelected: showPreview,
+              ),
+              action: TextButton.icon(
+                key: const Key('android-preview-toggle'),
+                onPressed: previewOpen ? closePreview : showPreview,
+                icon: const Icon(Icons.screenshot_monitor_outlined, size: 16),
+                label: Text(previewOpen ? '화면 닫기' : '기기 화면'),
               ),
               appiumConfig: vm.work.settings.execution.appiumConfig,
               onDevice: vm.busy || blocks.busy || vm.journeys?.occupied == true
                   ? null
-                  : (device) =>
-                        vm.selectAndroidRunDevice(device.serial, vm.stamp),
+                  : (device) async {
+                      final selected = await vm.selectAndroidRunDevice(
+                        device.serial,
+                        vm.stamp,
+                      );
+                      if (selected &&
+                          mounted &&
+                          '${vm.workspace.projectId}/${vm.workspace.qaId}' ==
+                              document) {
+                        showPreview();
+                      }
+                    },
             ),
           Expanded(
-            child: AbsorbPointer(
-              absorbing: vm.work.run.running || vm.ai.busy,
-              child: Padding(
-                padding: EdgeInsets.zero,
-                child: _composition
-                    ? (_compiledPreview
-                          ? Container(
-                              color: Theme.of(context).colorScheme.surface,
-                              width: double.infinity,
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(16),
-                                child: SelectableText(
-                                  blocks.compiledXml ??
-                                      '현재 조합을 검증하면 생성 XML이 표시됩니다.',
-                                  style: const TextStyle(
-                                    fontFamily: 'Consolas',
-                                    fontSize: 12,
-                                  ),
-                                ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!previewOpen || bounds.maxWidth >= 640)
+                  Expanded(
+                    child: AbsorbPointer(
+                      absorbing: vm.work.run.running || vm.ai.busy,
+                      child: Padding(
+                        padding: EdgeInsets.zero,
+                        child: _composition
+                            ? (_compiledPreview
+                                  ? Container(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .surface,
+                                      width: double.infinity,
+                                      child: SingleChildScrollView(
+                                        padding: const EdgeInsets.all(16),
+                                        child: SelectableText(
+                                          blocks.compiledXml ??
+                                              '현재 조합을 검증하면 생성 XML이 표시됩니다.',
+                                          style: const TextStyle(
+                                            fontFamily: 'Consolas',
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : Theme(
+                                      data: _darkDock,
+                                      child: XmlBlockStudio(
+                                        importXml: _importBlock,
+                                        save: _saveDocument,
+                                      ),
+                                    ))
+                            : _flow
+                            ? const BlueprintWorkspace()
+                            : _XmlSource(
+                                source: vm.work.source,
+                                edit: vm.work.editor.edit,
+                                selected: vm.selectNode,
                               ),
-                            )
-                          : Theme(
-                              data: _darkDock,
-                              child: XmlBlockStudio(
-                                importXml: _importBlock,
-                                save: _saveDocument,
-                              ),
-                            ))
-                    : _flow
-                    ? const BlueprintWorkspace()
-                    : _XmlSource(
-                        source: vm.work.source,
-                        edit: vm.work.editor.edit,
-                        selected: vm.selectNode,
                       ),
-              ),
+                    ),
+                  ),
+                if (previewOpen) ...[
+                  const VerticalDivider(width: 1),
+                  SizedBox(
+                    width: bounds.maxWidth < 640
+                        ? bounds.maxWidth - 1
+                        : (bounds.maxWidth * .27)
+                              .clamp(230.0, 360.0)
+                              .toDouble(),
+                    child: AndroidDevicePreview(
+                      key: ValueKey('preview-$document'),
+                      source: vm.work.source,
+                      config: vm.work.settings.execution.appiumConfig,
+                      executing:
+                          vm.work.run.running || vm.journeys?.active == true,
+                      onClose: closePreview,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           SingleChildScrollView(

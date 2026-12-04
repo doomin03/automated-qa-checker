@@ -14,7 +14,7 @@ import 'android_recording_segment.dart';
 
 typedef AndroidDevice = ({String serial, String state, String model});
 
-/// Cancels the short-lived ADB client when its inventory view is closed.
+/// Cancels the active ADB client for one device scan or preview frame.
 class AndroidDeviceScan {
   bool _cancelled = false;
   void Function()? _stop;
@@ -23,6 +23,10 @@ class AndroidDeviceScan {
     _cancelled = true;
     _stop?.call();
     _stop = null;
+  }
+
+  void _check() {
+    if (_cancelled) throw const FormatException('기기 조회가 취소되었습니다.');
   }
 }
 
@@ -103,6 +107,7 @@ extension AndroidScreenResourceIds on DeviceScreen {
 }
 
 class AndroidInspectorService {
+  static final _previewScanKey = Object();
   static final _packageName = RegExp(
     r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$',
   );
@@ -143,8 +148,15 @@ class AndroidInspectorService {
     );
   }
 
-  Future<Uint8List> command(List<String> args, {int limit = 4 * 1024 * 1024}) =>
-      _runTool(_adb(), args, limit: limit);
+  Future<Uint8List> command(List<String> args, {int limit = 4 * 1024 * 1024}) {
+    final scan = Zone.current[_previewScanKey];
+    return _runTool(
+      _adb(),
+      args,
+      limit: limit,
+      scan: scan is AndroidDeviceScan ? scan : null,
+    );
+  }
 
   Future<Uint8List> _runTool(
     String executable,
@@ -153,6 +165,7 @@ class AndroidInspectorService {
     Duration? timeout,
     AndroidDeviceScan? scan,
   }) async {
+    scan?._check();
     final process = await Process.start(executable, args, runInShell: false);
     Future<Uint8List> collect(Stream<List<int>> stream, int max) async {
       final bytes = BytesBuilder(copy: false);
@@ -191,6 +204,7 @@ class AndroidInspectorService {
         collect(process.stderr, 64 * 1024),
         process.exitCode,
       ).wait;
+      scan?._check();
       if (timedOut) {
         throw FormatException(
           installing
@@ -642,6 +656,53 @@ class AndroidInspectorService {
 
   Future<Uint8List> journeyFailurePng(String serial, String package) async {
     await verifyJourneySurface(serial, package);
+    final png = await _capturePng(serial);
+    await verifyJourneySurface(serial, package);
+    return png;
+  }
+
+  /// Returns a transient target-app frame. Mosaic callers downsample it before
+  /// display. Only explicit full-resolution previews inspect editable fields.
+  Future<Uint8List> previewPng(
+    String serial,
+    String package, {
+    bool mosaic = true,
+    AndroidDeviceScan? scan,
+  }) => runZoned(() async {
+    scan?._check();
+    if (serial.trim().isEmpty || !validPackage(package)) {
+      throw const FormatException('미리 볼 기기와 대상 앱을 선택하세요.');
+    }
+    await verifyJourneySurface(serial, package, checkFields: !mosaic);
+    scan?._check();
+    final png = await _capturePng(serial);
+    scan?._check();
+    AndroidGoldenService.size(png);
+    final data = ByteData.sublistView(png);
+    if (data.getUint32(8) != 13 || data.getUint32(12) != 0x49484452) {
+      throw const FormatException('기기 미리보기 PNG 헤더가 손상되었습니다.');
+    }
+    var offset = 33;
+    var hasPixels = false, completed = false;
+    while (offset + 12 <= png.length) {
+      final length = data.getUint32(offset), type = data.getUint32(offset + 4);
+      offset += length + 12;
+      if (offset > png.length) break;
+      if (type == 0x49444154 && length > 0) hasPixels = true;
+      if (type == 0x49454e44) {
+        completed = length == 0 && offset == png.length;
+        break;
+      }
+    }
+    if (!hasPixels || !completed) {
+      throw const FormatException('기기 미리보기 PNG를 끝까지 받지 못했습니다.');
+    }
+    await verifyJourneySurface(serial, package, checkFields: !mosaic);
+    scan?._check();
+    return png;
+  }, zoneValues: {_previewScanKey: scan});
+
+  Future<Uint8List> _capturePng(String serial) async {
     final png = await command([
       '-s',
       serial,
@@ -653,9 +714,8 @@ class AndroidInspectorService {
         ByteData.sublistView(png).getUint32(0) != 0x89504e47 ||
         ByteData.sublistView(png).getUint32(4) != 0x0d0a1a0a ||
         ByteData.sublistView(png).getUint32(png.length - 8) != 0x49454e44) {
-      throw const FormatException('완성된 실패 화면 PNG를 받지 못했습니다.');
+      throw const FormatException('완성된 기기 화면 PNG를 받지 못했습니다.');
     }
-    await verifyJourneySurface(serial, package);
     return png;
   }
 
@@ -720,7 +780,11 @@ class AndroidInspectorService {
       await command(['-s', serial, 'shell', 'uiautomator', 'dump', tmp]);
       return utf8.decode(await command(['-s', serial, 'exec-out', 'cat', tmp]));
     } finally {
-      await command(['-s', serial, 'shell', 'rm', '-f', tmp]);
+      // A cancelled preview still removes its one private UI dump.
+      await runZoned(
+        () => command(['-s', serial, 'shell', 'rm', '-f', tmp]),
+        zoneValues: {_previewScanKey: false},
+      );
     }
   }
 
